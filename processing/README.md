@@ -106,6 +106,14 @@ The program checks that the output has the material and the 1102 group total cro
 
 For example, 28 files from the NJOY2016 tests (TENDL, ENDF/B-VIII.0, from H1 to Pu245) take 41 s on 4 cores.
 
+## Output
+
+In a terminal, `run`, `reactions` and `tendl` show a live view: a progress bar for all the nuclides (with the time
+left), and a line for each nuclide that runs, with its step and its time (`sigma1 + njoy`: NJOY runs at the same
+time). A failure stays above the view. At the end, a summary: the number of nuclides done, skipped and failed, the
+steps that took the most time, and the longest nuclides. When the output is not a terminal (a file, CI), or with
+`--progress plain`, there is one line for each nuclide that ends. `NO_COLOR=1` stops the colours.
+
 ## Failures
 
 A nuclide can fail if PREPRO or NJOY cannot process its data. The run goes on with the other nuclides. At

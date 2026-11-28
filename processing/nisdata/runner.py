@@ -1,5 +1,6 @@
 """Process many ENDF files at the same time, one nuclide for each worker."""
 
+import collections
 import json
 import os
 import shutil
@@ -12,16 +13,152 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict
 from pathlib import Path
 
+from . import ui
 from .endf import NEUTRON_SUBLIBRARY, read_material
-from .pipeline import Result, Tools, default_work_root, process_file
+from .pipeline import STEPS, Result, Tools, default_work_root, process_file
+
+
+class RunView:
+    """
+    What a run shows on stderr. In a terminal: a live view with a bar for all the nuclides and a line for each
+    nuclide that runs (its step and its time), and the failures above it. Else (--progress plain, a file, CI): a
+    line for each nuclide that ends. At the end: a summary (the time of the steps, the longest nuclides).
+    total: the number of files, or None if it is not known (an archive: then fraction() gives how much is read).
+    """
+
+    def __init__(self, title: str, total: int = None, jobs: int = 1, progress: str = "auto", quiet: bool = False,
+                 stream=sys.stderr, fraction=None):
+        self.title, self.total, self.jobs, self.quiet, self.stream = title, total, jobs, quiet, stream
+        self.fraction = fraction
+        self.style = ui.Style.for_stream(stream, progress)
+        self.live = ui.Live(self.render, stream, enabled=not quiet and ui.use_live(stream, progress))
+        self.lock = threading.Lock()
+        # name -> [start, step, njoy running]
+        self.active = {}
+        self.recent = collections.deque(maxlen=3)
+        self.done = self.ok = self.skipped = self.failed = 0
+        self.clock = ui.Stopwatch()
+
+    def __enter__(self) -> "RunView":
+        self.clock = ui.Stopwatch()
+        self.live.__enter__()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.live.__exit__(*exc)
+
+    # ---- from the workers
+
+    def step(self, name: str, step: str, njoy: bool) -> None:
+        with self.lock:
+            job = self.active.setdefault(name, [time.monotonic(), step, njoy])
+            job[1], job[2] = step, njoy
+
+    def finished(self, r: Result) -> None:
+        with self.lock:
+            self.active.pop(r.name, None)
+            self.done += 1
+            self.skipped += r.skipped
+            self.ok += r.ok and not r.skipped
+            self.failed += not r.ok
+            if not r.skipped:
+                self.recent.appendleft(r)
+            count = f"[{self.done}/{self.total}]" if self.total else f"[{self.done}]"
+        if self.quiet:
+            return
+        name = r.name or r.source.name
+        if not self.live.enabled:
+            state = "skip (done)" if r.skipped else ("ok" if r.ok else f"FAILED: {r.error}")
+            self.live.print(f"{count} {name:8s} {r.seconds:7.1f} s  {state}")
+        elif not r.ok:
+            s = self.style
+            self.live.print(f" {s.failed()} {s(f'{name:8s}', 'red', 'bold')} {ui.duration(r.seconds):>7s}  "
+                            f"{s(r.error, 'red')}")
+
+    # ---- the live view
+
+    def _header(self, s: ui.Style) -> str:
+        elapsed = self.clock()
+        counts = [s(f"✔ {self.ok}", "green")]
+        if self.skipped:
+            counts.append(s(f"↷ {self.skipped}", "grey"))
+        if self.failed:
+            counts.append(s(f"✘ {self.failed}", "red", "bold"))
+        if self.total:
+            fraction = self.done / self.total
+            processed = self.done - self.skipped
+            left = self.total - self.done
+            eta = ""
+            if processed and left:
+                eta = s(f"  ~{ui.duration(elapsed / processed * left)} left", "grey")
+            where = f"{self.done}/{self.total} {fraction:4.0%}"
+        else:
+            fraction = self.fraction() if self.fraction else 0.0
+            where, eta = f"{self.done} done, {fraction:4.0%} of the archive read", ""
+        return (f"{s('[+]', 'blue', 'bold')} {s(self.title, 'bold')}  {ui.bar(fraction, 30, s)}  {where}  "
+                f"{'  '.join(counts)}  {s(ui.duration(elapsed), 'cyan')}{eta}")
+
+    def _job(self, s: ui.Style, name: str, start: float, step: str, njoy: bool, frame: str) -> str:
+        index = STEPS.index(step) if step in STEPS else 0
+        what = step if step == "njoy" or not njoy else f"{step} {s('+ njoy', 'grey')}"
+        return (f" {s(frame, 'cyan')} {s(f'{name:9s}', 'bold')} {ui.bar(index / len(STEPS), 12, s, 'blue')}  "
+                f"{ui.pad(what, 18)} {ui.duration(time.monotonic() - start):>7s}")
+
+    def render(self) -> list:
+        s = self.style
+        frame = ui.SPINNER[int(time.monotonic() * 10) % len(ui.SPINNER)]
+        with self.lock:
+            lines = [self._header(s)]
+            jobs = sorted(self.active.items(), key=lambda item: item[1][0])
+            room = max(1, shutil.get_terminal_size((100, 30)).lines - 4)
+            for name, (start, step, njoy) in jobs[:room]:
+                lines.append(self._job(s, name, start, step, njoy, frame))
+            if len(jobs) > room:
+                lines.append(s(f"   ... and {len(jobs) - room} more", "grey"))
+            if self.recent:
+                last = " · ".join(f"{r.name} {ui.duration(r.seconds)}" for r in self.recent)
+                lines.append(s(f"   last: {last}", "grey"))
+        return lines
+
+    # ---- the end
+
+    def summary(self, results: list, elapsed: float) -> None:
+        if self.quiet:
+            return
+        s = self.style
+        mark = s.failed() if self.failed else s.ok()
+        lines = [f"{mark} {s(self.title, 'bold')}: {len(results)} nuclides in {ui.duration(elapsed)}, "
+                 f"{self.jobs} at the same time",
+                 summary_line(s, "nuclides", f"{s(f'{self.ok} done', 'green')} · {self.skipped} skipped · "
+                                             f"{s(f'{self.failed} failed', 'red') if self.failed else '0 failed'}")]
+        steps = collections.Counter()
+        for r in results:
+            for step, seconds in r.steps.items():
+                steps[step.split(" ")[0]] += seconds
+        total = sum(steps.values())
+        if total:
+            lines.append(summary_line(s, "steps", " · ".join(f"{step} {ui.duration(t)} {t / total:.0%}"
+                                                             for step, t in steps.most_common(4))))
+        longest = sorted((r for r in results if not r.skipped and r.steps), key=lambda r: -r.seconds)[:4]
+        if longest:
+            lines.append(summary_line(s, "longest", " · ".join(
+                f"{r.name} {ui.duration(r.seconds)} ({max(r.steps, key=r.steps.get)})" for r in longest)))
+        print("\n".join(lines), file=self.stream, flush=True)
+
+
+def summary_line(style: ui.Style, label: str, text: str) -> str:
+    """A line of the summary at the end of a run: a grey label, then the text."""
+    return f"    {style(f'{label:9s}', 'grey')} {text}"
 
 
 def process_all(files: list, output_dir: Path, tools: Tools, jobs: int = None, temperature: float = 293.6,
-                work_root: Path = None, keep: bool = False, force: bool = False, quiet: bool = False) -> list:
+                work_root: Path = None, keep: bool = False, force: bool = False, quiet: bool = False,
+                progress: str = "auto", title: str = None) -> list:
     """
     Process the files with `jobs` workers (default: the number of cores). Each worker runs the programs of
     one nuclide, so the work is in the NJOY and PREPRO processes and threads are enough here. The largest
     files start first, so that no long nuclide is left at the end to run alone.
+    progress: auto (a live view in a terminal), tty (always) or plain (a line for each nuclide), see RunView.
     """
     tools.check()
     check_unique(files)
@@ -32,19 +169,18 @@ def process_all(files: list, output_dir: Path, tools: Tools, jobs: int = None, t
 
     results = []
     start = time.perf_counter()
-    with ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = [pool.submit(process_file, f, output_dir, tools, temperature, work_root, keep, force)
+    view = RunView(title or f"Processing {output_dir.name}", len(ordered), jobs, progress, quiet)
+    with view, ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = [pool.submit(process_file, f, output_dir, tools, temperature, work_root, keep, force, view.step)
                    for f in ordered]
-        for i, future in enumerate(as_completed(futures), 1):
+        for future in as_completed(futures):
             r = future.result()
             results.append(r)
-            if not quiet:
-                state = "skip (done)" if r.skipped else ("ok" if r.ok else f"FAILED: {r.error}")
-                print(f"[{i}/{len(ordered)}] {r.name or r.source.name:8s} {r.seconds:7.1f} s  {state}",
-                      file=sys.stderr, flush=True)
+            view.finished(r)
     elapsed = time.perf_counter() - start
 
     write_summary(output_dir / "summary.json", results, elapsed, jobs)
+    view.summary(results, elapsed)
     return results
 
 
@@ -54,7 +190,7 @@ def is_archive(path: Path) -> bool:
 
 def process_archive(archive: Path, output_dir: Path, tools: Tools, jobs: int = None, temperature: float = 293.6,
                     work_root: Path = None, keep: bool = False, force: bool = False, quiet: bool = False,
-                    only: tuple = ()) -> list:
+                    only: tuple = (), progress: str = "auto", title: str = None) -> list:
     """
     Process the ENDF neutron files in a tar archive (e.g. TENDL-n.tgz) without unpacking all of it: the archive
     is read one time from start to end, each file is written to the work folder just before it is processed
@@ -69,18 +205,19 @@ def process_archive(archive: Path, output_dir: Path, tools: Tools, jobs: int = N
     slots = threading.BoundedSemaphore(2 * jobs)
     lock = threading.Lock()
     results, seen = [], {}
+    size = max(1, Path(archive).stat().st_size)
+    read = [0]
+    view = RunView(title or f"Processing {Path(archive).name}", None, jobs, progress, quiet,
+                   fraction=lambda: read[0] / size)
 
     def report(r: Result) -> None:
         with lock:
             results.append(r)
-            if not quiet:
-                state = "skip (done)" if r.skipped else ("ok" if r.ok else f"FAILED: {r.error}")
-                print(f"[{len(results)}] {r.name or r.source.name:8s} {r.seconds:7.1f} s  {state}",
-                      file=sys.stderr, flush=True)
+        view.finished(r)
 
     def work(staged: Path, member: str) -> None:
         try:
-            r = process_file(staged, output_dir, tools, temperature, work_root, keep, force)
+            r = process_file(staged, output_dir, tools, temperature, work_root, keep, force, view.step)
             r.source = Path(f"{archive}:{member}")
             report(r)
         finally:
@@ -89,9 +226,11 @@ def process_archive(archive: Path, output_dir: Path, tools: Tools, jobs: int = N
 
     start = time.perf_counter()
     try:
-        with ThreadPoolExecutor(max_workers=jobs) as pool, tarfile.open(archive, "r|*") as tar:
+        with view, ThreadPoolExecutor(max_workers=jobs) as pool, open(archive, "rb") as raw, \
+                tarfile.open(fileobj=raw, mode="r|*") as tar:
             futures = []
             for member in tar:
+                read[0] = raw.tell()
                 if not member.isfile():
                     continue
                 slots.acquire()
@@ -114,6 +253,7 @@ def process_archive(archive: Path, output_dir: Path, tools: Tools, jobs: int = N
                     continue
                 seen[material.name] = member.name
                 futures.append(pool.submit(work, staged, member.name))
+            read[0] = size
             for future in futures:
                 future.result()
     finally:
@@ -121,6 +261,7 @@ def process_archive(archive: Path, output_dir: Path, tools: Tools, jobs: int = N
     elapsed = time.perf_counter() - start
 
     write_summary(output_dir / "summary.json", results, elapsed, jobs)
+    view.summary(results, elapsed)
     return results
 
 

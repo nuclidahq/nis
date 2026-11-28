@@ -31,6 +31,11 @@ VERSION = 3
 # the versions that must not be used, also with --allow-old
 BAD_VERSIONS = (2,)
 
+# the steps of a nuclide, in order (for the progress of a nuclide; "linear (MF9)" only if the file has MF6 isomers).
+# NJOY runs at the same time as the steps before "njoy", which is the wait for NJOY to end.
+STEPS = ("linear", "recent", "sigma1", "sixpak", "linear (MF9)", "merger 0", "activate", "njoy", "merger 1",
+         "merger 2", "merger 3", "merger 4", "mt5", "fixup", "dictin", "groupie")
+
 PREPRO_CODES = ("linear", "recent", "sigma1", "sixpak", "merger", "activate", "fixup", "dictin", "groupie")
 
 
@@ -80,8 +85,11 @@ def _log(work: Path, text: str) -> None:
         f.write(text)
 
 
-def _prepro(tools: Tools, code: str, deck: str, work: Path, outputs: list, timings: dict, label: str = "") -> None:
-    """Run one PREPRO code with its input deck (<CODE>.INP) in the work folder."""
+def _prepro(tools: Tools, code: str, deck: str, work: Path, outputs: list, timings: dict, label: str = "",
+            notify=None) -> None:
+    """Run one PREPRO code with its input deck (<CODE>.INP) in the work folder. notify(step): the step starts."""
+    if notify is not None:
+        notify(label or code)
     start = time.perf_counter()
     (work / f"{code.upper()}.INP").write_text(deck)
     run = subprocess.run([str(tools.prepro(code))], cwd=work, stdin=subprocess.DEVNULL,
@@ -149,8 +157,12 @@ def check_output(path: Path, material: Material) -> None:
 
 
 def process_file(source: Path, output_dir: Path, tools: Tools, temperature: float = decks.DEFAULT_TEMPERATURE,
-                 work_root: Path = None, keep: bool = False, force: bool = False) -> Result:
-    """Process one ENDF file into output_dir/<name>.asc. The logs of a failure are in output_dir/logs."""
+                 work_root: Path = None, keep: bool = False, force: bool = False, progress=None) -> Result:
+    """
+    Process one ENDF file into output_dir/<name>.asc. The logs of a failure are in output_dir/logs.
+    progress(name, step, njoy): called when a step of the nuclide `name` starts (step: a name of STEPS); njoy is
+    True while NJOY runs. It is not called for a nuclide that is done (skipped).
+    """
     source = Path(source)
     result = Result(source=source)
     start = time.perf_counter()
@@ -168,44 +180,53 @@ def process_file(source: Path, output_dir: Path, tools: Tools, temperature: floa
     work = Path(tempfile.mkdtemp(prefix=f"nisdata_{material.name}_", dir=work_root or default_work_root()))
     timings = result.steps
     njoy = None
+
+    def notify(step: str) -> None:
+        if progress is not None:
+            progress(material.name, step, njoy is not None)
     try:
         njoy = _start_njoy(tools, material, source, work, temperature)
         (work / "ENDF.IN").symlink_to(source.resolve())
 
-        _prepro(tools, "linear", decks.linear("ENDF.IN", "LINEAR.OUT", "1.00000-04"), work, ["LINEAR.OUT"], timings)
-        _prepro(tools, "recent", decks.recent("LINEAR.OUT", "RECENT.OUT"), work, ["RECENT.OUT"], timings)
+        _prepro(tools, "linear", decks.linear("ENDF.IN", "LINEAR.OUT", "1.00000-04"), work, ["LINEAR.OUT"], timings,
+                notify=notify)
+        _prepro(tools, "recent", decks.recent("LINEAR.OUT", "RECENT.OUT"), work, ["RECENT.OUT"], timings, notify=notify)
         _prepro(tools, "sigma1", decks.sigma1("RECENT.OUT", "SIGMA1.OUT", temperature), work, ["SIGMA1.OUT"],
-                timings)
-        _prepro(tools, "sixpak", decks.sixpak("SIGMA1.OUT"), work, [], timings)
+                timings, notify=notify)
+        _prepro(tools, "sixpak", decks.sixpak("SIGMA1.OUT"), work, [], timings, notify=notify)
         sources = ["SIGMA1.OUT"]
         # the isomer production (MF9) from the MF6 data, if the file has it
         if (work / "ENDFB.MF9").is_file() and (work / "ENDFB.MF9").stat().st_size > 0:
             _prepro(tools, "linear", decks.linear("ENDFB.MF9", "MF9.LINEAR", "1.00000-02"), work, ["MF9.LINEAR"],
-                    timings, "linear (MF9)")
+                    timings, "linear (MF9)", notify=notify)
             sources.append("MF9.LINEAR")
         _prepro(tools, "merger", decks.merger("MERGER.OUT0", sources, decks.MERGE_PREPRO), work, ["MERGER.OUT0"],
-                timings, "merger 0")
-        _prepro(tools, "activate", decks.activate("MERGER.OUT0", "ACTIVATE.OUT"), work, ["ACTIVATE.OUT"], timings)
+                timings, "merger 0", notify=notify)
+        _prepro(tools, "activate", decks.activate("MERGER.OUT0", "ACTIVATE.OUT"), work, ["ACTIVATE.OUT"], timings,
+                notify=notify)
 
         process, log, njoy_start = njoy
+        notify("njoy")
         njoy = None
         _finish_njoy(process, log, njoy_start, work, timings)
         _prepro(tools, "merger", decks.merger("MERGER.OUT1", ["NJOY.OUT"], decks.MERGE_NJOY), work,
-                ["MERGER.OUT1"], timings, "merger 1")
+                ["MERGER.OUT1"], timings, "merger 1", notify=notify)
         _prepro(tools, "merger", decks.merger("MERGER.OUT2", ["ACTIVATE.OUT", "MERGER.OUT1"], decks.MERGE_BOTH),
-                work, ["MERGER.OUT2"], timings, "merger 2")
+                work, ["MERGER.OUT2"], timings, "merger 2", notify=notify)
         _prepro(tools, "merger", decks.merger("MERGER.OUT3", ["MERGER.OUT2"], decks.MERGE_SELECT), work,
-                ["MERGER.OUT3"], timings, "merger 3")
+                ["MERGER.OUT3"], timings, "merger 3", notify=notify)
         _prepro(tools, "merger", decks.merger("MERGER.OUT4", ["MERGER.OUT3"], decks.MERGE_FINAL), work,
-                ["MERGER.OUT4"], timings, "merger 4")
+                ["MERGER.OUT4"], timings, "merger 4", notify=notify)
         # the products of MT=5 from MF6 into MF10 (SIXPAK does not make them)
+        notify("mt5")
         step_start = time.perf_counter()
         products = add_residual_production(work / "MERGER.OUT4", work / "MT5.OUT", work / "SIGMA1.OUT")
         timings["mt5"] = time.perf_counter() - step_start
         _log(work, f"mt5: {products} products of MT=5 added to MF10")
-        _prepro(tools, "fixup", decks.fixup("MT5.OUT", "FIXUP.OUT"), work, ["FIXUP.OUT"], timings)
-        _prepro(tools, "dictin", decks.dictin("FIXUP.OUT", "DICTIN.OUT"), work, ["DICTIN.OUT"], timings)
-        _prepro(tools, "groupie", decks.groupie("DICTIN.OUT", "GROUPIE.OUT"), work, ["GROUPIE.OUT"], timings)
+        _prepro(tools, "fixup", decks.fixup("MT5.OUT", "FIXUP.OUT"), work, ["FIXUP.OUT"], timings, notify=notify)
+        _prepro(tools, "dictin", decks.dictin("FIXUP.OUT", "DICTIN.OUT"), work, ["DICTIN.OUT"], timings, notify=notify)
+        _prepro(tools, "groupie", decks.groupie("DICTIN.OUT", "GROUPIE.OUT"), work, ["GROUPIE.OUT"], timings,
+                notify=notify)
         check_output(work / "GROUPIE.OUT", material)
 
         result.output.parent.mkdir(parents=True, exist_ok=True)

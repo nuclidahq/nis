@@ -115,35 +115,43 @@ python3 -c "import pynis"
 
 ## Quick start: the benchmarks in 4 steps
 
-The [Makefile](Makefile) does all of it: get the dependencies, build, get and process the nuclear data, run the
-benchmark for each library and compare the results.
+[workflow.py](workflow.py) does all of it: get the dependencies, build, get and process the nuclear data, run the
+benchmark for each library and compare the results. It needs only Python 3.9 or newer (and the build tools).
 
 ```bash
-make setup      # the C++ dependencies, NIS (CMake) and pynis (uv)
-make data       # the decay data, and the reaction data of each library (NJOY and PREPRO: hours the first time)
-make bench      # run the FNS benchmark for each reaction library, all with the same decay data
-make compare    # results/fns-stats.txt and results/fns-summary.png
+python3 workflow.py setup      # the C++ dependencies, NIS (CMake) and pynis (uv)
+python3 workflow.py data       # the decay data, and the reaction data of each library (NJOY and PREPRO: hours the first time)
+python3 workflow.py bench      # run the FNS benchmark for each reaction library, all with the same decay data
+python3 workflow.py compare    # results/fns-stats.txt and results/fns-summary.png
 ```
 
-Choose the data with `REACTIONS` (`jeff4`, `tendl<year>`) and `DECAY` (`jeff311`, `jeff4`, `endfbvii1`, `endfbviii0`):
+`compare` does the steps before it that are necessary (`data`, then `bench`), so `python3 workflow.py compare` is
+enough after `setup`. Choose the data with `--reactions` (`jeff4`, `tendl<year>`) and `--decay` (`jeff311`, `jeff4`,
+`endfbvii1`, `endfbviii0`):
 
 ```bash
-make compare REACTIONS="jeff4 tendl2025" DECAY=jeff4     # the default
-make compare REACTIONS=jeff4 DECAY=jeff311
+python3 workflow.py compare --reactions jeff4 tendl2025 --decay jeff4     # the default
+python3 workflow.py compare --reactions jeff4 --decay jeff311
 ```
 
-Choose the benchmark with `BENCHMARK` (`fns` if not given, or `irdff2`, `exfor14`, `fission_decay_heat`), or run
-all of them with `BENCHMARK=all`. The fission benchmark uses the fission yields of `YIELDS` (the same library as
-`DECAY` if not given):
+Choose the benchmark with `--benchmark` (`fns` if not given, or `irdff2`, `exfor14`, `fission_decay_heat`), or run
+all of them with `--benchmark all`. The fission benchmark uses the fission yields of `--yields` (the same library
+as `--decay` if not given):
 
 ```bash
-make compare BENCHMARK=exfor14
-make compare BENCHMARK=all REACTIONS=jeff4       # results/<benchmark>-stats.txt and <benchmark>-summary.png
+python3 workflow.py compare --benchmark exfor14
+python3 workflow.py compare --benchmark all --reactions jeff4    # results/<benchmark>-stats.txt and <benchmark>-summary.png
 ```
 
 Each run is in `results/<benchmark>-<reactions>+<decay>.csv`, with the label `<reactions>+<decay>`, so the runs
-can not be mixed up. `make` does a run again only when its data changes. Other targets: `make test-data` (the
-files that the tests need), `make test`, `make clean-results`. `JOBS=8` sets the number of cores.
+can not be mixed up. A run is done again only when its data changes (`--force`: all again). Other commands:
+`test-data` (the files that the tests need), `test` (the C++ and the Python tests), `clean` (delete the results).
+`-j 8` sets the number of cores.
+
+In a terminal, the output is a live view: each step with its time and the last lines of its output, and for the
+processing of a library, a progress bar for all the nuclides and a line for each nuclide that runs (its step and
+its time). At the end, a summary. `--progress plain` (and any output that is not a terminal, for example CI) gives
+all the output, line by line. `NO_COLOR=1` stops the colours.
 
 ## Nuclear data
 
@@ -190,7 +198,7 @@ The reaction data files have the version of the processing in their first line (
 processed folder (`processing/out/<library>`) of an older version is made again. Version 3 adds the products of
 MT=5 (n,anything), which the files of version 1 do not have (version 2 had an error in them, and is never used).
 For TENDL, MT=5 starts at 30 MeV, so a version 1 file gives the same results for a spectrum below 30 MeV (FNS):
-`--allow-old` (or `make ... ALLOW_OLD=1`) uses it as it is. For JEFF-4.0, MT=5 starts lower (Mn55: 0.6 MeV).
+`--allow-old` (of `process.py` and of `workflow.py`) uses it as it is. For JEFF-4.0, MT=5 starts lower (Mn55: 0.6 MeV).
 `tendl` uses the unpacked folder `processing/raw/TENDL-<year>-n/` if the archive is not there (no new download).
 
 Some files need small changes before ENDFtk can read them. The program makes them, and they do not change the data that NIS uses:

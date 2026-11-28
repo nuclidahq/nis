@@ -31,9 +31,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from nisdata import endf, fetch, libraries, tools as build_tools
+from nisdata import endf, fetch, libraries, tools as build_tools, ui
 from nisdata.pipeline import BAD_VERSIONS, VERSION, Tools
-from nisdata.runner import is_archive, process_all, process_archive
+from nisdata.runner import is_archive, process_all, process_archive, summary_line
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -59,14 +59,14 @@ def _select(files: list, only: list) -> list:
     return [f for f in files if endf.read_material(f).name in wanted]
 
 
-def _report(results: list, output: Path) -> int:
+def _report(results: list, output: Path, progress: str = "auto") -> int:
+    s = ui.Style.for_stream(sys.stderr, progress)
     failed = [r for r in results if not r.ok]
-    done = len(results) - len(failed)
-    print(f"{done} of {len(results)} nuclides done, results in {output} (summary.json)", file=sys.stderr)
+    print(summary_line(s, "results", f"{s(str(output), 'cyan')} (and summary.json)"), file=sys.stderr)
     if failed:
-        print(f"{len(failed)} failed (the logs are in {output / 'logs'}):", file=sys.stderr)
+        print(s(f"{len(failed)} failed (the logs are in {output / 'logs'}):", "red", "bold"), file=sys.stderr)
         for r in sorted(failed, key=lambda r: r.name or str(r.source)):
-            print(f"    {r.name or r.source}: {r.error}", file=sys.stderr)
+            print(f"    {s(str(r.name or r.source), 'bold')}: {r.error}", file=sys.stderr)
     return 1 if failed else 0
 
 
@@ -172,7 +172,7 @@ def _use_existing(output: Path, args, out: Path = None) -> bool:
         return True
     print(f"{output} is from an older version of the processing (not {VERSION}), so it is made again. It has no "
           f"products of MT=5 (n,anything). To use it as it is, stop now (Ctrl-C) and give --allow-old "
-          f"(make: ALLOW_OLD=1)", file=sys.stderr)
+          f"(also with workflow.py)", file=sys.stderr)
     return False
 
 
@@ -196,12 +196,12 @@ def _check_version(output: Path) -> None:
     stamp.write_text(f"{VERSION}\n")
 
 
-def _process(sources: list, output: Path, args) -> list:
+def _process(sources: list, output: Path, args, title: str = None) -> list:
     """Folders and files of ENDF files, or one tar archive of them."""
     _check_version(output)
     if len(sources) == 1 and is_archive(sources[0]):
         return process_archive(sources[0], output, _tools(args), args.jobs, args.temperature, args.work_dir,
-                               args.keep, args.force, only=tuple(args.only))
+                               args.keep, args.force, only=tuple(args.only), progress=args.progress, title=title)
     files = []
     for source in sources:
         files += endf.find_endf_files(source) if source.is_dir() else [source]
@@ -209,11 +209,11 @@ def _process(sources: list, output: Path, args) -> list:
     if not files:
         raise SystemExit("no ENDF neutron files")
     return process_all(files, output, _tools(args), args.jobs, args.temperature, args.work_dir, args.keep,
-                       args.force)
+                       args.force, progress=args.progress, title=title)
 
 
 def cmd_run(args) -> int:
-    return _report(_process(args.sources, args.output, args), args.output)
+    return _report(_process(args.sources, args.output, args), args.output, args.progress)
 
 
 def cmd_combine(args) -> int:
@@ -241,11 +241,11 @@ def cmd_tendl(args) -> int:
             print(f"the raw TENDL-{args.year} files are not in {args.raw} (no TENDL-{args.year}-n.tgz and no folder "
                   f"TENDL-{args.year}-n/), so they are downloaded. The processed files in {out} are not enough: "
                   f"to make the data again, the raw files are processed again. To use the reaction data file that you "
-                  f"have, stop now (Ctrl-C) and give --allow-old (make: ALLOW_OLD=1), or give --raw if the raw files "
-                  f"are in another folder", file=sys.stderr, flush=True)
+                  f"have, stop now (Ctrl-C) and give --allow-old (also with workflow.py), or give --raw if the raw "
+                  f"files are in another folder", file=sys.stderr, flush=True)
         # the files are read from the archive, so the 14 GB of TENDL are never all on the disk
         source = fetch.fetch_tendl(args.year, args.raw, args.url, unpack=False)
-    status = _report(_process([source], out, args), out)
+    status = _report(_process([source], out, args, f"TENDL-{args.year}"), out, args.progress)
     return _finish(out, output, f"TENDL-{args.year} Incident Neutron File", status, args.nis_cache)
 
 
@@ -281,7 +281,7 @@ def _reactions(key: str, args) -> int:
     if _use_existing(output, args, out):
         return 0
     folder = libraries.fetch_neutron(lib, args.raw)
-    status = _report(_process([folder], out, args), out)
+    status = _report(_process([folder], out, args, lib.title), out, args.progress)
     return _finish(out, output, f"{lib.title} Incident Neutron File", status, args.nis_cache)
 
 
@@ -335,6 +335,9 @@ def _add_run_options(p) -> None:
                    help="for the temporary files, default /dev/shm (memory) if there is one")
     p.add_argument("--keep", action="store_true", help="keep the work folders")
     p.add_argument("--force", action="store_true", help="process again the nuclides that are done")
+    p.add_argument("--progress", choices=ui.PROGRESS_MODES, default="auto",
+                   help="auto: a live view in a terminal, else a line for each nuclide; tty: always the live view; "
+                        "plain: always a line for each nuclide")
 
 
 def main() -> int:
