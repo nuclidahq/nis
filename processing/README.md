@@ -99,6 +99,8 @@ The program checks that the output has the material and the 1102 group total cro
   41 neutron files of the NJOY2016 tests, the NJOY deck of step 1 gives the same PENDF tape with both programs,
   and takes 130 s with rustjoy and 273 s with NJOY2016 (one file at a time, 4 cores). Set `NJOY_THREADS` to
   choose the number of threads of rustjoy (default: the number of cores; the output does not change).
+- **No extra NJOY tapes.** The NJOY deck does not write ASCII copies of the RECONR and UNRESR tapes (the
+  UKAEA deck has two MODER steps for them). Nothing reads them, and NJOY is about 20% faster.
 - **PREPRO with -O2.** `tools` compiles PREPRO with `-O2` (the PREPRO makefile uses `-O0`). This is about 2 times
   faster, and the output is the same (checked byte for byte for the test nuclides).
 - **Done is not done again.** A nuclide with an output file is skipped, so a stopped run continues where it

@@ -1,7 +1,8 @@
 """
 The inputs of NJOY and of each PREPRO code. They are the inputs of the UKAEA processing for FISPACT-II
 (from the dpp prototype), only the file names are changed so that all the steps of one nuclide can run in
-one folder.
+one folder, and the two MODER steps that only wrote ASCII copies of the RECONR and UNRESR tapes (tape36 and
+tape32) are removed: nothing reads them, the PENDF tape is the same, and NJOY is about 20% faster.
 
 Fixed format: do not change the spaces.
 """
@@ -25,8 +26,6 @@ reconr
 {mat}/
 0.001/
 0/
-moder
--22 36
 broadr
 -21 -22 -23
 {mat} 1/
@@ -39,8 +38,6 @@ unresr
 {temperature}/
 1.e+10/
 0/
-moder
--24 32
 heatr
 -21 -24 -26 30
 {mat} 7 0 0 1 2/
