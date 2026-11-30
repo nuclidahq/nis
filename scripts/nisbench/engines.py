@@ -41,7 +41,7 @@ class NuclearData:
     sf_yields: Path = None
 
 
-# the header of a reaction cache, as src/nis/endf/reaction_cache.cpp writes it
+# the header of a reaction cache, as src/nis/io/reaction_cache.cpp writes it
 _CACHE_MAGIC = b"NISREAC\0"
 _CACHE_VERSION = 2
 

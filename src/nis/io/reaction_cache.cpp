@@ -4,43 +4,49 @@
 #include <map>
 #include <stdexcept>
 
-#include "nis/endf/reaction_cache.hpp"
+#include "nis/endf/reaction.hpp"
+
+#include "nis/io/reaction_cache.hpp"
 
 namespace nis {
-    namespace endf {
+    namespace io {
 
         // the header: 8 characters, the version, then a number to check the byte order
         constexpr char CACHE_MAGIC[8] = {'N', 'I', 'S', 'R', 'E', 'A', 'C', '\0'};
         constexpr std::uint32_t CACHE_VERSION = 2;
         constexpr std::uint32_t CACHE_BYTE_ORDER = 0x01020304;
 
-        template<typename T>
-        void _write(std::ofstream& out, const T& value){
-            out.write(reinterpret_cast<const char*>(&value), sizeof(T));
-        }
+        namespace {
 
-        void _write(std::ofstream& out, const double* values, std::uint64_t size){
-            out.write(reinterpret_cast<const char*>(values), static_cast<std::streamsize>(size*sizeof(double)));
-        }
-
-        template<typename T>
-        T _read(std::ifstream& in){
-            T value;
-            in.read(reinterpret_cast<char*>(&value), sizeof(T));
-            if(!in){
-                throw std::runtime_error("The reaction cache ends too soon");
+            template<typename T>
+            void _write(std::ofstream& out, const T& value){
+                out.write(reinterpret_cast<const char*>(&value), sizeof(T));
             }
-            return value;
-        }
 
-        void _read(std::ifstream& in, double* values, std::uint64_t size){
-            in.read(reinterpret_cast<char*>(values), static_cast<std::streamsize>(size*sizeof(double)));
-            if(!in){
-                throw std::runtime_error("The reaction cache ends too soon");
+            void _write(std::ofstream& out, const double* values, std::uint64_t size){
+                out.write(reinterpret_cast<const char*>(values), static_cast<std::streamsize>(size*sizeof(double)));
             }
+
+            template<typename T>
+            T _read(std::ifstream& in){
+                T value;
+                in.read(reinterpret_cast<char*>(&value), sizeof(T));
+                if(!in){
+                    throw std::runtime_error("The reaction cache ends too soon");
+                }
+                return value;
+            }
+
+            void _read(std::ifstream& in, double* values, std::uint64_t size){
+                in.read(reinterpret_cast<char*>(values), static_cast<std::streamsize>(size*sizeof(double)));
+                if(!in){
+                    throw std::runtime_error("The reaction cache ends too soon");
+                }
+            }
+
         }
 
-        void write_reaction_cache(const ReactionData& reaction_data, const std::string& filename){
+        void write_reaction_cache(const data::ReactionData& reaction_data, const std::string& filename){
             std::ofstream out(filename, std::ios::binary);
             if(!out){
                 throw std::runtime_error("Could not open file '" + filename + "' to write");
@@ -102,7 +108,7 @@ namespace nis {
             return in && (std::memcmp(magic, CACHE_MAGIC, sizeof(CACHE_MAGIC)) == 0);
         }
 
-        ReactionData read_reaction_cache(const std::string& filename){
+        data::ReactionData read_reaction_cache(const std::string& filename){
             std::ifstream in(filename, std::ios::binary);
             if(!in){
                 throw std::runtime_error("Could not open file '" + filename + "'");
@@ -126,7 +132,7 @@ namespace nis {
                 _read(in, grid.data(), grid.size());
             }
 
-            ReactionData reaction_data(_read<std::uint64_t>(in));
+            data::ReactionData reaction_data(_read<std::uint64_t>(in));
             for(auto& xs: reaction_data){
                 xs.parent_zai = _read<std::int32_t>(in);
                 xs.mt_number = _read<std::int32_t>(in);
@@ -145,11 +151,11 @@ namespace nis {
             return reaction_data;
         }
 
-        ReactionData read_reaction_data(const std::string& filename){
+        data::ReactionData read_reaction_data(const std::string& filename){
             if(is_reaction_cache(filename)){
                 return read_reaction_cache(filename);
             }
-            return read_reaction_data_from_file(filename);
+            return endf::read_reaction_data_from_file(filename);
         }
     }
 }

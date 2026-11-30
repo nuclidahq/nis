@@ -11,6 +11,9 @@
 namespace nis {
     namespace data {
 
+        // a primary of SINK_ZAI means the parent goes to the sink
+        constexpr int SINK_ZAI = -1;
+
         // (primary, {secondaries})
         using DecayProductT = std::tuple<int, std::vector<int>>;
 
@@ -86,13 +89,13 @@ namespace nis {
             };
         };
 
-        // this one is tricky :) - we need more information/data from MT=454,459
+        // the fission products come from the fission yields (see construct_decay_matrix), so here it is the sink
         struct SFDecayReactionProducts{
 
             DecayProductT get_products(int parent_zai) const{
                 // const zai::triple parent_triple = zai::decompose(parent_zai);
                 // todo: ....
-                return DecayProductT(-1, {});
+                return DecayProductT(SINK_ZAI, {});
             };
         };
 
@@ -112,7 +115,7 @@ namespace nis {
 
             DecayProductT get_products([[maybe_unused]] int parent_zai) const{
                 // const zai::triple parent_triple = zai::decompose(parent_zai);
-                return DecayProductT(-1, {});
+                return DecayProductT(SINK_ZAI, {});
             };
         };
 

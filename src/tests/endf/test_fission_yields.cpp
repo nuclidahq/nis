@@ -11,6 +11,7 @@
 #include "nis/endf/reaction.hpp"
 
 using namespace nis;
+using namespace nis::data;
 using namespace nis::endf;
 
 using Catch::Matchers::WithinRel;

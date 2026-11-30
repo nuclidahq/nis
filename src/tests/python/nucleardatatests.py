@@ -35,7 +35,7 @@ def index(zai):
 
 def co60_decay_data():
     decay_data = core.DecayData()
-    decay_data[CO60] = core.DecayNuclide(half_life=CO60_HALF_LIFE, modes=[core.DecayMode(rtyp=1.0, branching_ratio=1.0)],
+    decay_data[CO60] = core.DecayNuclide(half_life=CO60_HALF_LIFE, modes=[core.DecayMode(types=[core.DecayType.BETA_MINUS], branching_ratio=1.0)],
                                          light_particle=9.577e4, electromagnetic=2.5036e6)
     decay_data[NI60] = core.DecayNuclide()
     return decay_data
@@ -79,7 +79,7 @@ class DecayDataTest(unittest.TestCase):
         decay_data = co60_decay_data()
         decay_data[CO60].half_life = CO60_HALF_LIFE/2.0
         decay_data[CO60].modes[0].branching_ratio = 0.75
-        decay_data[CO60].modes.append(core.DecayMode(rtyp=10, branching_ratio=0.25))
+        decay_data[CO60].modes.append(core.DecayMode(types=core.DecayType.UNKNOWN, branching_ratio=0.25))
         self.assertAlmostEqual(decay_data[CO60].total_branching_ratio, 1.0, delta=1e-15)
 
         mat = core.decay_mat(decay_data).toarray()
@@ -91,7 +91,7 @@ class DecayDataTest(unittest.TestCase):
     def test_set_modes_from_a_list(self):
         decay_data = core.DecayData()
         decay_data[PO210] = core.DecayNuclide(half_life=1.195569e7)
-        decay_data[PO210].modes = [core.DecayMode(4.0, 1.0)]
+        decay_data[PO210].modes = [core.DecayMode(core.DecayType.ALPHA, 1.0)]
         mat = core.decay_mat(decay_data).toarray()
         lam = math.log(2)/1.195569e7
         self.assertAlmostEqual(mat[index(PO210), index(PB206)], lam, delta=lam*1e-14)
@@ -114,8 +114,19 @@ class DecayDataTest(unittest.TestCase):
         self.assertAlmostEqual(result.nuclides["Ni60"]/1e20, 0.5, delta=1e-10)
 
     def test_products(self):
-        self.assertEqual(core.decay_products(PO210, 4.0), (PB206, [HE4]))
-        self.assertEqual(core.expand_rtypes(1.5), [1, 5])
+        self.assertEqual(core.decay_products(PO210, [core.DecayType.ALPHA]), (PB206, [HE4]))
+        # Li9 beta- then neutron emission: Li9 -> Be9 -> Be8, the neutron is not tracked
+        self.assertEqual(core.decay_products(30090, [core.DecayType.BETA_MINUS, core.DecayType.NEUTRON]), (40080, []))
+        # spontaneous fission goes to the sink, the fission products come from the yields
+        self.assertEqual(core.decay_products(PO210, [core.DecayType.SPONTANEOUS_FISSION]), (-1, []))
+
+    def test_decay_mode(self):
+        mode = core.DecayMode([core.DecayType.BETA_MINUS, core.DecayType.NEUTRON], 0.5, final_state=1)
+        self.assertEqual(mode.types, [core.DecayType.BETA_MINUS, core.DecayType.NEUTRON])
+        self.assertEqual(repr(mode), "DecayMode(types=[DecayType.BETA_MINUS, DecayType.NEUTRON], "
+                                     "branching_ratio=0.5, final_state=1)")
+        mode.types = [core.DecayType.ALPHA]
+        self.assertEqual(mode.types, [core.DecayType.ALPHA])
 
 
 class ReactionDataTest(unittest.TestCase):

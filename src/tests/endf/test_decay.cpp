@@ -1,7 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "nis/endf/decay.hpp"
-#include "nis/zai.hpp"
 
 using namespace nis;
 using namespace nis::endf;
@@ -24,71 +23,15 @@ TEST_CASE( "Expand the rtype from endf", "[expand_rtypes]" ) {
 }
 
 
-TEST_CASE( "compute_products Li7 beta" ) {
-    // Li7 beta decay
-    DecayProductT p = compute_products(30080, 1.0, 0);
-    const int primary = std::get<0>(p);
-    const std::vector<int> secondaries = std::get<1>(p);
-    // primary -> Z+1 = 40080
-    REQUIRE ( primary == 40080);
-    // secondaries - no secondaries for beta minus
-    REQUIRE ( secondaries == std::vector<int>{} );
-}
-
-TEST_CASE( "compute_products Li7 beta then alpha" ) {
-    // Li7 beta decay
-    DecayProductT p = compute_products(30080, 1.4, 0);
-    const int primary = std::get<0>(p);
-    const std::vector<int> secondaries = std::get<1>(p);
-    // primary -> Z+1 = 40080,
-    // then Z-2, N-4 = 20040,
-    REQUIRE ( primary == 20040);
-    // secondaries
-    REQUIRE ( secondaries == std::vector<int>{zai::ALPHA} );
-}
-
-TEST_CASE( "compute_products Li7 beta then 2 alphas" ) {
-    // Li7 beta decay
-    DecayProductT p = compute_products(30080, 1.44, 0);
-    const int primary = std::get<0>(p);
-    const std::vector<int> secondaries = std::get<1>(p);
-    // primary -> Z+1 = 40080,
-    // then Z-2, N-4 = 20040,
-    // then another Z-2, N-4 = 0
-    REQUIRE ( primary == 0);
-    // secondaries
-    REQUIRE ( secondaries == std::vector<int>{zai::ALPHA, zai::ALPHA} );
-}
-
-// TODO: how to best handle these unphysical processes?
-TEST_CASE( "compute_products Li7 beta then 3 alphas - not physically possible" ) {
-    // Li7 beta decay
-    DecayProductT p = compute_products(30080, 1.444, 0);
-    const int primary = std::get<0>(p);
-    const std::vector<int> secondaries = std::get<1>(p);
-    // primary -> Z+1 = 40080,
-    // then Z-2, N-4 = 20040,
-    // then another Z-2, N-4 = 0
-    // then another Z-2, N-4 = -20040
-    REQUIRE ( primary == -20040);
-    // secondaries
-    REQUIRE ( secondaries == std::vector<int>{zai::ALPHA, zai::ALPHA, zai::ALPHA} );
-}
-TEST_CASE( "compute_products proton emission" ) {
-    // Li5 -> He4 + p: Z-1 and A-1, and the proton is an H1 atom
-    DecayProductT p = compute_products(30050, 7.0, 0);
-    REQUIRE ( std::get<0>(p) == 20040 );
-    REQUIRE ( std::get<1>(p) == std::vector<int>{zai::PROTON} );
-
-    // Fe46 beta+ then proton: Fe46 -> Mn46 -> Cr45 + p
-    p = compute_products(260460, 2.7, 0);
-    REQUIRE ( std::get<0>(p) == 240450 );
-    REQUIRE ( std::get<1>(p) == std::vector<int>{zai::PROTON} );
-}
-
-TEST_CASE( "compute_products neutron emission" ) {
-    // Li9 beta- then neutron: Li9 -> Be9 -> Be8 + n. Neutrons are not tracked, so there is no secondary.
-    DecayProductT p = compute_products(30090, 1.5, 0);
-    REQUIRE ( std::get<0>(p) == 40080 );
-    REQUIRE ( std::get<1>(p).empty() );
+TEST_CASE( "The decay types of an rtype" ) {
+    using data::DecayType;
+    REQUIRE( decay_types(1.0) == std::vector<DecayType>{DecayType::BETA_MINUS} );
+    REQUIRE( decay_types(1.5) == std::vector<DecayType>{DecayType::BETA_MINUS, DecayType::NEUTRON} );
+    REQUIRE( decay_types(2.7) == std::vector<DecayType>{DecayType::BETA_PLUS, DecayType::PROTON} );
+    REQUIRE( decay_types(3.0) == std::vector<DecayType>{DecayType::ISOMERIC_TRANSITION} );
+    REQUIRE( decay_types(4.0) == std::vector<DecayType>{DecayType::ALPHA} );
+    REQUIRE( decay_types(6.0) == std::vector<DecayType>{DecayType::SPONTANEOUS_FISSION} );
+    REQUIRE( decay_types(10) == std::vector<DecayType>{DecayType::UNKNOWN} );
+    // not a decay type
+    REQUIRE( decay_types(11) == std::vector<DecayType>{DecayType::UNKNOWN} );
 }

@@ -14,24 +14,6 @@
 namespace nis {
     namespace util {
 
-        template<typename Key, typename Value, std::size_t N>
-        struct CompileTimeMap {
-            std::array<std::pair<Key, Value>, N> pairs;
-
-            static constexpr Value defaultValue{};
-            constexpr const Value& operator[](const Key& key) const {
-                auto it = std::find_if(pairs.begin(), pairs.end(),
-                    [&key](const auto& pair) { return pair.first == key; });
-
-                if (it != pairs.end()) {
-                    return it->second;
-                }
-
-                // Return a default value if key is not found
-                return defaultValue;
-            }
-        };
-
         template<std::size_t N>
         inline std::map<int, int> make_map_index_lookup(const std::array<int, N>& arr){
             std::map<int, int> hash_map;

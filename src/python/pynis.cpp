@@ -40,8 +40,11 @@ namespace {
 
     std::string _repr_mode(const data::DecayMode& mode){
         std::ostringstream os;
-        os << "DecayMode(rtyp=" << mode.rtyp << ", branching_ratio=" << mode.branching_ratio
-           << ", final_state=" << mode.final_state << ")";
+        os << "DecayMode(types=[";
+        for(std::size_t i = 0; i < mode.types.size(); ++i){
+            os << (i > 0 ? ", " : "") << "DecayType." << py::str(py::cast(mode.types[i]).attr("name")).cast<std::string>();
+        }
+        os << "], branching_ratio=" << mode.branching_ratio << ", final_state=" << mode.final_state << ")";
         return os.str();
     }
 
@@ -50,15 +53,29 @@ namespace {
     void bind_nuclear_data(py::module& m_core){
 
         // ---- decay ----
+        py::enum_<data::DecayType>(m_core, "DecayType", "The type of one decay. UNKNOWN goes to the sink.")
+            .value("GAMMA", data::DecayType::GAMMA)
+            .value("BETA_MINUS", data::DecayType::BETA_MINUS)
+            .value("BETA_PLUS", data::DecayType::BETA_PLUS, "beta+ and electron capture")
+            .value("ISOMERIC_TRANSITION", data::DecayType::ISOMERIC_TRANSITION)
+            .value("ALPHA", data::DecayType::ALPHA)
+            .value("NEUTRON", data::DecayType::NEUTRON)
+            .value("SPONTANEOUS_FISSION", data::DecayType::SPONTANEOUS_FISSION)
+            .value("PROTON", data::DecayType::PROTON)
+            .value("UNKNOWN", data::DecayType::UNKNOWN);
+
         py::class_<data::DecayMode>(m_core, "DecayMode",
-            "One decay mode of a nuclide. rtyp is the decay type with the ENDF numbers: 0 gamma, 1 beta-, "
-            "2 beta+ (and EC), 3 IT, 4 alpha, 5 neutron, 6 spontaneous fission, 7 proton, 10 unknown (to the sink). "
-            "A decay that is more than one of these, one after the other, has more digits: 1.5 is beta- then neutron.")
+            "One decay mode of a nuclide. types are the decays, one after the other: "
+            "[DecayType.BETA_MINUS, DecayType.NEUTRON] is beta- then neutron emission. One DecayType is also accepted. "
+            "Note: types is copied to python, so set it as a whole: mode.types = new_types.")
             .def(py::init<>())
-            .def(py::init([](double rtyp, double branching_ratio, int final_state){
-                    return data::DecayMode{rtyp, branching_ratio, final_state};
-                 }), py::arg("rtyp"), py::arg("branching_ratio"), py::arg("final_state") = 0)
-            .def_readwrite("rtyp", &data::DecayMode::rtyp)
+            .def(py::init([](const std::vector<data::DecayType>& types, double branching_ratio, int final_state){
+                    return data::DecayMode{types, branching_ratio, final_state};
+                 }), py::arg("types"), py::arg("branching_ratio"), py::arg("final_state") = 0)
+            .def(py::init([](data::DecayType type, double branching_ratio, int final_state){
+                    return data::DecayMode{{type}, branching_ratio, final_state};
+                 }), py::arg("types"), py::arg("branching_ratio"), py::arg("final_state") = 0)
+            .def_readwrite("types", &data::DecayMode::types)
             .def_readwrite("branching_ratio", &data::DecayMode::branching_ratio)
             .def_readwrite("final_state", &data::DecayMode::final_state, "the isomeric state of the daughter")
             .def("__repr__", &_repr_mode);
@@ -115,12 +132,15 @@ namespace {
         m_core.def("decay_mat", &data::construct_decay_matrix,
                    py::arg("decay_data"), py::arg("sf_yields") = nullptr);
         m_core.def("decay_energy_data", &data::construct_decay_energy_data, py::arg("decay_data"));
-        m_core.def("decay_mat_from_file", &endf::construct_decay_matrix_from_file,
-                   py::arg("filename"), py::arg("sf_yields") = nullptr);
-        m_core.def("expand_rtypes", &data::expand_rtypes, py::arg("rtyp"));
+        m_core.def("decay_mat_from_file", [](const std::string& filename, const data::FissionYieldData* sf_yields){
+            return data::construct_decay_matrix(endf::read_decay_data_from_file(filename), sf_yields);
+        }, py::arg("filename"), py::arg("sf_yields") = nullptr);
+        m_core.def("decay_energy_data_from_file", [](const std::string& filename){
+            return data::construct_decay_energy_data(endf::read_decay_data_from_file(filename));
+        }, py::arg("filename"));
         // (primary, [secondaries]), a primary of -1 is the sink
-        m_core.def("decay_products", &data::compute_products,
-                   py::arg("parent_zai"), py::arg("rtyp"), py::arg("final_state") = 0);
+        m_core.def("decay_products", &data::decay_products,
+                   py::arg("parent_zai"), py::arg("types"), py::arg("final_state") = 0);
 
         // ---- reactions ----
         m_core.attr("ALL_STATES") = py::int_(data::ALL_STATES);
@@ -178,16 +198,16 @@ namespace {
                  "removes the cross sections of the parent (and the reaction, if given), returns how many");
 
         // a cache or an ENDF tape
-        m_core.def("reaction_data_from_file", &endf::read_reaction_data, py::arg("filename"));
-        m_core.def("write_reaction_cache", &endf::write_reaction_cache, py::arg("reaction_data"), py::arg("filename"));
-        m_core.def("is_reaction_cache", &endf::is_reaction_cache, py::arg("filename"));
+        m_core.def("reaction_data_from_file", &io::read_reaction_data, py::arg("filename"));
+        m_core.def("write_reaction_cache", &io::write_reaction_cache, py::arg("reaction_data"), py::arg("filename"));
+        m_core.def("is_reaction_cache", &io::is_reaction_cache, py::arg("filename"));
         // with fission_yields (from fission_yields_from_file), fission makes the fission products,
         // else it goes to the sink
         m_core.def("reaction_mat", &data::construct_reaction_matrix,
                    py::arg("reaction_data"), py::arg("spectrum"), py::arg("fission_yields") = nullptr);
         m_core.def("reaction_mat_from_file", [](const std::string& filename, const core::Spectrum<double>& spectrum,
                                                 const data::FissionYieldData* fission_yields){
-            return data::construct_reaction_matrix(endf::read_reaction_data(filename), spectrum, fission_yields);
+            return data::construct_reaction_matrix(io::read_reaction_data(filename), spectrum, fission_yields);
         }, py::arg("filename"), py::arg("spectrum"), py::arg("fission_yields") = nullptr);
         m_core.def("is_reaction_mt", &data::is_reaction_mt, py::arg("mt_number"),
                    "true if the MT is used for the matrix as a total, see REACTION_MAP. MT=4 and MT=5 are used per state");
@@ -289,7 +309,6 @@ PYBIND11_MODULE(pynis, m) {
         .def_readwrite("heavy_particle", &DecayHeatPyType::heavy_particle)
         .def_property_readonly("total", &DecayHeatPyType::total);
 
-    m_core.def("decay_energy_data_from_file", &endf::read_decay_energy_data_from_file, py::arg("filename"));
     m_core.def("compute_activities", &core::compute_activities<double>);
     m_core.def("compute_activity", &core::compute_activity<double>);
     m_core.def("compute_decay_heat", &core::compute_decay_heat<double>);

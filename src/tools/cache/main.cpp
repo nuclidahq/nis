@@ -4,7 +4,7 @@
 #include <CLI/CLI.hpp>
 
 #include "nis/endf/reaction.hpp"
-#include "nis/endf/reaction_cache.hpp"
+#include "nis/io/reaction_cache.hpp"
 
 using namespace nis;
 
@@ -23,7 +23,7 @@ int main(int argc, char **argv){
 
     try{
       const auto data = endf::read_reaction_data_from_file(reaction_data);
-      endf::write_reaction_cache(data, output);
+      io::write_reaction_cache(data, output);
       std::cout << data.size() << " cross sections written to " << output << "\n";
     }
     catch(const std::exception& ex){

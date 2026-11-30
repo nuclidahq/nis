@@ -12,6 +12,7 @@
 #include "nis/data/fission_yields.hpp"
 
 using namespace nis;
+using data::DecayType;
 
 using Catch::Matchers::WithinRel;
 using Catch::Matchers::WithinAbs;
@@ -32,7 +33,7 @@ namespace {
     data::DecayNuclide beta_minus(double half_life){
         data::DecayNuclide nuclide;
         nuclide.half_life = half_life;
-        nuclide.modes = {{1.0, 1.0, 0}};
+        nuclide.modes = {{{DecayType::BETA_MINUS}, 1.0, 0}};
         return nuclide;
     }
 }
@@ -64,7 +65,7 @@ TEST_CASE( "DecayNuclide decay constant and half-life" ) {
 TEST_CASE( "DecayNuclide total branching ratio" ) {
     data::DecayNuclide nuclide;
     nuclide.half_life = 1.0;
-    nuclide.modes = {{1.0, 0.25, 0}, {4.0, 0.7, 0}};
+    nuclide.modes = {{{DecayType::BETA_MINUS}, 0.25, 0}, {{DecayType::ALPHA}, 0.7, 0}};
     REQUIRE_THAT( nuclide.total_branching_ratio(), WithinRel(0.95, 1e-15) );
 }
 
@@ -75,7 +76,7 @@ TEST_CASE( "decay matrix from decay data made by hand" ) {
     decay_data[NI60] = data::DecayNuclide();
     // alpha decay gives the daughter and a He4
     decay_data[PO210].half_life = 1.195569e7;
-    decay_data[PO210].modes = {{4.0, 1.0, 0}};
+    decay_data[PO210].modes = {{{DecayType::ALPHA}, 1.0, 0}};
 
     const Eigen::SparseMatrix<double> mat = data::construct_decay_matrix(decay_data);
     REQUIRE( mat.rows() == data::ZAI_SIZE );
@@ -102,7 +103,7 @@ TEST_CASE( "change a half-life and a branching ratio, then make the matrix again
     // half the half-life, and 10% of the decays now go to the sink (unknown, RTYP=10)
     decay_data[CO60].half_life /= 2.0;
     decay_data[CO60].modes[0].branching_ratio = 0.9;
-    decay_data[CO60].modes.push_back({10.0, 0.1, 0});
+    decay_data[CO60].modes.push_back({{DecayType::UNKNOWN}, 0.1, 0});
     const Eigen::SparseMatrix<double> after = data::construct_decay_matrix(decay_data);
 
     const double co60 = 2.0*physics::LN_2/1.663415e8;
@@ -131,7 +132,7 @@ TEST_CASE( "a daughter we do not track goes to the sink" ) {
     // beta- to the isomer Ni60m, it is not in ZAI_MAP
     REQUIRE( data::ZAI_MAP.count(280601) == 0 );
     decay_data[CO60].half_life = 1.0;
-    decay_data[CO60].modes = {{1.0, 1.0, 1}};
+    decay_data[CO60].modes = {{{DecayType::BETA_MINUS}, 1.0, 1}};
     const Eigen::SparseMatrix<double> mat = data::construct_decay_matrix(decay_data);
     REQUIRE_THAT( mat.coeff(index(CO60), data::SINK_INDEX), WithinRel(physics::LN_2, 1e-15) );
     REQUIRE( mat.coeff(index(CO60), index(NI60)) == 0.0 );
@@ -140,7 +141,7 @@ TEST_CASE( "a daughter we do not track goes to the sink" ) {
 TEST_CASE( "spontaneous fission with yields made by hand" ) {
     data::DecayData decay_data;
     decay_data[CF252].half_life = 8.3e7;
-    decay_data[CF252].modes = {{4.0, 0.97, 0}, {6.0, 0.03, 0}};
+    decay_data[CF252].modes = {{{DecayType::ALPHA}, 0.97, 0}, {{DecayType::SPONTANEOUS_FISSION}, 0.03, 0}};
 
     data::FissionYieldData sf_yields;
     sf_yields[CF252] = data::FissionYields{CF252, {0.0}, {{{561400, 1.5}, {421000, 0.5}}}};
@@ -175,4 +176,93 @@ TEST_CASE( "decay energy data from decay data made by hand" ) {
     REQUIRE( energy_data.heavy_particle(index(CO60)) == 0.0 );
     REQUIRE( energy_data.decay_constants(index(NI60)) == 0.0 );
     REQUIRE( energy_data.electromagnetic(index(NI60)) == 0.0 );
+}
+
+TEST_CASE( "decay_products Li7 beta" ) {
+    // Li7 beta decay
+    data::DecayProductT p = data::decay_products(30080, {DecayType::BETA_MINUS});
+    const int primary = std::get<0>(p);
+    const std::vector<int> secondaries = std::get<1>(p);
+    // primary -> Z+1 = 40080
+    REQUIRE ( primary == 40080);
+    // secondaries - no secondaries for beta minus
+    REQUIRE ( secondaries == std::vector<int>{} );
+}
+
+TEST_CASE( "decay_products Li7 beta then alpha" ) {
+    // Li7 beta decay
+    data::DecayProductT p = data::decay_products(30080, {DecayType::BETA_MINUS, DecayType::ALPHA});
+    const int primary = std::get<0>(p);
+    const std::vector<int> secondaries = std::get<1>(p);
+    // primary -> Z+1 = 40080,
+    // then Z-2, N-4 = 20040,
+    REQUIRE ( primary == 20040);
+    // secondaries
+    REQUIRE ( secondaries == std::vector<int>{zai::ALPHA} );
+}
+
+TEST_CASE( "decay_products Li7 beta then 2 alphas" ) {
+    // Li7 beta decay
+    data::DecayProductT p = data::decay_products(30080, {DecayType::BETA_MINUS, DecayType::ALPHA, DecayType::ALPHA});
+    const int primary = std::get<0>(p);
+    const std::vector<int> secondaries = std::get<1>(p);
+    // primary -> Z+1 = 40080,
+    // then Z-2, N-4 = 20040,
+    // then another Z-2, N-4 = 0
+    REQUIRE ( primary == 0);
+    // secondaries
+    REQUIRE ( secondaries == std::vector<int>{zai::ALPHA, zai::ALPHA} );
+}
+
+// TODO: how to best handle these unphysical processes?
+TEST_CASE( "decay_products Li7 beta then 3 alphas - not physically possible" ) {
+    // Li7 beta decay
+    data::DecayProductT p = data::decay_products(30080, {DecayType::BETA_MINUS, DecayType::ALPHA, DecayType::ALPHA, DecayType::ALPHA});
+    const int primary = std::get<0>(p);
+    const std::vector<int> secondaries = std::get<1>(p);
+    // primary -> Z+1 = 40080,
+    // then Z-2, N-4 = 20040,
+    // then another Z-2, N-4 = 0
+    // then another Z-2, N-4 = -20040
+    REQUIRE ( primary == -20040);
+    // secondaries
+    REQUIRE ( secondaries == std::vector<int>{zai::ALPHA, zai::ALPHA, zai::ALPHA} );
+}
+TEST_CASE( "decay_products proton emission" ) {
+    // Li5 -> He4 + p: Z-1 and A-1, and the proton is an H1 atom
+    data::DecayProductT p = data::decay_products(30050, {DecayType::PROTON});
+    REQUIRE ( std::get<0>(p) == 20040 );
+    REQUIRE ( std::get<1>(p) == std::vector<int>{zai::PROTON} );
+
+    // Fe46 beta+ then proton: Fe46 -> Mn46 -> Cr45 + p
+    p = data::decay_products(260460, {DecayType::BETA_PLUS, DecayType::PROTON});
+    REQUIRE ( std::get<0>(p) == 240450 );
+    REQUIRE ( std::get<1>(p) == std::vector<int>{zai::PROTON} );
+}
+
+TEST_CASE( "decay_products neutron emission" ) {
+    // Li9 beta- then neutron: Li9 -> Be9 -> Be8 + n. Neutrons are not tracked, so there is no secondary.
+    data::DecayProductT p = data::decay_products(30090, {DecayType::BETA_MINUS, DecayType::NEUTRON});
+    REQUIRE ( std::get<0>(p) == 40080 );
+    REQUIRE ( std::get<1>(p).empty() );
+}
+
+TEST_CASE( "decay_products to the sink" ) {
+    // the fission products come from the fission yields, not from here
+    REQUIRE ( std::get<0>(data::decay_products(922380, {DecayType::SPONTANEOUS_FISSION})) == -1 );
+    REQUIRE ( std::get<0>(data::decay_products(922380, {DecayType::UNKNOWN})) == -1 );
+    // no types is an unknown decay
+    REQUIRE ( std::get<0>(data::decay_products(922380, {})) == -1 );
+    // the secondaries before it are kept
+    const data::DecayProductT p = data::decay_products(30080, {DecayType::ALPHA, DecayType::UNKNOWN});
+    REQUIRE ( std::get<0>(p) == -1 );
+    REQUIRE ( std::get<1>(p) == std::vector<int>{zai::ALPHA} );
+}
+
+TEST_CASE( "decay_products final state" ) {
+    // Tc99m IT to the ground state, and Am242 beta- to Cm242
+    REQUIRE ( std::get<0>(data::decay_products(430991, {DecayType::ISOMERIC_TRANSITION}, 0)) == 430990 );
+    REQUIRE ( std::get<0>(data::decay_products(952420, {DecayType::BETA_MINUS}, 0)) == 962420 );
+    // beta- to an isomer of the daughter
+    REQUIRE ( std::get<0>(data::decay_products(952420, {DecayType::BETA_MINUS}, 1)) == 962421 );
 }

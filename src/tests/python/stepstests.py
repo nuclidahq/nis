@@ -26,7 +26,7 @@ CO59_RATE = 10.0*SPECTRUM_TOTAL*BARN_TO_CM2
 
 def decay_mat():
     decay_data = core.DecayData()
-    decay_data[CO60] = core.DecayNuclide(half_life=CO60_HALF_LIFE, modes=[core.DecayMode(1.0, 1.0)])
+    decay_data[CO60] = core.DecayNuclide(half_life=CO60_HALF_LIFE, modes=[core.DecayMode(core.DecayType.BETA_MINUS, 1.0)])
     return core.decay_mat(decay_data)
 
 

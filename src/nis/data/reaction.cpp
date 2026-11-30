@@ -17,10 +17,6 @@ namespace nis {
             return (mt_number == FISSION_MT) || (REACTION_MAP.count(mt_number) == 1);
         }
 
-        int breakup_reaction_mt(int lr){
-            return (REACTION_MAP.count(lr) == 1) ? lr : 0;
-        }
-
         bool is_light_particle(int za){
             return (za == 1) || (za == 1001) || (za == 1002) || (za == 1003) || (za == 2003) || (za == 2004);
         }

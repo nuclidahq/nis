@@ -1,9 +1,4 @@
-#include <cmath>
-#include <list>
-
 #include "nis/nuclides.hpp"
-#include "nis/physics.hpp"
-#include "nis/util.hpp"
 #include "nis/zai.hpp"
 
 #include "nis/data/decay.hpp"
@@ -12,86 +7,41 @@
 namespace nis {
     namespace data {
 
-        std::vector<int> expand_rtypes(double rtyp){
-            // rtype is actually a double which can contain multiple reaction modes
-            // i.e. 1.5 is beta minus followed by neutron emission
-            // We assume that at most we can have 7 subsequent reactions, hence the 1e6 factor.
-            // Since this is stored in the ENDF file, with limited precision, it should hold
-            constexpr int _rtyp_factor = 1'000'000;
-            const int initial_rtype = static_cast<int>(std::floor(rtyp));
-
-            // if we are zero first then we are gamma
-            if(initial_rtype == 0){
-                return std::vector<int>{0};
+        DecayProductT decay_products(int parent_zai, const std::vector<DecayType>& types, int final_state){
+            // no types is an unknown decay
+            if(types.empty()){
+                return DecayProductT(SINK_ZAI, {});
             }
-
-            // if the initial rtype is not valid
-            // then return an empty vector
-            // regardless of what else comes next
-            if(DECAY_MAP.count(initial_rtype) == 0){
-                return std::vector<int>();
-            }
-
-            // all other cases we process the subsequent values
-            const int rtyp_as_int = static_cast<int>(rtyp*_rtyp_factor);
-            const int expanded_rtype = rtyp_as_int - (initial_rtype*_rtyp_factor);
-            std::list<int> rtypes = util::get_digits(expanded_rtype);
-            // we also need to remove trailing zeros,
-            // as this does not mean GammaRay emission
-            // it is the end
-            std::vector<int> reaction_types{initial_rtype};
-            for(int v: rtypes){
-                if((v == 0) || (DECAY_MAP.count(v) == 0)){
-                    break;
-                }
-                reaction_types.emplace_back(v);
-            }
-            return reaction_types;
-        }
-
-        DecayProductT compute_products(int parent_zai, double rtyp, int final_isomeric_state){
-            const std::vector<int> rtypes = expand_rtypes(rtyp);
-
-            // we need to trim remaining zeros, as there is no way to tell between
-            // 1.0 (beta -> gamma) and 1.0 (beta)
-            DecayProductComputer dpc = ToSinkDecayReactionProducts();
             int primary_zai = parent_zai;
             std::vector<int> secondaries;
-            for(auto reaction_type: rtypes){
-                if (DECAY_MAP.count(reaction_type) == 1){
-                    dpc = DECAY_MAP.at(reaction_type);
-                    // we assume - and because the data tells us this -
-                    // that SF (6) doesn't have any modes following it
-                    // to make this simpler with the primary
-                    // Perhaps a tree is a better data structure here....
-                    DecayProductT prods = std::visit([&primary_zai](auto const& obj) {
-                        return obj.get_products(primary_zai);
-                    }, dpc);
-                    primary_zai = std::get<0>(prods);
-                    for(auto& secondary: std::get<1>(prods)){
-                        secondaries.emplace_back(secondary);
-                    }
+            for(const auto type: types){
+                const DecayProductT products = std::visit([primary_zai](const auto& computer){
+                    return computer.get_products(primary_zai);
+                }, DECAY_MAP.at(type));
+                primary_zai = std::get<0>(products);
+                for(const auto secondary: std::get<1>(products)){
+                    secondaries.emplace_back(secondary);
+                }
+                // the sink, no more decays; the secondaries before it are kept
+                if(primary_zai == SINK_ZAI){
+                    return DecayProductT(SINK_ZAI, secondaries);
                 }
             }
-            // finally check the final isomeric state
+            // finally set the isomeric state of the primary
             const zai::triple primary_triple = zai::decompose(primary_zai);
-            primary_zai = zai::make(std::get<0>(primary_triple),
-                                    std::get<1>(primary_triple),
-                                    final_isomeric_state);
-
+            primary_zai = zai::make(std::get<0>(primary_triple), std::get<1>(primary_triple), final_state);
             return DecayProductT(primary_zai, secondaries);
         }
 
         namespace {
 
-            bool _is_spontaneous_fission(double rtyp){
-                const std::vector<int> rtypes = expand_rtypes(rtyp);
-                return !rtypes.empty() && (rtypes.front() == SPONTANEOUS_FISSION_RTYP);
+            bool _is_spontaneous_fission(const DecayMode& mode){
+                return !mode.types.empty() && (mode.types.front() == DecayType::SPONTANEOUS_FISSION);
             }
 
             // the products of the mode, with the primary as the last element
             std::vector<int> _daughters(int zai, const DecayMode& mode){
-                const auto products = compute_products(zai, mode.rtyp, mode.final_state);
+                const auto products = decay_products(zai, mode.types, mode.final_state);
                 std::vector<int> daughters = std::get<1>(products);
                 daughters.emplace_back(std::get<0>(products));
                 return daughters;
@@ -116,7 +66,7 @@ namespace nis {
                 // the outgoing rate of each decay mode
                 for(const auto& mode: nuclide.modes){
                     const double br = mode.branching_ratio;
-                    if((sf_yields != nullptr) && (sf_yields->count(zai) == 1) && _is_spontaneous_fission(mode.rtyp)){
+                    if((sf_yields != nullptr) && (sf_yields->count(zai) == 1) && _is_spontaneous_fission(mode)){
                         // the yields at the first (lowest) energy, a spontaneous fission file has only one
                         const FissionYields& yields = sf_yields->at(zai);
                         for(const auto& [product, y]: yields_at_energy(yields, yields.energies.front())){

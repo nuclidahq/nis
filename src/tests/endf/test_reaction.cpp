@@ -12,11 +12,13 @@
 #include "nis/cram.hpp"
 #include "nis/nuclides.hpp"
 #include "nis/endf/reaction.hpp"
-#include "nis/endf/reaction_cache.hpp"
+#include "nis/io/reaction_cache.hpp"
 #include "nis/zai.hpp"
 
 using namespace nis;
+using namespace nis::data;
 using namespace nis::endf;
+using namespace nis::io;
 
 using Catch::Matchers::WithinRel;
 
@@ -31,13 +33,13 @@ TEST_CASE( "compute_reaction_products Fe56" ) {
     check_products(fe56, 102, 260570, {});
     check_products(fe56, 16, 260550, {});
     check_products(fe56, 17, 260540, {});
-    check_products(fe56, 103, 250560, {PROTON});
-    check_products(fe56, 104, 250550, {DEUTERON});
-    check_products(fe56, 105, 250540, {TRITON});
-    check_products(fe56, 106, 240540, {HELION});
+    check_products(fe56, 103, 250560, {zai::PROTON});
+    check_products(fe56, 104, 250550, {zai::DEUTERON});
+    check_products(fe56, 105, 250540, {zai::TRITON});
+    check_products(fe56, 106, 240540, {zai::HELION});
     check_products(fe56, 107, 240530, {zai::ALPHA});
     check_products(fe56, 22, 240520, {zai::ALPHA});
-    check_products(fe56, 28, 250550, {PROTON});
+    check_products(fe56, 28, 250550, {zai::PROTON});
 }
 
 TEST_CASE( "compute_reaction_products residual is in the ground state" ) {
@@ -68,20 +70,20 @@ TEST_CASE( "breakup_reaction_mt" ) {
     // the LR of the levels of JEFF-4.0 that break up: Li6 (n,nd), Li7 (n,nt), B10 (n,na), (n,nd2a), (n,np),
     // C12 (n,n3a), N14 (n,np)
     for(int lr: {32, 33, 22, 35, 28, 23}){
-        REQUIRE ( data::breakup_reaction_mt(lr) == lr );
+        REQUIRE ( breakup_reaction_mt(lr) == lr );
     }
     // LR=0: no breakup; LR=31: gamma emission, LR=39: internal conversion, LR=40: shape elastic
     for(int lr: {0, 31, 39, 40}){
-        REQUIRE ( data::breakup_reaction_mt(lr) == 0 );
+        REQUIRE ( breakup_reaction_mt(lr) == 0 );
     }
 }
 
 TEST_CASE( "compute_reaction_products breakup of light targets" ) {
-    check_products(30060, 32, 20040, {DEUTERON});
-    check_products(30070, 33, 20040, {TRITON});
+    check_products(30060, 32, 20040, {zai::DEUTERON});
+    check_products(30070, 33, 20040, {zai::TRITON});
     check_products(50100, 22, 30060, {zai::ALPHA});
     // no heavy residual: the last secondary is the residual
-    check_products(50100, 35, zai::ALPHA, {DEUTERON, zai::ALPHA});
+    check_products(50100, 35, zai::ALPHA, {zai::DEUTERON, zai::ALPHA});
     check_products(60120, 23, zai::ALPHA, {zai::ALPHA, zai::ALPHA});
 }
 
@@ -112,7 +114,7 @@ TEST_CASE( "add_reaction_rate Fe56 (n,p)" ) {
 
     const int fe56 = data::ZAI_MAP.at(260560);
     const int mn56 = data::ZAI_MAP.at(250560);
-    const int h1 = data::ZAI_MAP.at(PROTON);
+    const int h1 = data::ZAI_MAP.at(zai::PROTON);
     REQUIRE ( mat.coeff(fe56, fe56) == -rate );
     REQUIRE ( mat.coeff(fe56, mn56) == rate );
     REQUIRE ( mat.coeff(fe56, h1) == rate );
@@ -208,7 +210,7 @@ TEST_CASE( "construct_reaction_matrix with isomer production" ) {
     REQUIRE_THAT( mat.coeff(ni62, ni62), WithinRel(-rate, 1e-12) );
     REQUIRE_THAT( mat.coeff(ni62, data::ZAI_MAP.at(270620)), WithinRel(0.3*rate, 1e-12) );
     REQUIRE_THAT( mat.coeff(ni62, data::ZAI_MAP.at(270621)), WithinRel(0.7*rate, 1e-12) );
-    REQUIRE_THAT( mat.coeff(ni62, data::ZAI_MAP.at(PROTON)), WithinRel(rate, 1e-12) );
+    REQUIRE_THAT( mat.coeff(ni62, data::ZAI_MAP.at(zai::PROTON)), WithinRel(rate, 1e-12) );
 }
 
 TEST_CASE( "construct_reaction_matrix isomer not in the nuclide list goes to the ground state" ) {
@@ -491,7 +493,7 @@ TEST_CASE( "construct_reaction_matrix with (n,anything)" ) {
     REQUIRE_THAT( mat.coeff(mn55, mn55), WithinRel(-0.06*phi, 1e-12) );
     REQUIRE_THAT( mat.coeff(mn55, data::ZAI_MAP.at(230520)), WithinRel(0.02*phi, 1e-12) );
     REQUIRE_THAT( mat.coeff(mn55, data::ZAI_MAP.at(240540)), WithinRel(0.04*phi, 1e-12) );
-    REQUIRE_THAT( mat.coeff(mn55, data::ZAI_MAP.at(PROTON)), WithinRel(0.04*phi, 1e-12) );
+    REQUIRE_THAT( mat.coeff(mn55, data::ZAI_MAP.at(zai::PROTON)), WithinRel(0.04*phi, 1e-12) );
     REQUIRE_THAT( mat.coeff(mn55, data::ZAI_MAP.at(zai::ALPHA)), WithinRel(0.02*phi, 1e-12) );
     REQUIRE( mat.coeff(mn55, data::SINK_INDEX) == 0.0 );
     REQUIRE( mat.nonZeros() == 5 );
