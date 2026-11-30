@@ -269,15 +269,35 @@ def _plt():
     return plt
 
 
+# the style of each run in the distribution plots: each run has its own colour and line style; the other codes
+# (FISPACT-II, the IRDFF-II calculation) are black and dashed, so that they are not taken for a NIS run
+DIST_STYLE = {
+    "NIS (JEFF-4.0)": ("#2a78d6", "-", 2.4),
+    "NIS (TENDL-2025)": ("#eb6834", "-", 1.8),
+    "NIS (TENDL-2017)": ("#1f9e74", "-", 1.8),
+    "NIS (JEFF-3.1.1 decay)": ("#a35fc7", ":", 2.0),
+    "NIS (JEFF-3.1.1)": ("#a35fc7", "-", 1.8),
+    "NIS (ENDF/B-VIII.0 decay)": ("#c2408a", "-.", 1.8),
+    "FISPACT-II (TENDL-2017)": ("#0b0b0b", "--", 1.8),
+    "IRDFF-II": ("#0b0b0b", "--", 1.8),
+}
+DIST_FALLBACK = [("#2a78d6", "-", 1.8), ("#eb6834", "-", 1.8), ("#1f9e74", "-", 1.8), ("#a35fc7", ":", 2.0)]
+
+
 def distribution_plot(result, path, title):
-    """The histogram of the case C/E of each run (log scale)."""
+    """The histogram of the case C/E of each run (log scales: the counts far from 1 are small)."""
     plt = _plt()
-    fig, ax = plt.subplots(figsize=(7, 3.6))
+    fig, ax = plt.subplots(figsize=(7, 4))
     bins = [10 ** (x / 20) for x in range(-30, 31)]
+    top = 1
     for i, code in enumerate(result["codes"]):
         ces = [min(max(c["runs"][code]["ce"], bins[0]), bins[-1]) for c in result["cases"].values()
                if code in c["runs"]]
-        ax.hist(ces, bins=bins, histtype="step", lw=1.8, color=nplot.CODE_COLOURS[i % 4], label=code)
+        colour, ls, lw = DIST_STYLE.get(code, DIST_FALLBACK[i % len(DIST_FALLBACK)])
+        counts, _, _ = ax.hist(ces, bins=bins, histtype="step", lw=lw, ls=ls, color=colour, alpha=0.8, label=code)
+        top = max(top, max(counts))
+    ax.set_yscale("log")
+    ax.set_ylim(0.7, top * 1.8)
     ax.axvspan(1 / 1.1, 1.1, color=nplot.BAND, zorder=0)
     ax.axvline(1, color=nplot.MUTED, lw=1)
     ax.set_xscale("log")
@@ -288,8 +308,21 @@ def distribution_plot(result, path, title):
     ax.set_xlabel("C/E of the case")
     ax.set_ylabel("Number of cases")
     ax.set_title(title, loc="left", fontsize=10)
-    ax.legend(frameon=False, fontsize=8)
+    # the legend with lines (a step histogram gives boxes), and the counts as plain numbers
+    from matplotlib.lines import Line2D
+    from matplotlib.ticker import FixedLocator, NullFormatter, NullLocator
+    handles = [Line2D([], [], color=DIST_STYLE.get(c, DIST_FALLBACK[i % len(DIST_FALLBACK)])[0],
+                      ls=DIST_STYLE.get(c, DIST_FALLBACK[i % len(DIST_FALLBACK)])[1],
+                      lw=DIST_STYLE.get(c, DIST_FALLBACK[i % len(DIST_FALLBACK)])[2], alpha=0.8)
+               for i, c in enumerate(result["codes"])]
+    ax.legend(handles, result["codes"], frameon=False, fontsize=8, handlelength=3)
+    ticks = [t for t in (1, 2, 5, 10, 20, 50, 100, 200, 500) if t <= top * 1.8]
+    ax.yaxis.set_major_locator(FixedLocator(ticks))
+    ax.yaxis.set_minor_locator(NullLocator())
+    ax.yaxis.set_minor_formatter(NullFormatter())
+    ax.set_yticklabels([str(t) for t in ticks])
     ax.grid(axis="x", color=nplot.GRID)
+    ax.grid(axis="y", which="major", color=nplot.GRID)
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
