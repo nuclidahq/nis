@@ -67,9 +67,9 @@ Averages all the cross sections in the 1102 UKAEA groups, with $1/E$ weighting; 
 \end{table}
 
 At the end, the program checks that the output has the correct material and the total cross section (MF3/MT1)
-in 1102 groups. A nuclide that fails does not stop the run, and its full output is kept. All the files of the
-three libraries of this report were processed without a failure: 593 JEFF-4.0 files in 15\,min, 2850 TENDL-2025
-files in 51\,min (both on 4 cores) and 255 TENDL-2017 files in 8\,min (3 cores).
+in 1102 groups. A nuclide that fails does not stop the run, and its full output is kept. No file failed: the 593 JEFF-4.0 files in 15\,min and the 2850 TENDL-2025 files in 51\,min
+(both on 4 cores), and 255 TENDL-2017 files in 8\,min (3 cores). For TENDL-2017 only a subset of the library was
+processed: the 255 target nuclides of the FNS samples, which are all the nuclides that the TENDL-2017 FNS run needs.
 
 \section{Processing parameters}
 
@@ -146,7 +146,8 @@ one cross section in MF3/MT5 and, in MF6/MT5, the yield $y(E)$ of each product (
 ground state or isomer, and the light particles). SIXPAK makes MF9 only for the isomers of the other reactions,
 so without an additional step the MT=5 products are lost. Step~6 adds them: for each product it writes $\sigma_5(E)\,y(E)$ to
 MF10/MT5, with the isomer flag of the product as LFS; NIS reads the LFS of MT=5 as the isomer number. 522 of the
-593 JEFF-4.0 files and 249 of the 255 TENDL-2017 files have MT=5 products. In TENDL, MT=5 starts at 30\,MeV,
+593 JEFF-4.0 files, all 2850 TENDL-2025 files and 249 of the 255 processed TENDL-2017 files (the FNS subset)
+have MT=5 products. In TENDL, MT=5 starts at 30\,MeV,
 where it replaces the partial reactions, so it has no effect on the 14\,MeV and fission spectra of this report.
 Some other evaluations use MT=5 at lower energies (JEFF-4.0 \nuc{Fe}{56}: from 1\,keV, 0.08\,b at 14\,MeV), and
 for them this step is necessary at 14\,MeV too.
