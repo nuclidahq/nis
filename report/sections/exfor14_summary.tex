@@ -1,0 +1,48 @@
+\input{build/tables/exfor14-by-size.tex}
+
+\paragraph{Overall.} With JEFF-4.0, 461 of the 1162 cases (40\,\%) agree within $2\sE$; with TENDL-2025, 506
+(44\,\%). The median case \CE{} is 0.96 for both libraries, but the spread is very large (geometric standard
+deviation 2.4). 396 cases agree with both libraries and 591 with neither. 37--39\,\% of the points are within
+$1\sE$ and 59--62\,\% within $2\sE$.
+
+This is a much lower agreement than in the other benchmarks, and it is expected. The benchmark has every
+reaction that EXFOR has for these nuclides, with every data set as EXFOR gives it: it is not a selection of good
+measurements. The tables above show where the differences are:
+\begin{itemize}
+\item \textbf{Size of the cross section} (table~\ref{tab:exfor-by-size}). For cross sections above 1\,mb, the
+median \CE{} is 0.92--0.99 and 41--48\,\% of the cases agree. Below 1\,mb, the median \CE{} is 0.49, and 21--25\,\%
+of the cases are missing from the library (\CE{} below 0.01). Small cross sections are often less well evaluated, and
+they are also the most difficult to measure.
+\item \textbf{Type of reaction} (table~\ref{tab:exfor-by-type}). The main reactions -- (n,2n), (n,p),
+(n,$\alpha$), (n,n') and helium production -- have a median \CE{} of 0.94--1.02 with both libraries (hydrogen
+production: 0.84 with JEFF-4.0, 0.93 with TENDL-2025). Capture at
+14\,MeV ((n,$\gamma$), median 0.64--0.73), (n,d)/(n,np) (0.56--0.58), (n,t) (0.02--0.04) and (n,$^3$He) (0) are
+much too small in both libraries. These small reactions (often below 1\,mb at 14\,MeV) come from nuclear models
+in both libraries (JEFF-4.0 took 447 of its 593 neutron files from TENDL-2021 to TENDL-2024), and the models give
+too little of them. For (n,$^3$He), the raw TENDL-2025 file itself has cross sections of $10^{-19}$ to
+$10^{-11}$\,b at 14\,MeV (for example \nuc{Fe}{56}: $1.0\times10^{-11}$\,b at 14\,MeV in MF3/MT106), so the 0 that NIS
+gives is the value of the library; the processing keeps it.
+\item \textbf{Isomers} (table~\ref{tab:exfor-by-state}). The cases of one isomer agree less often (34--39\,\%)
+than the cases of all states (42--46\,\%), and 11\,\% of them are missing in JEFF-4.0 (4\,\% in TENDL-2025): some
+JEFF-4.0 evaluations have no isomer data for some reactions (for example \nuc{Au}{197}(n,2n) and
+\nuc{Cl}{35}(n,2n), see chapter~\ref{ch:fns}).
+\item \textbf{Quality of the data} (table~\ref{tab:exfor-by-uncertainty}). Cases with only one point, or with a
+median uncertainty above 20\,\%, have a median \CE{} of 0.6--0.74, because many of them are small reactions. For
+reactions with many data sets ($\ge 20$ points), the weighted mean has an uncertainty of about 1\,\%, so a
+difference of only 3\,\% is outside $2\sigma$; this is why only 33--40\,\% of them agree (table~\ref{tab:exfor-by-points}), although their median \CE{}
+is 0.99. The evaluations themselves have uncertainties of a few per cent for these reactions, which this test does
+not include.
+\end{itemize}
+
+\paragraph{The group method.} NIS gives the value of the 200\,keV group that has the energy of the point. A
+linear interpolation between the centres of the groups changes the \CE{} of a point by less than 0.1\,\% for half
+of the points and by less than 2.6\,\% for 90\,\% of them, and it changes the agreement of only 4 (JEFF-4.0) and 5
+(TENDL-2025) of the 1162 cases. Thus the 1102-group processing is not a cause of the differences. The cases with a
+steep cross section (more than 20\,\% change from one group to the next, mostly near a threshold) agree less often
+(22\,\% against 45\,\%), but this is the cross section of the library near the threshold, not the group method.
+
+\paragraph{Is there a code or processing cause?} No. For every case checked in detail, the value that NIS gives
+is the group value in the processed file, and the processed file has the value of the raw ENDF file. The cases
+with a \CE{} near 0 are reactions that the library does not have, or has with a negligible cross section. The
+IRDFF-II benchmark shows that, when the evaluation is the same, the processed cross sections give the IRDFF-II
+values within 0.4\,\%.

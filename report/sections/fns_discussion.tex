@@ -1,0 +1,110 @@
+\subsection{The two campaigns: 1996 and 2000}
+
+30 materials have a 5\,min irradiation in both campaigns. For one material, the sample, the codes and the data are
+the same in both runs, so the ratio \CE(1996)/\CE(2000) shows the difference between the two experiments
+(table~\ref{tab:fns-years} in the appendix). The median ratio is 0.898 with NIS (JEFF-4.0) and 0.898 with
+FISPACT-II: the two codes give the same ratio for each material, within 3\,\% for 28 of the 30 and within 5\,\% for all. For the simple
+materials, where one well known reaction gives the heat (Co, Fe, Cu, Ti, Zr, Mn, Sr, Al, Ni, stainless steels,
+Inconel), the ratio is 0.87--0.92.
+
+Figure~\ref{fig:fns-vs-exfor} shows the same: for the groups where one reaction makes the heat, the FNS \CE{}
+divided by the EXFOR \CE{} of that reaction has a median of 0.91 for the 1996 5\,min runs, 0.93 for the 1996 7\,h
+runs and 1.05 for the 2000 runs. So the 1996 measurements are about 5--9\,\% below, and the 2000 measurements about
+5\,\% above, what the EXFOR cross sections give. This is near the $1\sE$ of the FNS points (5--6\,\%), so it is
+within the stated uncertainties, but it is systematic. Its most probable cause is the normalisation of each
+campaign (the neutron fluence at the foil, from the activation monitors, or the calibration of the heat
+measurement). Because of it, a case with a 10\,\% cross section error can be within $2\sE$ in one campaign and
+outside it in the other. The cases where this is the main cause are in the class ``Experiment (norm.)''.
+
+A few materials have a much larger difference between the campaigns (Ba 0.42, Na 0.43, Y 0.58, S 0.63, Bi 0.70,
+Ca 0.74, W 0.75, Cr 0.77, Ta 1.44, Nb 1.17). For these, one of the two measurements is probably wrong (or the
+sample is not the same); for Ca and S, a cross section error adds to it.
+
+\subsection{The cross sections}
+
+For most groups in figure~\ref{fig:fns-vs-exfor}, the FNS \CE{} follows the EXFOR \CE: the FNS difference is the
+cross section of the library at 14\,MeV, and EXFOR confirms it with independent measurements. With JEFF-4.0, the
+clearest cases are:
+\begin{itemize}
+\item cross sections that are too large: Ca44(n,p)\nuc{K}{44} (2.2 times EXFOR), K39(n,2n)\nuc{K}{38} (1.6),
+Ni62(n,p)\nuc{Co}{62} (1.7), Ru102(n,p)\nuc{Tc}{102m} (1.4), Tl203(n,2n)\nuc{Tl}{202} (1.24), Pt198(n,2n)\nuc{Pt}{197m}
+(1.22), Hf180 to \nuc{Hf}{180m} (2.4);
+\item cross sections that are too small: Zn64(n,2n)\nuc{Zn}{63} (0.45), Pb208(n,p)\nuc{Tl}{208} (0.31),
+S34(n,$\alpha$)\nuc{Si}{31} (0.64), Sc45(n,2n)\nuc{Sc}{44} (0.74), Cl37(n,$\alpha$)\nuc{S}{37} (0.82), Hf180 to
+\nuc{Hf}{179m} (0.40);
+\item isomers that JEFF-4.0 does not give: Au197(n,2n) has no isomer data in the JEFF-4.0 file (no MF6, MF9 or MF10
+for MT16), so no \nuc{Au}{196m2} (9.6\,h) is made; Cl35(n,2n) gives only the ground state of \nuc{Cl}{34} (LIP=0 in
+MF6), so no \nuc{Cl}{34m} (32\,min). In both cases the raw ENDF file was checked: the processing keeps all the
+isomer data that the file has.
+\end{itemize}
+TENDL-2025 corrects several of these JEFF-4.0 errors, which JEFF-4.0 took from TENDL-2023 and TENDL-2024:
+Ca44(n,p) (EXFOR 1.01), Zn64(n,2n) (1.04), Sc45(n,2n) (0.95--1.02), K39(n,2n) (1.03) and Ru102(n,p) (0.85); the
+Ca, Zn, Sc and Ru cases then agree. But TENDL-2025 has new errors that show in many FNS cases:
+Cr52(n,p)\nuc{V}{52} (1.28 times EXFOR; Cr, NiCr, stainless steels, Inconel), Mn55(n,$\alpha$)\nuc{V}{52} (1.32;
+Mn) and W186(n,2n)\nuc{W}{185m} (1.36; W). Because of these, TENDL-2025 has 3 cases fewer within $2\sE$ than
+JEFF-4.0.
+
+A few nuclides do not follow EXFOR, with every library and code: \nuc{K}{38} (FNS/EXFOR 0.72--0.79),
+\nuc{Ce}{139m} (1.2), \nuc{Sb}{120} (1.25), \nuc{Pr}{140} (1.4) and \nuc{W}{185m} (1.8). For each of them, one reaction
+with many EXFOR data sets makes almost all of the heat, so the FNS measurement (or the sample) and the EXFOR data
+do not agree with each other. These cases are in the classes ``Experiment'' and ``Not resolved''.
+
+\subsection{Slow neutrons: capture products}
+
+The products of neutron capture are too high with all codes: \nuc{Dy}{165} (\CE{} 3.4), \nuc{Rh}{104} and
+\nuc{Rh}{103m} (3.0--3.6), \nuc{In}{116m} (2.6; FISPACT-II 55), \nuc{I}{128} (1.85), \nuc{Lu}{176m} (1.8),
+\nuc{Eu}{152m} (1.6). These nuclides are made by slow neutrons (thermal and resonance energies) that come back to the
+foil from the walls of the room; FNS makes no slow neutrons itself. Their number is not well known, and the
+709-group spectrum of the input is the result of a transport calculation. The targets with very large resonances
+(\nuc{In}{115}, \nuc{Dy}{164}, \nuc{Rh}{103}, \nuc{Eu}{151}, \nuc{Au}{197}) also have self-shielding in the foil, which
+lowers the capture rate; the inputs do not have it. NIS and FISPACT-II give the same (or FISPACT-II gives more),
+and the EXFOR data at 14\,MeV do not test capture at low energy, so the cause is the spectrum of the input and the
+self-shielding (class ``Spectrum''), not the code or the 14\,MeV data.
+
+\subsection{Time points with very little calculated heat}
+
+The case \CE{} is the geometric mean of its points, so one point with a very small \CE{} can move the case a lot.
+This happens at long cooling times of the 7\,h runs, where the calculated heat of the sample is very small and
+the measured heat probably comes from impurities that are not in the sample input: Al 7\,h (2 points of 24 and
+50\,d, \CE{} near 0, case \CE{} 0.06 while the 5 \nuc{Na}{24} points are 0.56), V 7\,h (one point of 50\,d,
+\CE{} 0.017, case 0.45 while the other 6 are 0.88), Pb 7\,h (one point of 50\,d, \CE{} 0.05). Without these points
+the cases are near the other 7\,h cases.
+
+\subsection{Decay data: placeholder decay energies}
+\label{sec:fns-decay}
+
+The heat of a nuclide is its activity times the mean energy of its decay. In the JEFF-4.0 decay data, 830 of the
+3625 radioactive nuclides (836 in JEFF-3.1.1) have no decay spectra, and their mean beta and gamma energies are
+placeholders: $\bar E_\beta = \bar E_\gamma = Q/3$ (for example \nuc{Yb}{167}: 651.4\,keV each, with $Q =
+1954$\,keV; the raw ENDF file has these values, with an uncertainty of 0). For a decay by electron capture this is
+much too large, because most of the energy goes to the neutrino. NIS uses the energies of the file as they are.
+
+11 of these nuclides give more than 10\,\% of the heat at some time in an FNS case: \nuc{Yb}{167} and
+\nuc{Tm}{176} (Yb), \nuc{Sn}{111} (Sn), \nuc{Ta}{184} and \nuc{Ta}{186} (W), \nuc{Er}{161} (Er), \nuc{Tb}{164} (Dy),
+\nuc{Cd}{105} (Cd), \nuc{Rh}{108m} (Pd), \nuc{Eu}{160} (Gd) and \nuc{Cs}{136m} (La). ENDF/B-VIII.0 has measured
+spectra for some of them: \nuc{Yb}{167} has 0.34\,MeV per decay in place of 1.30\,MeV. With ENDF/B-VIII.0 decay data,
+the Yb case goes from 1.68 to 1.10, and with the TENDL-2017 cross sections to 0.99, the FISPACT-II value. ENDF/B-VIII.0
+has the same placeholder for \nuc{Sn}{111}, and the Sn cases stay 20\,\% above FISPACT-II, which uses its own decay
+library. These are data causes; NIS could warn when it uses a placeholder energy for a nuclide that gives much of
+the heat.
+
+\subsection{Is there a code or processing cause?}
+
+No difference points to the NIS code or to the processing:
+\begin{itemize}
+\item With the same cross sections (TENDL-2017), NIS gives the FISPACT-II decay heat within 2\,\% for 119 of the
+132 cases and within 5\,\% for 128 (figure~\ref{fig:fns-codes}). The other 4 are explained by decay data or have
+$\sE$ above 200\,\%. FISPACT-II is an independent code with an independent processing (the UKAEA 709-group
+TENDL-2017 library), so this tests the whole NIS chain: processing, reaction rates in the spectrum, solver and
+decay heat.
+\item Every large difference between NIS with JEFF-4.0 and FISPACT-II (In, Os, Ir, Cl, Au, Ca, Zn, Pb, Bi) comes
+back when NIS uses TENDL-2017: it is a difference of the libraries. For In, TENDL-2017 has 1.3\,b for In115 to
+\nuc{In}{116m} at 14\,MeV (the other libraries 0.4--1\,mb); for Os and Ir, it has no production of \nuc{Os}{190m}
+and \nuc{Ir}{190m2}.
+\item The FNS \CE{} follows the EXFOR \CE{} of the reaction that makes the heat, for both libraries
+(figure~\ref{fig:fns-vs-exfor}); with TENDL-2025, the new differences (Cr52(n,p), Mn55(n,$\alpha$), W186(n,2n)) are
+again those of EXFOR.
+\item The JEFF-4.0 reaction data of this version (processed again with rustjoy) and JEFF-3.1.1 decay data give the
+previous NIS reference results exactly. For the isomer gaps (Au197, Cl35), the raw ENDF files were checked: the
+processing keeps all the isomer data that the files have.
+\end{itemize}

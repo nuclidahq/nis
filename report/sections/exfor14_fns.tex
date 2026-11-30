@@ -1,0 +1,19 @@
+Table~\ref{tab:exfor-fns} gives the 130 reactions that make most of the FNS decay heat at one or more measured
+times, ordered by the number of FNS points where they do. These are the reactions that matter most for fusion
+decay heat. With JEFF-4.0, 57 of them agree within $2\sigma$, 76 are within 10\,\% and 91 within 20\,\%; with
+TENDL-2025, 58 agree, 79 are within 10\,\% and 100 within 20\,\%. Weighted by the number of FNS points, 76\,\%
+(JEFF-4.0) and 74\,\% (TENDL-2025) of the FNS points come from a reaction within 20\,\% of EXFOR.
+
+The reactions with the largest effect on FNS, where EXFOR shows that the library is wrong, are:
+\begin{itemize}
+\item JEFF-4.0: Ca44(n,p)\nuc{K}{44} (2.19), K39(n,2n)\nuc{K}{38} (1.62), Ba138 to \nuc{Ba}{137m} (0.79), Sc45(n,2n)\nuc{Sc}{44} (0.74), Pt198(n,2n)\nuc{Pt}{197m} (1.22), Zn64(n,2n)\nuc{Zn}{63}
+(0.45), Ni62(n,p)\nuc{Co}{62} (1.7).
+\item TENDL-2025: Cr52(n,p)\nuc{V}{52} (1.28; 140 FNS points in Cr, stainless steels, NiCr and Inconel),
+Mn55(n,$\alpha$)\nuc{V}{52} (1.32), W186(n,2n)\nuc{W}{185m} (1.36).
+\item Both: S34(n,$\alpha$)\nuc{Si}{31} (0.64), F19(n,2n)\nuc{F}{18} (0.85), Zr90(n,2n)\nuc{Zr}{89m} (1.11),
+Cd112(n,2n)\nuc{Cd}{111m} (1.12), Ho165 to \nuc{Ho}{164} (0.75), Sm144(n,2n)\nuc{Sm}{143} (0.80).
+\end{itemize}
+Each of these gives a difference of the same sign in the FNS cases where the reaction makes the heat, and for
+most of them of about the same size, after the normalisation difference of the two campaigns
+(figure~\ref{fig:fns-vs-exfor} and chapter~\ref{ch:fns}). K39(n,2n) is an exception in size: FNS gives 1.17. This is strong evidence that the FNS differences of these cases come from the
+cross sections, and that NIS calculates the decay heat from them correctly.

@@ -1,0 +1,40 @@
+\paragraph{The code.} No result in this report points to an error in the NIS code or in its data processing:
+\begin{itemize}
+\item Fission decay heat: all 18 total decay heat cases agree within $2\sE$ (mean \CE{} 0.981), from 0.25\,s to
+300 days, for 6 nuclides. This tests the solver, the fission source and the decay heat.
+\item IRDFF-II: when the evaluation is the same, NIS gives the IRDFF-II calculation within 0.4\,\% on average.
+This tests the processing and the spectrum averaging.
+\item FNS: with the same TENDL-2017 cross sections, NIS gives the FISPACT-II decay heat within 2\,\% for 119 of 132
+cases and within 5\,\% for 128; the rest come from decay data.
+\item EXFOR: the cross sections that NIS uses are those of the raw ENDF files, and the 1102-group method changes
+the agreement of only 4--5 of 1162 cases.
+\end{itemize}
+
+\paragraph{The nuclear data.} Most differences come from the libraries:
+\begin{itemize}
+\item JEFF-4.0 has no isomer data for Au197(n,2n) and Cl35(n,2n), and wrong cross sections for Ca44(n,p),
+Zn64(n,2n), K39(n,2n), Sc45(n,2n), Pb208(n,p) and others. Many of these come from TENDL-2023/2024 (447 of the
+593 JEFF-4.0 neutron files are TENDL), and TENDL-2025 corrects several of them.
+\item TENDL-2025 has new errors (Cr52(n,p), Mn55(n,$\alpha$), W186(n,2n)\nuc{W}{185m}), and its Li6 file has no
+partial reaction for (n,t).
+\item 830 of the 3625 radioactive nuclides of the JEFF-4.0 decay data have placeholder mean energies
+($\bar E_\beta = \bar E_\gamma = Q/3$); this makes the Yb and Sn FNS cases too high.
+\item Fission: the beta heat is 2--7\,\% high and the gamma heat 2--6\,\% low (pandemonium); JEFF-4.0 is better than
+JEFF-3.1.1.
+\end{itemize}
+
+\paragraph{The experiments.} The FNS 1996 runs are about 10\,\% below the 2000 runs of the same materials, with
+both codes; several FNS cases do not agree with the other campaign or have large uncertainties; capture products
+are too high with all codes because of the slow-neutron part of the spectrum and self-shielding. In the fission
+benchmark, the MacMahon beta series, one Scobie point and the late Lowell gamma points disagree with the other
+experiments.
+
+\paragraph{Recommendations.}
+\begin{enumerate}
+\item Report these data errors to the JEFF and TENDL projects (the lists in tables~\ref{tab:fns-causes} and
+\ref{tab:exfor-fns}).
+\item Add a warning in NIS when a nuclide with placeholder decay energies gives a large part of the heat.
+\item Keep this report as a regression test: the scripts in \texttt{report/tools} make it again from the runs.
+\item For FNS, use the 2000 campaign as the main reference, and treat the 1996 normalisation as an extra
+uncertainty of about 5--10\,\%.
+\end{enumerate}

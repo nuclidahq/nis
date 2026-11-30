@@ -1,0 +1,147 @@
+\chapter{Introduction}
+\label{ch:intro}
+
+This report gives the results of all the benchmarks of NIS (the Nuclear Inventory Simulator), with the current
+code and the current data processing. It compares the calculated values (C) with the measured values (E) for
+each benchmark, each case and each point. For each case where the calculation does not agree with the
+experiment within its uncertainty, the report gives the most probable cause: the nuclear data, the processing
+of the nuclear data, the NIS code, or the experiment.
+
+\section{The benchmarks}
+
+\begin{table}[htbp]
+\centering\small
+\caption{The benchmarks of NIS.}
+\label{tab:benchmarks}
+\begin{tabular}{l l r p{8.2cm}}
+\toprule
+Benchmark & Type & Cases & What is measured \\
+\midrule
+FNS & fusion & 132 & Decay heat of 73 materials after 5\,min or 7\,h irradiations with 14\,MeV (D-T) neutrons at
+the Fusion Neutronics Source (FNS) of JAEA, from 1\,min to 400\,days after shutdown. \\
+Fission decay heat & fission & 44 & Total, beta and gamma decay heat after the fission of \nuc{U}{233},
+\nuc{U}{235}, \nuc{U}{238}, \nuc{Pu}{239}, \nuc{Pu}{241} and \nuc{Th}{232}: pulses and irradiations of 10\,s to
+$10^5$\,s (IAEA CoNDERC archive). \\
+IRDFF-II & dosimetry & 87 & Spectrum-averaged cross sections of 52 dosimetry reactions (38 and 49 in the two spectra) in the \nuc{Cf}{252}
+spontaneous fission and \nuc{U}{235} thermal fission neutron spectra. \\
+EXFOR 14\,MeV & fusion & 1162 & Cross sections at 13.5 to 15\,MeV of all the reactions of the nuclides of the FNS
+foils, from about 6800 EXFOR data sets. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The benchmarks test different parts of the calculation:
+\begin{itemize}
+\item \textbf{EXFOR 14\,MeV} and \textbf{IRDFF-II} test only the reaction data (one reaction at a time), and the
+processing of it. There is no time dependence and no decay.
+\item \textbf{Fission decay heat} tests only the decay data, the fission yields and the solver (no reaction data).
+\item \textbf{FNS} tests all of it together: the reaction data in a 14\,MeV spectrum, the decay data, and the solver.
+\end{itemize}
+Because of this, the results of one benchmark help to find the cause of a difference in another. A large
+difference in an FNS case that comes from a radionuclide made by one reaction is compared with the EXFOR
+cross section of that reaction: if the EXFOR \CE{} is the same as the FNS \CE{}, the cause is the cross section
+data.
+
+\section{The calculation}
+
+\paragraph{Solver.} NIS solves the Bateman equations $\mathrm{d}\mathbf{N}/\mathrm{d}t = \mathbf{A}\mathbf{N}$
+for each time step with the Chebyshev rational approximation method of order 48 (CRAM48). The matrix
+$\mathbf{A}$ is the decay matrix plus, during irradiation, the reaction matrix (the one-group reaction rates
+in the spectrum of the case times the flux). The solver is tested against Bateman solutions and against a
+60 digit matrix exponential; its errors are much smaller than any difference in this report.
+
+\paragraph{Reaction data.} The reaction data are made from the raw ENDF neutron files of each library by the
+processing of NIS (\texttt{processing/process.py}): rustjoy (a Rust port of NJOY2016: RECONR, BROADR, UNRESR,
+HEATR, GASPR) and PREPRO (LINEAR, RECENT, SIGMA1, SIXPAK, ACTIVATE, MERGER, FIXUP, GROUPIE). These are the steps
+and inputs of the UKAEA processing for FISPACT-II. One more step (in Python) adds the products of MT=5 from MF6.
+The result is a library of 1102-group cross sections (UKAEA-1102 group structure), at 293.6\,K. The groups are
+200\,keV wide at 14\,MeV.
+
+\paragraph{Spectra.} The spectrum of a case (CCFE-709 groups for FNS, IRDFF-725 groups for IRDFF-II) is put on
+the 1102 groups of the reaction data with a lethargy weighting, then multiplied with the group cross sections.
+An EXFOR cross section at energy $E$ is the value of the group that has $E$ (a narrow spectrum around $E$).
+
+\paragraph{Decay heat.} The decay heat is $\sum_i \lambda_i N_i (\bar E_{\beta,i} + \bar E_{\gamma,i} +
+\bar E_{\alpha,i})$ with the mean decay energies of the decay data (ENDF MF8/MT457). Beta heat is the light
+particle energy, gamma heat is the electromagnetic energy.
+
+\section{The nuclear data and the runs}
+
+\begin{table}[htbp]
+\centering\small
+\caption{The runs in this report. All runs use the code and processing of this version of the repository.}
+\label{tab:runs}
+\begin{tabular}{l l l l}
+\toprule
+Run name & Reaction data & Decay data & Benchmarks \\
+\midrule
+NIS (JEFF-4.0) & JEFF-4.0 & JEFF-4.0 & all (the reference run of this report) \\
+NIS (TENDL-2025) & TENDL-2025 & JEFF-4.0 & FNS, IRDFF-II, EXFOR 14\,MeV \\
+NIS (JEFF-3.1.1 decay) & JEFF-4.0 & JEFF-3.1.1 & FNS \\
+NIS (JEFF-3.1.1) & -- & JEFF-3.1.1 (and its yields) & Fission decay heat \\
+\midrule
+FISPACT-II (TENDL-2017) & TENDL-2017 & (FISPACT-II default) & FNS (from the FISPACT-II validation) \\
+IRDFF-II & IRDFF-II & -- & IRDFF-II (from the IRDFF-II paper) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The fission decay heat benchmark uses the JEFF-4.0 or JEFF-3.1.1 independent fission yields with the decay
+data of the same library. The two other calculations (FISPACT-II and IRDFF-II) are given with the benchmarks; they
+are a check of the NIS results with other codes and data.
+
+\section{How the agreement is measured}
+\label{sec:metrics}
+
+\begin{itemize}
+\item \textbf{\CE{} of a point}: the calculated value over the measured value at one time (or energy).
+\item \textbf{\CE{} of a case}: the geometric mean of the \CE{} of all its points. A geometric mean treats a
+\CE{} of 0.5 and of 2 as equally far from 1.
+For EXFOR, the \CE{} of a case is the weighted mean of $\ln(\CE)$ over all the data sets (weights
+$1/\sE^2$), because the data sets of one reaction often do not agree with each other. Its uncertainty is scaled
+with the Birge ratio $\sqrt{\chi^2/\nu}$ when the data sets do not agree.
+\item \textbf{$\sE$}: the relative uncertainty of the experiment. For a case, the median $\sE$ of its points.
+The calculation has no uncertainty in this report (the libraries used have no full covariance data for all the
+reactions and decays).
+\item \textbf{A case agrees} with the experiment when its \CE{} is within $2\sE$ of 1 (a coverage of about
+95\,\%). This is the meaning of ``outside the uncertainty'' in this report. The fractions of points within
+$1\sE$ and $2\sE$ are also given: for a good calculation with correct uncertainties, these are about 68\,\%
+and 95\,\%.
+\item The tables also give the fractions of cases and points with a \CE{} within 10\,\%, 20\,\% and 50\,\% of 1
+(symmetric in $\ln$: 0.8 and 1.25 are both within 25\,\%).
+\end{itemize}
+
+In the tables of the cases, a \CE{} is \textcolor{ok}{green} when the case agrees (within $2\sE$),
+\textcolor{warn}{orange} when it does not agree but is within 50\,\% of 1, and \textcolor{bad}{red} when it is more
+than 50\,\% from 1.
+
+\section{How the causes of the differences are found}
+\label{sec:causes}
+
+For each case that does not agree, these checks are made:
+\begin{enumerate}
+\item \textbf{Which nuclides make the decay heat} at the times where \CE{} is not 1 (FNS), and \textbf{which
+reaction makes each nuclide}. For this, NIS gives the inventory and the heat of each nuclide at each time.
+\item \textbf{The EXFOR \CE{} of that reaction} at 14\,MeV. If it is the same as the FNS \CE, the cause is the cross
+section in the library. If the EXFOR \CE{} is near 1 and the FNS \CE{} is not, the cause is elsewhere (decay
+data, the spectrum, other reactions, or the code).
+\item \textbf{The other libraries}: if JEFF-4.0 and TENDL-2025 give very different results, the cause is the
+reaction data. If JEFF-4.0 and JEFF-3.1.1 decay data give different results, it is the decay data.
+\item \textbf{The other codes}: if FISPACT-II (or the IRDFF-II calculation) agrees with the experiment and NIS
+does not, with similar data, the cause can be the processing or the code. These cases are examined in detail.
+\item \textbf{The experiment}: a case with a large $\sE$, or a measurement that does not agree with the other
+measurements of the same quantity (other experiments, other irradiation times, other samples of the same
+material), points to the experiment.
+\end{enumerate}
+The causes are put in these classes:
+\begin{description}[leftmargin=1.2cm,style=nextline]
+\item[Data (XS)] the reaction cross section (or its isomer branching) of the library.
+\item[Data (missing)] the library does not have the reaction or the isomer (NIS then gives 0 or almost 0).
+\item[Data (decay)] the decay data: half-life, decay energies, branchings.
+\item[Data (yields)] the fission yields.
+\item[Processing] the processing of the ENDF file to the 1102 groups (for example a group average on a steep
+threshold, or a product that the processing does not keep).
+\item[Code] the NIS code.
+\item[Experiment] the measurement (a value that other measurements do not confirm, or an uncertainty that is too
+small).
+\end{description}

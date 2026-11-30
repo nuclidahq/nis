@@ -1,0 +1,88 @@
+\chapter{FNS decay heat}
+\label{ch:fns}
+
+\section{The benchmark}
+
+The Fusion Neutronics Source (FNS) of JAEA irradiated thin foils of 73 materials (elements and alloys) with
+14\,MeV (D-T) neutrons, for 5\,min or 7\,h, in two campaigns (1996 and 2000). The decay heat of each foil was
+measured from about 1\,min to about 400\,days after the irradiation (Maekawa et al., JAERI 99-055). There are
+132 cases and 2288 measured points. The inputs (sample atoms, fluence and the 709-group spectrum at the foil) come
+from the FISPACT-II validation inputs of UKAEA; the FISPACT-II (TENDL-2017) results of that validation are given
+with each case.
+
+Each case tests, together, the reaction cross sections in the FNS spectrum, the decay data of the products and
+the solver. The decay heat at one time is usually given by one or two nuclides, so each case is in fact a test of a
+few reactions. Section~\ref{sec:fns-method} explains how this is used to find the cause of each difference.
+
+\section{Summary of the results}
+
+\input{build/tables/fns-decay_heat-stats.tex}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\textwidth]{figures/fns/summary-decay_heat.pdf}
+\caption{FNS: the \CE{} of each case (geometric mean over its measured times) for each run. Values outside
+0.1--10 are shown with an arrow at the edge. The grey band is $\pm20\,\%$.}
+\label{fig:fns-summary}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{figures/fns/distribution-decay_heat.pdf}
+\caption{FNS: the distribution of the case \CE{} of each run.}
+\label{fig:fns-dist}
+\end{figure}
+
+\input{sections/fns_summary.tex}
+
+\section{How the causes were found}
+\label{sec:fns-method}
+
+For each case and each measured time, NIS gives the decay heat of each nuclide. The points of a case are put in
+groups by the nuclide that gives more than half of the heat (table~\ref{tab:fns-groups} in the appendix gives the
+groups of all 132 cases). For each such nuclide, NIS also gives the reaction that makes it: the reaction rate of each
+target of the sample to the nuclide, or to a parent that decays to it. The \CE{} of the group is then compared with:
+\begin{itemize}
+\item the EXFOR 14\,MeV \CE{} of that reaction (chapter~\ref{ch:exfor14}), with the same library;
+\item the other runs: TENDL-2025 in place of JEFF-4.0 (the reaction data), JEFF-3.1.1 in place of JEFF-4.0 decay
+data, and FISPACT-II with TENDL-2017 (another code);
+\item the same material in the other campaign (1996 or 2000), and in the other irradiation (5\,min or 7\,h).
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.49\textwidth]{figures/fns/fns-vs-exfor.pdf}\hfill
+\includegraphics[width=0.49\textwidth]{figures/fns/fns-vs-exfor-tendl.pdf}
+\caption{FNS against EXFOR: each point is a group of FNS points where one nuclide gives at least 80\,\% of the heat
+and one reaction makes at least 80\,\% of that nuclide. The x axis is the EXFOR 14\,MeV \CE{} of that reaction
+(weighted mean of the data sets), the y axis the FNS \CE{} of the group, both with the same library (left: JEFF-4.0,
+right: TENDL-2025). Capture reactions are not shown (FNS makes them with slow neutrons, EXFOR tests 14\,MeV).
+A point on the diagonal: the FNS difference is the cross section. A point far from the diagonal: the FNS
+difference has another cause.}
+\label{fig:fns-vs-exfor}
+\end{figure}
+
+\input{sections/fns_discussion.tex}
+
+\section{The cases that do not agree}
+\label{sec:fns-causes}
+
+Table~\ref{tab:fns-causes} gives each case outside $2\sE$ with the reference run (NIS with JEFF-4.0), its \CE{} with
+each run, the class of the most probable cause, and the evidence. The classes are defined in
+section~\ref{sec:causes}.
+
+\input{build/tables/fns-causes.tex}
+
+\section{Conclusion}
+
+\input{sections/fns_conclusion.tex}
+
+\section{The plots of all the cases}
+
+Each plot gives the measured decay heat with its uncertainty (black), the runs of NIS and the FISPACT-II
+calculation (top), and the \CE{} of each point (bottom; the grey band is $\pm1\sE$).
+
+\input{build/gallery/fns.tex}
+
+\section{Table of all the cases}
+\input{build/tables/fns-decay_heat-cases.tex}

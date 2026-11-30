@@ -1,0 +1,60 @@
+\chapter{EXFOR 14\,MeV cross sections}
+\label{ch:exfor14}
+
+\section{The benchmark}
+
+This benchmark has the measured cross sections, from 13.5 to 15\,MeV, of all the reactions of the nuclides of the
+FNS foils, from the EXFOR tables of the IAEA. There are 1162 cases (one case is one product from one target, for
+example Fe56 to \nuc{Mn}{56}) and 15\,100 points from about 6800 EXFOR data sets. A data set is used only when it is a
+cross section at one energy, the state of the product is clear (all states, ground state, first or second isomer),
+NIS tracks the product, and the value is the production of the product by all the reactions of the target. The
+data are used as EXFOR gives them; nothing is changed or removed.
+
+NIS gives the cross section at energy $E$ as the reaction rate from the target to the product in a narrow
+spectrum at $E$, so the value is that of the 1102-group cross section that has $E$ (the groups are 200\,keV wide here).
+The benchmark tests the reaction data, one reaction at a time, at the energy of the FNS source.
+
+Many reactions have data sets that do not agree with each other, and many old data sets have large uncertainties.
+For this reason, the \CE{} of a case is the weighted mean of $\ln(\CE)$ over its points, with an uncertainty that
+is scaled with the Birge ratio when the points do not agree (section~\ref{sec:metrics}). The plot of each case
+(section~\ref{sec:exfor-plots}) shows all its data sets.
+
+\section{Summary of the results}
+
+\input{build/tables/exfor14-cross_section-stats.tex}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/exfor14/distribution-cross_section.pdf}
+\caption{EXFOR 14\,MeV: the distribution of the case \CE{} of each run. The cases with a calculated cross section
+of 0 (the library does not have the reaction) are at the left edge.}
+\label{fig:exfor-dist}
+\end{figure}
+
+\input{build/tables/exfor14-by-type.tex}
+\input{build/tables/exfor14-by-state.tex}
+\input{build/tables/exfor14-by-uncertainty.tex}
+\input{build/tables/exfor14-by-points.tex}
+
+\input{sections/exfor14_summary.tex}
+
+\section{The reactions of the FNS decay heat}
+
+\input{build/tables/exfor14-fns-reactions.tex}
+
+\input{sections/exfor14_fns.tex}
+
+\section{Conclusion}
+
+\input{sections/exfor14_conclusion.tex}
+
+\section{The plots of all the cases}
+\label{sec:exfor-plots}
+
+Each plot gives the measured cross sections against the incident energy, with their uncertainty (black), the NIS
+values of each run (top), and the \CE{} of each point with the uncertainty of the experiment (bottom).
+
+\input{build/gallery/exfor14.tex}
+
+\section{Table of all the cases}
+\input{build/tables/exfor14-cross_section-cases.tex}

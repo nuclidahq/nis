@@ -1,0 +1,140 @@
+\chapter{Fission decay heat}
+\label{ch:fission}
+
+\section{The benchmark}
+
+The benchmark has 44 cases from the IAEA CoNDERC fission archive: the total, beta and gamma decay heat after the
+fission of \nuc{U}{233}, \nuc{U}{235}, \nuc{U}{238}, \nuc{Pu}{239}, \nuc{Pu}{241} and \nuc{Th}{232} by thermal
+or fast neutrons. There are fission pulses (Dickens, Tobias, Akiyama, Lowell) and irradiations of 10\,s to
+$10^5$\,s (McNair, MacMahon, Scobie, Lott, Yarnell, Jurney, Murphy, Baumung). The cooling times are from 0.25\,s
+to 300 days. Each case is a fission source: each fission adds the independent fission yields of the nuclide
+(thermal: 0.0253\,eV, fast: 400\,keV). There is no reaction data in this benchmark, so it tests only the decay
+data, the fission yields and the NIS solver.
+
+There are 18 cases of total decay heat (535 points), 33 cases of beta heat (771 points) and 18 cases of gamma
+heat (421 points). The runs use the JEFF-4.0 decay data and fission yields (the reference run) and the JEFF-3.1.1
+decay data and fission yields.
+
+\section{Summary of the results}
+
+\input{build/tables/fission_decay_heat-decay_heat-stats.tex}
+\input{build/tables/fission_decay_heat-beta_heat-stats.tex}
+\input{build/tables/fission_decay_heat-gamma_heat-stats.tex}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\textwidth]{figures/fission_decay_heat/summary-decay_heat.pdf}\\[4pt]
+\includegraphics[width=\textwidth]{figures/fission_decay_heat/summary-beta_heat.pdf}\\[4pt]
+\includegraphics[width=\textwidth]{figures/fission_decay_heat/summary-gamma_heat.pdf}
+\caption{Fission decay heat: \CE{} of each case for the total (top), beta (middle) and gamma (bottom) decay
+heat. The grey band is $\pm 20\,\%$.}
+\label{fig:fission-summary}
+\end{figure}
+
+\input{build/tables/fission-windows.tex}
+
+\paragraph{Total decay heat.} All 18 cases agree with the experiment within $2\sE$ with JEFF-4.0 data. All
+18 have a \CE{} within 10\,\% of 1, and 17 of 18 within 5\,\%. The geometric mean \CE{} is 0.981, and the case
+\CE{} values have a spread of only 1.8\,\% (geometric standard deviation 1.018). 62\,\% of the points are within
+$1\sE$ and 93\,\% within $2\sE$: this is near the 68\,\% and 95\,\% that correct uncertainties give. So the total
+decay heat agrees with the experiments as well as the experiments can show. NIS gives the total decay heat after
+fission correctly from 0.25\,s to 300 days.
+
+\paragraph{Beta and gamma heat.} 27 of 33 beta cases and 15 of 18 gamma cases agree within $2\sE$. The beta heat
+is a little high and the gamma heat a little low (table~\ref{tab:fission-windows}): with JEFF-4.0, beta is
+2--7\,\% high and gamma is 2--6\,\% low from 1\,s to 3\,h. The total heat is correct at the same times. This is
+the known ``pandemonium'' effect of the decay data: for many short-lived fission products, the decay data come
+from high-resolution gamma spectroscopy, which does not see many weak high-energy gamma rays. The energy of these
+gamma rays then goes into the mean beta energy. The sum is correct, but the split between beta and gamma is not.
+JEFF-4.0 has more total absorption (TAGS) data than JEFF-3.1.1, and the effect is smaller with JEFF-4.0: the mean
+gamma \CE{} goes from 0.945 (JEFF-3.1.1) to 0.987 (JEFF-4.0), and the gamma cases that agree go from 11 to 15.
+This is a nuclear data cause, not a code cause: the code adds the same decay energies in both runs.
+
+\paragraph{The two libraries.} JEFF-4.0 is better than JEFF-3.1.1 for all three quantities (table above). The
+two libraries give the same total decay heat within 2.5\,\% for all cases; they differ more in the beta/gamma
+split (up to 8\,\% for \nuc{Pu}{239}).
+
+\section{The cases that do not agree}
+
+Six case/quantity combinations do not agree within $2\sE$ with JEFF-4.0. For each, table~\ref{tab:fission-causes}
+gives the most probable cause.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Fission decay heat: the cases outside $2\sE$ (JEFF-4.0), and the most probable cause.}
+\label{tab:fission-causes}
+\begin{tabular}{p{3.2cm} c c p{1.8cm} p{6.0cm}}
+\toprule
+Case & \CE{} & $\sE$ & Cause & Why \\
+\midrule
+\nuc{U}{235} thermal, MacMahon (5 irradiations), beta & 1.16--1.26 & 5\,\% & Experiment &
+\CE{} increases from 1.06 at 3\,s to 1.45 at $10^5$\,s, for all 5 irradiation times. The 5 other \nuc{U}{235}
+thermal beta experiments (Dickens, Tobias, McNair, Lowell, Scobie) agree with NIS within 2--7\,\% at the same
+times, and the total heat of \nuc{U}{235} agrees. Only this experiment is high. \\
+\nuc{U}{235} thermal, Scobie\_10000, beta & 0.861 & 6\,\% & Experiment (data entry) & 16 of 17 points have a
+\CE{} of 0.90--1.11. The last point ($2\times10^5$\,s) is 0.0325, more than the value at $10^5$\,s (0.0104):
+decay heat cannot go up after the irradiation. Its \CE{} is 0.12. A factor of 10 error in the archive is
+probable (0.00325 gives \CE{} 1.19). Without this point, the case \CE{} is 0.97 and it agrees. \\
+\nuc{Pu}{239} thermal, Lowell pulse, gamma & 1.115 & 2.2\,\% & Experiment & \CE{} 0.93--1.03 up to 2500\,s, then
+1.30, 1.79 and 2.49 at 5700, 15\,400 and 31\,900\,s. At the same times, Tobias, Dickens and Akiyama
+(\nuc{Pu}{239} gamma) give \CE{} 0.97--1.04 to $10^4$\,s and 1.04--1.15 at $1.5$--$3\times10^4$\,s: much nearer to 1
+than Lowell. \\
+\nuc{U}{238} fast, Lowell pulse, gamma & 1.085 & 2.4\,\% & Experiment & The same pattern as \nuc{Pu}{239}
+Lowell: \CE{} 0.88--1.13 to 1500\,s, then 1.16, 1.35 and 2.40 at the 3 last times. Akiyama \nuc{U}{238} gamma
+agrees (\CE{} 0.86--0.97 at the same times). The \nuc{U}{235} Lowell gamma series has the same increase
+(1.54--1.66 after 6000\,s) but its other points pull its case \CE{} to 0.969. The same increase in three Lowell gamma series, but not in the Lowell beta series of the same
+nuclides, points to the gamma measurement at low count rates (background or a low-energy cut of the gamma
+spectrum). \\
+\nuc{Th}{232} fast, Akiyama pulse, gamma & 0.835 & 6\,\% & Data (yields) & \CE{} is 0.9--1.0 to 200\,s, then goes
+down to 0.67 at 1000--3000\,s and back to 0.93 at $10^4$\,s. JEFF-3.1.1 gives the same (0.828). It is the only
+\nuc{Th}{232} case. The same experiment (Akiyama) agrees for \nuc{U}{233}, \nuc{U}{235}, \nuc{U}{238} and
+\nuc{Pu}{239}, so the experiment is probably correct. The fast fission yields of \nuc{Th}{232} are the least known
+of the 6 nuclides. At 1000--3000\,s, NIS gives most of the \nuc{Th}{232} gamma heat from \nuc{Cs}{138},
+\nuc{Rb}{89}, \nuc{Sr}{93}, \nuc{I}{134}, \nuc{La}{142} and \nuc{Br}{84}: the yields of these chains (masses
+84--95 and 134--142) are the most probable cause. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Gamma heat at long times.} After about 3\,h, the gamma \CE{} of all experiments goes up (table
+\ref{tab:fission-windows}: 1.095 from 2.8 to 28\,h with JEFF-4.0, 1.048 with JEFF-3.1.1). Tobias \nuc{U}{235} and
+\nuc{Pu}{239} go to 1.15 at $3\times10^4$\,s, and Jurney to 1.13--1.14 at $2.4\times10^4$\,s. The beta heat at
+the same times is near 1 and the total heat is 1.01. A small excess of the mean gamma energy of the nuclides that
+give the gamma heat at these times is the most probable cause (data, decay). For a \nuc{U}{235} pulse, NIS gives
+these nuclides for the gamma heat at $2$--$3\times10^4$\,s: \nuc{I}{135} (13--17\,\%), \nuc{I}{134}, \nuc{Sr}{92},
+\nuc{La}{142}, \nuc{Kr}{88} (9--13\,\% each) and \nuc{Sr}{91}. JEFF-4.0 gives 3--4\,\% more gamma heat than
+JEFF-3.1.1 at these times. It is within $2\sE$ for all cases except the Lowell series above.
+
+\paragraph{Smaller differences.} Some cases agree within $2\sE$ but show a pattern: \nuc{U}{235} McNair beta
+(\CE{} 1.05--1.07) and \nuc{Pu}{239} McNair beta (0.94--0.95) with JEFF-4.0. The JEFF-3.1.1 \nuc{Pu}{239} beta
+is near 1.0. These are the pandemonium effect and differences between the two libraries, within the
+uncertainties.
+
+\section{Conclusion}
+
+NIS gives the total decay heat after fission within the uncertainty of the experiments for all 18 cases (mean
+\CE{} 0.981, spread 1.8\,\%), from 0.25\,s to 300 days, for 6 fissile and fissionable nuclides. This confirms the
+solver, the fission source, the decay energies and the fission yields of JEFF-4.0. With JEFF-4.0, 27 of 33 beta
+cases and 15 of 18 gamma cases agree. The beta heat is 2--7\,\% high and the gamma heat 2--6\,\% low: this is the
+pandemonium effect of the decay data, which JEFF-4.0 reduces with respect to JEFF-3.1.1. Of the 6 cases that do not
+agree, 5 are most probably experimental (the MacMahon beta series, one point of Scobie with a probable data entry
+error, and the late gamma points of two Lowell series): other experiments of the same quantity agree with NIS.
+The last one, \nuc{Th}{232} gamma, is most probably the \nuc{Th}{232} fast fission yields. No difference points to
+the NIS code.
+
+\section{The plots of all the cases}
+
+Each plot shows the measured values with their uncertainty (black), the two NIS runs (top) and the \CE{} of
+each point (bottom; the grey band is $\pm1\sE$).
+
+\subsection{Total decay heat}
+\input{build/gallery/fission_decay_heat-decay_heat.tex}
+\subsection{Beta decay heat}
+\input{build/gallery/fission_decay_heat-beta_heat.tex}
+\subsection{Gamma decay heat}
+\input{build/gallery/fission_decay_heat-gamma_heat.tex}
+
+\subsection{Tables of the cases}
+\input{build/tables/fission_decay_heat-decay_heat-cases.tex}
+\input{build/tables/fission_decay_heat-beta_heat-cases.tex}
+\input{build/tables/fission_decay_heat-gamma_heat-cases.tex}

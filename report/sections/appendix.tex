@@ -1,0 +1,40 @@
+\chapter{FNS: the nuclides of each case}
+\label{app:fns-groups}
+
+\input{build/tables/fns-groups.tex}
+
+\chapter{FNS: the 1996 and 2000 experiments}
+\label{app:fns-years}
+
+\input{build/tables/fns-years.tex}
+
+\chapter{How to make this report again}
+\label{app:reproduce}
+
+All the numbers, tables and plots of this report come from the results files of the runs and from the scripts in
+\texttt{report/tools}. The text of the causes is in \texttt{report/tools/causes.py} and in
+\texttt{report/sections}.
+
+\begin{enumerate}
+\item Build NIS and get and process the data (the reaction data takes about 15\,min for JEFF-4.0 and about 1\,h
+for TENDL-2025 on 4 cores):
+\begin{verbatim}
+python3 workflow.py setup
+python3 processing/process.py decay jeff4 jeff311
+python3 processing/process.py yields jeff4 jeff311
+python3 processing/process.py reactions jeff4
+python3 processing/process.py tendl --year 2025
+\end{verbatim}
+\item Run the benchmarks (each run takes seconds):
+\begin{verbatim}
+uv run python scripts/bench.py run <benchmark> --label <reactions>+<decay> \
+    --decay-data data/<decay>.dec --reaction-data data/<reactions>.reac \
+    --output results/<benchmark>-<reactions>+<decay>.csv
+\end{verbatim}
+for: fns (jeff4+jeff4, tendl2025+jeff4, tendl2017fns+jeff4, jeff4+jeff311, jeff4+endfbviii0); irdff2 and exfor14
+(jeff4+jeff4, tendl2025+jeff4); fission\_decay\_heat (jeff4+jeff4 and jeff4+jeff311), with the option
+\texttt{--fission-yields data/<decay>.nfy}. The TENDL-2017 run uses only the 255 nuclides of the FNS samples,
+downloaded one file at a time from the TENDL site and processed with \texttt{process.py run} and \texttt{combine}.
+\item Make the report: \texttt{report/make\_report.sh}. It runs the diagnosis scripts (the heat of each nuclide, the
+group cross sections at 14\,MeV, the comparison with EXFOR), the statistics and plots, and LaTeX.
+\end{enumerate}

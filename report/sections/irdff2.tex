@@ -1,0 +1,55 @@
+\chapter{IRDFF-II spectrum-averaged cross sections}
+\label{ch:irdff2}
+
+\section{The benchmark}
+
+The benchmark has 87 measured spectrum-averaged cross sections (SACS) from the IRDFF-II paper (Trkov et al.,
+Nuclear Data Sheets 163 (2020) 1): 38 reactions in the \nuc{Cf}{252} spontaneous fission neutron spectrum (a
+standard neutron field) and 49 in the \nuc{U}{235} thermal fission neutron spectrum (a reference field). The
+spectra are the IRDFF-II spectra in 725 groups. Most measured values have an uncertainty of 1--5\,\%. NIS
+gives the cross section as the reaction rate of the target to the product (all the reactions that make it, and the
+isomers when the measurement includes them) over the total flux. There is no decay in this benchmark (a product
+with a half-life below 1\,ns is followed to its decay products, so that B10(n,t) gives \nuc{He}{4}).
+
+The benchmark gives a second calculation: the IRDFF-II value of each SACS (from the IRDFF-II library, with the
+same spectrum). JEFF-4.0 has taken the IRDFF-II evaluations for many dosimetry reactions. For these reactions,
+NIS with JEFF-4.0 and the IRDFF-II calculation use the same cross sections, so a comparison of the two is a direct
+test of the NIS processing (rustjoy, PREPRO, 1102 groups) and of the spectrum averaging.
+
+\section{Summary of the results}
+
+\input{build/tables/irdff2-cross_section-stats.tex}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.49\textwidth]{figures/irdff2/irdff-Cf252.pdf}\hfill
+\includegraphics[width=0.49\textwidth]{figures/irdff2/irdff-U235.pdf}
+\caption{IRDFF-II: the \CE{} of each reaction in the \nuc{Cf}{252} (left) and \nuc{U}{235} (right) spectra. The
+dark band is $\pm1\sE$ and the light band $\pm2\sE$ of the experiment. This is the plot of every case of the
+benchmark (each case has only one value).}
+\label{fig:irdff-cases}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{figures/irdff2/distribution-cross_section.pdf}
+\caption{IRDFF-II: the distribution of the case \CE{} of each run.}
+\label{fig:irdff-dist}
+\end{figure}
+
+\input{sections/irdff2_summary.tex}
+
+\section{The cases that do not agree}
+
+Table~\ref{tab:irdff-causes} gives each case that is outside $2\sE$ with JEFF-4.0, the \CE{} of the three
+calculations, and the most probable cause. The ratio NIS (JEFF-4.0) / IRDFF-II shows if JEFF-4.0 uses the
+IRDFF-II evaluation (a ratio of 1.00).
+
+\input{build/tables/irdff2-causes.tex}
+
+\section{Conclusion}
+
+\input{sections/irdff2_conclusion.tex}
+
+\section{Table of all the cases}
+\input{build/tables/irdff2-cross_section-cases.tex}
