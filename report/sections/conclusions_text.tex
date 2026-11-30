@@ -29,12 +29,55 @@ are too high with all codes because of the slow-neutron part of the spectrum and
 benchmark, the MacMahon beta series, one Scobie point and the late Lowell gamma points disagree with the other
 experiments.
 
-\paragraph{Recommendations.}
+\paragraph{Recommendations.} The results give items to report to the library authors, and additions to NIS
+that would make the comparison more complete.
+
+\subparagraph{To the JEFF project (JEFF-4.0).}
 \begin{enumerate}
-\item Report these data errors to the JEFF and TENDL projects (the lists in tables~\ref{tab:fns-causes} and
-\ref{tab:exfor-fns}).
-\item Add a warning in NIS when a nuclide with placeholder decay energies gives a large part of the heat.
-\item Keep this report as a regression test: the scripts in \texttt{report/tools} make it again from the runs.
-\item For FNS, use the 2000 campaign as the main reference, and treat the 1996 normalisation as an extra
-uncertainty of about 5--10\,\%.
+\item Isomer data that are missing: Au197(n,2n) has no MF6, MF9 or MF10 for MT16, so no \nuc{Au}{196m2} is made;
+Cl35(n,2n) has LIP=0 only in MF6, so no \nuc{Cl}{34m} is made.
+\item Activation cross sections at 14\,MeV that disagree with EXFOR and with the FNS decay heat
+(tables~\ref{tab:fns-causes} and \ref{tab:exfor-fns}): Ca44(n,p) (2.2 times EXFOR), K39(n,2n) (1.6), Ni62(n,p)
+(1.7), Ru102(n,p) (1.4), Pt198(n,2n)\nuc{Pt}{197m} (1.22), Tl203(n,2n) (1.24), Zn64(n,2n) (0.45), Pb208(n,p)
+(0.31), Sc45(n,2n) (0.74), Ba138 to \nuc{Ba}{137m} (0.79), and the production of \nuc{Hf}{180m} (2.4) and
+\nuc{Hf}{179m} (0.40). Most of these files come from TENDL-2023/2024, and TENDL-2025 corrects Ca44, Zn64,
+Sc45, K39 and Ru102.
+\item Dosimetry reactions: use the IRDFF-II evaluation where JEFF-4.0 has another one, in particular
+Hg199(n,n')\nuc{Hg}{199m} (0.40 of IRDFF-II), In115 fast capture to \nuc{In}{116m} (0.68) and Si28(n,p) (1.28)
+(table~\ref{tab:irdff-causes}).
+\item Decay data: 830 of the 3625 radioactive nuclides have placeholder mean energies
+($\bar E_\beta = \bar E_\gamma = Q/3$, uncertainty 0). Give evaluated energies, first for the nuclides that make
+fusion decay heat: \nuc{Yb}{167}, \nuc{Tm}{176}, \nuc{Sn}{111}, \nuc{Ta}{184}, \nuc{Ta}{186}, \nuc{Er}{161},
+\nuc{Tb}{164}, \nuc{Cd}{105}, \nuc{Rh}{108m}, \nuc{Eu}{160} and \nuc{Cs}{136m}.
+\item Fission decay heat: the beta heat is 2--7\,\% high and the gamma heat 2--6\,\% low. More total absorption
+(TAGS) data for the main contributors at 10--$10^4$\,s would reduce this further.
+\end{enumerate}
+
+\subparagraph{To the TENDL project (TENDL-2025).}
+\begin{enumerate}
+\item \nuc{Li}{6}: the file has no partial reaction for (n,t), no gas production (MT203--207), and MT=5 is 0
+below 30\,MeV. At 14\,MeV the partial reactions give 0.123\,b of the 0.368\,b non-elastic cross section, so
+\nuc{Li}{6}(n,t) and the production of \nuc{H}{3} and \nuc{He}{4} are lost. This is important for tritium
+breeding.
+\item New cross section errors with a large effect on fusion materials: Cr52(n,p)\nuc{V}{52} (1.28 times EXFOR;
+Cr, stainless steels, NiCr, Inconel), Mn55(n,$\alpha$)\nuc{V}{52} (1.32) and W186(n,2n)\nuc{W}{185m} (1.36).
+\item Errors that are in both libraries: S34(n,$\alpha$) (0.64), F19(n,2n) (0.85), Zr90(n,2n)\nuc{Zr}{89m}
+(1.11), Cd112(n,2n)\nuc{Cd}{111m} (1.12), Ho165 to \nuc{Ho}{164} (0.75), Sm144(n,2n) (0.80).
+\item Dosimetry reactions outside $2\sE$ with TENDL-2025: U238(n,2n) (0.892), Cu63(n,$\gamma$) (0.919) and
+Mn55(n,2n) (1.063).
+\end{enumerate}
+
+\subparagraph{Additions to NIS.}
+\begin{enumerate}
+\item Uncertainty of the calculation (C): propagate the nuclear data uncertainties to the result, so that each
+\CE{} has a total uncertainty $\sqrt{\sigma_C^2 + \sE^2}$. The processed library already keeps the covariances
+(MF33 and MF40). A sensitivity method (first order) or random sampling of the cross sections, decay energies,
+half-lives and fission yields would give $\sigma_C$; TENDL gives covariances for all reactions, and the decay
+data and fission yields have uncertainties in the files. This would show which differences are larger than the
+data uncertainty, and which reactions give most of the uncertainty of the decay heat.
+\item Self-shielding: process the probability tables (PURR) or Bondarenko factors, and allow a dilution per
+nuclide. This is necessary for capture in foils with large resonances (In, Dy, Rh, Eu, Au).
+\item A warning when a nuclide with placeholder decay energies gives a large part of the heat.
+\item An output of the pathways (the reactions and decays that make each nuclide, and their fraction of the
+result), so that a discrepancy can be attributed to one reaction directly.
 \end{enumerate}
