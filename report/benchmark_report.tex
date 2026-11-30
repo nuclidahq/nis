@@ -16,10 +16,17 @@
 \usepackage{float}
 \usepackage{caption}
 \usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc}
 \usepackage[hidelinks]{hyperref}
 \definecolor{ok}{HTML}{1F7A4D}
 \definecolor{warn}{HTML}{B86E00}
 \definecolor{bad}{HTML}{C0392B}
+% the colours of the processing diagram: NJOY (rustjoy), PREPRO, Python, data files
+\definecolor{cnjoy}{HTML}{2A78D6}
+\definecolor{cprepro}{HTML}{EB6834}
+\definecolor{cpython}{HTML}{1F9E74}
+\definecolor{cfile}{HTML}{5F5E5A}
 \captionsetup{font=small,labelfont=bf}
 \setlist{itemsep=2pt,topsep=4pt}
 \graphicspath{{build/}}

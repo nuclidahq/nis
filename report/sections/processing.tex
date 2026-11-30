@@ -31,7 +31,7 @@ nuclides.
 
 \section{Processing sequence}
 
-Table~\ref{tab:processing-steps} gives the steps for one nuclide. NJOY (step~1) runs at the same time as steps
+Table~\ref{tab:processing-steps} and figure~\ref{fig:processing-flow} give the steps for one nuclide. NJOY (step~1) runs at the same time as steps
 2--4, because they do not use the data of each other. All the steps of a nuclide run in one work folder in
 memory (\texttt{/dev/shm}), because PREPRO reads and writes many scratch files.
 
@@ -65,6 +65,8 @@ Averages all the cross sections in the 1102 UKAEA groups, with $1/E$ weighting; 
 \bottomrule
 \end{tabular}
 \end{table}
+
+\input{sections/processing_diagram.tex}
 
 At the end, the program checks that the output has the correct material and the total cross section (MF3/MT1)
 in 1102 groups. A nuclide that fails does not stop the run, and its full output is kept. No file failed: the 593 JEFF-4.0 files in 15\,min and the 2850 TENDL-2025 files in 51\,min

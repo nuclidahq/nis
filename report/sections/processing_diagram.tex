@@ -1,0 +1,86 @@
+% The flow of the processing of one nuclide (chapter "Nuclear data processing").
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  node distance=4.2mm and 8mm,
+  >={Stealth[length=2.2mm]},
+  line/.style={->, thick, draw=cfile!80},
+  base/.style={rectangle, rounded corners=2pt, draw, thick, align=center, minimum height=8.5mm,
+               text width=#1, inner sep=2pt},
+  base/.default=46mm,
+  njoy/.style={base, draw=cnjoy, fill=cnjoy!8},
+  prepro/.style={base, draw=cprepro, fill=cprepro!8},
+  python/.style={base, draw=cpython, fill=cpython!10},
+  file/.style={base=60mm, draw=cfile, fill=cfile!6, rounded corners=6pt, minimum height=9mm},
+  step/.style={circle, fill=#1, text=white, font=\scriptsize\bfseries, inner sep=0pt, minimum size=4.4mm},
+  lane/.style={rectangle, rounded corners=4pt, draw=#1!50, dashed, fill=#1!2, inner sep=3mm},
+]
+% ---------------------------------------------------------------- input
+\node[file] (endf) {\textbf{Evaluated nuclear data file}\\ENDF-6 (MF1--40), one nuclide};
+
+% ---------------------------------------------------------------- NJOY lane (step 1)
+\node[njoy, below left=9mm and -14mm of endf] (moder1) {\textbf{MODER}\\ASCII $\rightarrow$ binary};
+\node[njoy, below=of moder1] (reconr) {\textbf{RECONR}\\resonance reconstruction, 0.1\,\%};
+\node[njoy, below=of reconr] (broadr) {\textbf{BROADR}\\Doppler broadening, 293.6\,K};
+\node[njoy, below=of broadr] (unresr) {\textbf{UNRESR}\\unresolved region, $\sigma_0 = 10^{10}$\,b};
+\node[njoy, below=of unresr] (heatr1) {\textbf{HEATR}\\partial kerma (MT 302--407)};
+\node[njoy, below=of heatr1] (heatr2) {\textbf{HEATR}\\damage energy (MT 442--447)};
+\node[njoy, below=of heatr2] (gaspr) {\textbf{GASPR}\\gas production (MT 203--207)};
+\node[njoy, below=of gaspr] (moder2) {\textbf{MODER}\\binary $\rightarrow$ ASCII PENDF};
+
+% ---------------------------------------------------------------- PREPRO lane (steps 2--4)
+\node[prepro, below right=9mm and -14mm of endf] (linear) {\textbf{LINEAR}\\linearisation, 0.01\,\%};
+\node[prepro, below=of linear] (recent) {\textbf{RECENT}\\resonance reconstruction};
+\node[prepro, below=of recent] (sigma1) {\textbf{SIGMA1}\\Doppler broadening, 293.6\,K};
+\node[prepro, below=of sigma1] (sixpak) {\textbf{SIXPAK}\\isomer multipliers MF6 $\rightarrow$ MF9};
+\node[prepro, below=of sixpak] (linear9) {\textbf{LINEAR}\\MF9 linearisation, 1\,\%};
+\node[prepro, below=of linear9] (merger0) {\textbf{MERGER}\\MF3 + MF9 on one tape};
+\node[prepro, below=of merger0] (activate) {\textbf{ACTIVATE}\\MF9 $\times$ MF3 $\rightarrow$ MF10 (isomers)};
+
+% ---------------------------------------------------------------- joined chain (steps 5--8)
+\path (moder2.south) -- (activate.south -| moder2.south) coordinate[pos=0] (m1);
+\path (m1) -- (m1 -| activate.south) coordinate[midway] (mid);
+\node[prepro, text width=96mm, below=17mm of mid] (merger) {\textbf{MERGER} (4 passes)\\
+  add the NJOY heating, damage and gas data; remove MF3/MT3; keep MF1--3, 8, 10, 33, 40};
+\node[python, text width=96mm, below=of merger] (mt5) {\textbf{mt5.py}\\
+  MT=5 products: $\sigma_5(E)\,y(E)$ for each product of MF6/MT5 $\rightarrow$ MF10/MT5};
+\node[prepro, text width=96mm, below=of mt5] (fixup) {\textbf{FIXUP} + \textbf{DICTIN}\\
+  consistency checks (no sums made); new index MF1/MT451};
+\node[prepro, text width=96mm, below=of fixup] (groupie) {\textbf{GROUPIE}\\
+  1102-group averages, $1/E$ weighting, histogram (INT=1)};
+\node[file, text width=96mm, below=6mm of groupie] (lib) {\textbf{NIS reaction library}\\
+  1102-group cross sections, 293.6\,K, infinite dilution};
+
+% ---------------------------------------------------------------- arrows
+\draw[line] (endf.south) -- ++(0,-3.5mm) -| (moder1.north);
+\draw[line] (endf.south) -- ++(0,-3.5mm) -| (linear.north);
+\foreach \a/\b in {moder1/reconr, reconr/broadr, broadr/unresr, unresr/heatr1, heatr1/heatr2, heatr2/gaspr,
+                   gaspr/moder2, linear/recent, recent/sigma1, sigma1/sixpak, sixpak/linear9, linear9/merger0,
+                   merger0/activate, merger/mt5, mt5/fixup, fixup/groupie, groupie/lib}
+  \draw[line] (\a) -- (\b);
+\draw[line] (moder2.south) |- ($(merger.north)+(-12mm,6mm)$) -- ($(merger.north)+(-12mm,0)$);
+\node[font=\scriptsize, align=left, anchor=north west] at ($(moder2.south)+(1mm,-4.5mm)$) {PENDF: MT 203--207, 301--447};
+\draw[line] (activate.south) |- node[pos=0.2, right, font=\scriptsize] {MF3, MF10} ($(merger.north)+(12mm,6mm)$) -- ($(merger.north)+(12mm,0)$);
+% SIGMA1 output also goes to MERGER directly (MF3); SIXPAK only writes MF9
+\draw[line, dashed] (sigma1.west) -- ++(-5mm,0) |- node[pos=0.25, left, font=\scriptsize] {MF3} (merger0.west);
+
+% ---------------------------------------------------------------- lanes and step numbers
+\begin{scope}[on background layer]
+  \node[lane=cnjoy, fit=(moder1)(moder2), label={[font=\small\bfseries, text=cnjoy, rotate=90, anchor=south]west:rustjoy (NJOY2016)}] {};
+  \node[lane=cprepro, fit=(linear)(activate), label={[font=\small\bfseries, text=cprepro, rotate=-90, anchor=south]east:PREPRO}] {};
+\end{scope}
+\node[step=cnjoy]   at (moder1.north west)   {1};
+\node[step=cprepro] at (linear.north east)   {2};
+\node[step=cprepro] at (sixpak.north east)   {3};
+\node[step=cprepro] at (merger0.north east)  {4};
+\node[step=cprepro] at (merger.north west)   {5};
+\node[step=cpython] at (mt5.north west)      {6};
+\node[step=cprepro] at (fixup.north west)    {7};
+\node[step=cprepro] at (groupie.north west)  {8};
+\end{tikzpicture}
+\caption{The processing of one nuclide. The numbers are the steps of table~\ref{tab:processing-steps}. Blue:
+rustjoy (NJOY2016); orange: PREPRO; green: Python. The two lanes run at the same time and are joined by MERGER.
+Dashed line: SIXPAK writes only MF9, so the MF3 data of SIGMA1 go to MERGER directly.}
+\label{fig:processing-flow}
+\end{figure}
