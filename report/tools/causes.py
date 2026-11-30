@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "report" / "tools"))
-from analysis import tex  # noqa: E402
+from analysis import tex, u_cell  # noqa: E402
 
 BUILD = ROOT / "report" / "build"
 REF = "NIS (JEFF-4.0)"
@@ -127,7 +127,7 @@ FNS = {
                         r"58\,\%) is 0.017 and makes the case \CE{} 0.45."),
     "V/2000exp_5min": (NORM, r"\nuc{Ti}{51} from V51(n,p) (EXFOR 1.04): \CE{} 1.16 with every run and code. The 2000 runs "
                        r"are about 5\,\% high."),
-    "W/2000exp_5min": (EXP, r"\nuc{W}{185m} from W186(n,2n) (EXFOR 1.01): \CE{} 1.77--1.85 with JEFF-4.0, TENDL-2017 and "
+    "W/2000exp_5min": (EXP, r"\nuc{W}{185m} from W186(n,2n) (EXFOR 1.01): \CE{} 1.79--1.85 with JEFF-4.0, TENDL-2017 and "
                        r"FISPACT-II ($\sE$ 13\,\%); TENDL-2025 2.21 (its W186 to \nuc{W}{185m} is 1.36 times EXFOR)."),
     "Y/1996exp_5min": (EXP, r"\nuc{Y}{88} from Y89(n,2n) (EXFOR 1.00, 114 sets): \CE{} 0.51--0.58 with every run; Y 2000 "
                        r"gives 0.87."),
@@ -166,8 +166,9 @@ IRDFF = {
     "Cf252/Zn64-Cu64": (SAME, r"JEFF-4.0 = IRDFF-II; both 5\,\% high."),
     "U235/B10-H3": (SAME, r"JEFF-4.0 = IRDFF-II: both 1.585. The measured value or the B10(n,t) evaluation; not NIS "
                     r"(B10-He4 agrees, 1.02)."),
-    "U235/Co59-Co58": (SAME, r"IRDFF-II gives 1.046, JEFF-4.0 1.067: Co59(n,2n), threshold 10.6\,MeV, in the "
-                       r"high-energy tail of the \nuc{U}{235} spectrum, which is less well known."),
+    "U235/Co59-Co58": (XS + " + spectrum", r"IRDFF-II gives 1.046 (within $2\sE$), JEFF-4.0 1.067: 2\,\% from the "
+                       r"JEFF-4.0 Co59(n,2n) (1.020 times IRDFF-II), the rest from the high-energy tail of the "
+                       r"\nuc{U}{235} spectrum, which is less well known (threshold 10.6\,MeV)."),
     "U235/Cu63-Cu62": (SPEC, r"JEFF-4.0 = IRDFF-II (0.859): Cu63(n,2n), threshold 11\,MeV. The \nuc{U}{235} spectrum "
                        r"above 10\,MeV (the same reaction agrees in \nuc{Cf}{252} and at 14\,MeV)."),
     "U235/Na23-Na22": (XS, r"JEFF-4.0 Na23 (CEA 2016): (n,2n) 1.14 times IRDFF-II, and 1.19 times EXFOR at 14\,MeV. TENDL-2025: 1.038."),
@@ -194,9 +195,10 @@ def fns_table(stats):
              "FISPACT-II (TENDL-2017)": "FIS"}
     shown = [c for c in codes if c in short and "decay" not in c]
     head = " & ".join(["Case", r"$\sE$"] + [short[c] for c in shown] + ["Cause", r"Evidence \\"])
-    width = 10.4 - 0.9 * len(shown)
+    width = 9.7 - 0.9 * len(shown)
     lines = [r"{\footnotesize", r"\setlength{\tabcolsep}{3pt}",
-             r"\begin{longtable}{p{2.5cm} r " + "r " * len(shown) + r"p{1.6cm} " + f"p{{{width:.1f}cm}}" + "}",
+             r"\begin{longtable}{>{\raggedright\arraybackslash}p{2.95cm} r " + "r " * len(shown)
+             + r">{\raggedright\arraybackslash}p{1.85cm} " + f"p{{{width:.1f}cm}}" + "}",
              r"\caption{FNS: the cases outside $2\sE$ with NIS (JEFF-4.0), and the most probable cause. \CE: "
              + ", ".join(f"{short[c]} = {tex(c)}" for c in shown) + r".}\label{tab:fns-causes}\\",
              r"\toprule", head, r"\midrule", r"\endfirsthead", r"\toprule", head, r"\midrule", r"\endhead",
@@ -207,7 +209,7 @@ def fns_table(stats):
         counts[cause] = counts.get(cause, 0) + 1
         e = cases[c]
         ces = " & ".join(fmt(e["runs"][k]["ce"]) if k in e["runs"] else "--" for k in shown)
-        lines.append(f"{tex(c)} & {100 * e['u']:.0f}\\% & {ces} & {cause} & {text} \\\\")
+        lines.append(f"{tex(c).replace('/', '/' + chr(92) + 'allowbreak{}')} & {u_cell(e['u'])} & {ces} & {cause} & {text} \\\\")
     lines += [r"\end{longtable}", "}"]
     (BUILD / "tables" / "fns-causes.tex").write_text("\n".join(lines))
     return counts
@@ -226,7 +228,8 @@ def irdff_table(stats):
     head = " & ".join(["Case", r"$\sE$"] + [short[c] for c in shown] + ["J4/IRDFF", "Cause", r"Evidence \\"])
     width = 9.0 - 0.95 * len(shown)
     lines = [r"{\footnotesize", r"\setlength{\tabcolsep}{3pt}",
-             r"\begin{longtable}{p{2.6cm} r " + "r " * len(shown) + r"r p{1.6cm} " + f"p{{{width:.1f}cm}}" + "}",
+             r"\begin{longtable}{>{\raggedright\arraybackslash}p{2.9cm} r " + "r " * len(shown)
+             + r"r >{\raggedright\arraybackslash}p{1.7cm} " + f"p{{{width - 0.4:.1f}cm}}" + "}",
              r"\caption{IRDFF-II: the cases outside $2\sE$ with NIS (JEFF-4.0), and the most probable cause.}"
              r"\label{tab:irdff-causes}\\",
              r"\toprule", head, r"\midrule", r"\endfirsthead", r"\toprule", head, r"\midrule", r"\endhead",
@@ -238,7 +241,7 @@ def irdff_table(stats):
         e = cases[c]
         ces = " & ".join(fmt(e["runs"][k]["ce"]) if k in e["runs"] else "--" for k in shown)
         ratio = e["runs"][REF]["ce"] / e["runs"]["IRDFF-II"]["ce"]
-        lines.append(f"{tex(c.replace('-', ' to '))} & {100 * e['u']:.1f}\\% & {ces} & {ratio:.3f} & {cause} & {text} \\\\")
+        lines.append(f"{tex(c).replace('-', ' $\\to$ ')} & {100 * e['u']:.1f}\\% & {ces} & {ratio:.3f} & {cause} & {text} \\\\")
     lines += [r"\end{longtable}", "}"]
     (BUILD / "tables" / "irdff2-causes.tex").write_text("\n".join(lines))
     return counts

@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "report" / "tools"))
-from analysis import tex  # noqa: E402
+from analysis import tex, u_cell  # noqa: E402
 
 BUILD = ROOT / "report" / "build"
 
@@ -50,7 +50,7 @@ def years(stats):
         a, b = cases.get(f"{m}/1996exp_5min"), cases.get(f"{m}/2000exp_5min")
         if not (a and b):
             continue
-        cells = [m, f"{100 * a['u']:.0f}\\%", f"{100 * b['u']:.0f}\\%", f"{a['runs'][codes[0]]['ce']:.2f}",
+        cells = [m, u_cell(a['u']), u_cell(b['u']), f"{a['runs'][codes[0]]['ce']:.2f}",
                  f"{b['runs'][codes[0]]['ce']:.2f}"]
         for c in codes:
             r = a["runs"][c]["ce"] / b["runs"][c]["ce"]
@@ -100,6 +100,8 @@ def codes_plot(stats, run="NIS (TENDL-2017)", other="FISPACT-II (TENDL-2017)"):
     """The case C/E of NIS and FISPACT-II with the same (TENDL-2017) cross sections."""
     import matplotlib
     matplotlib.use("Agg")
+    from nisbench.plot import use_text_fonts
+    use_text_fonts(matplotlib)
     import matplotlib.pyplot as plt
     cases = stats["fns"]["decay_heat"]["cases"]
     pts = [(c, e["runs"][other]["ce"], e["runs"][run]["ce"]) for c, e in cases.items()

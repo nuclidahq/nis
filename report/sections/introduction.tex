@@ -7,7 +7,7 @@ each benchmark, each case and each point. For each case where the calculation do
 experiment within its uncertainty, the report gives the most probable cause: the nuclear data, the processing
 of the nuclear data, the NIS code, or the experiment.
 
-\section{The benchmarks}
+\section{Benchmark suites}
 
 \begin{table}[htbp]
 \centering\small
@@ -19,7 +19,7 @@ Benchmark & Type & Cases & What is measured \\
 \midrule
 FNS & fusion & 132 & Decay heat of 73 materials after 5\,min or 7\,h irradiations with 14\,MeV (D-T) neutrons at
 the Fusion Neutronics Source (FNS) of JAEA, from 1\,min to 400\,days after shutdown. \\
-Fission decay heat & fission & 44 & Total, beta and gamma decay heat after the fission of \nuc{U}{233},
+Fission decay heat & fission & 69 (44 conf.) & Total, beta and gamma decay heat after the fission of \nuc{U}{233},
 \nuc{U}{235}, \nuc{U}{238}, \nuc{Pu}{239}, \nuc{Pu}{241} and \nuc{Th}{232}: pulses and irradiations of 10\,s to
 $10^5$\,s (IAEA CoNDERC archive). \\
 IRDFF-II & dosimetry & 87 & Spectrum-averaged cross sections of 52 dosimetry reactions (38 and 49 in the two spectra) in the \nuc{Cf}{252}
@@ -42,9 +42,15 @@ difference in an FNS case that comes from a radionuclide made by one reaction is
 cross section of that reaction: if the EXFOR \CE{} is the same as the FNS \CE{}, the cause is the cross section
 data.
 
-\section{The calculation}
+\paragraph{Nuclide notation.} In the text, a nuclide is \nuc{Mn}{56}; an isomer is \nuc{In}{116m} (first
+isomer) or \nuc{Ir}{190m2} (second isomer). In the case names, tables and plots, made by programs, a nuclide is
+Mn56, and the state is a suffix: \texttt{g} (ground state), \texttt{m} (first isomer), \texttt{n} (second
+isomer). Thus Ir190n is \nuc{Ir}{190m2}; the \texttt{n} is not a neutron. A target and its product are written
+Fe56/Mn56 or Fe56-Mn56.
 
-\paragraph{Solver.} NIS solves the Bateman equations $\mathrm{d}\mathbf{N}/\mathrm{d}t = \mathbf{A}\mathbf{N}$
+\section{Calculation method}
+
+\paragraph{Depletion solver.} NIS solves the Bateman equations $\mathrm{d}\mathbf{N}/\mathrm{d}t = \mathbf{A}\mathbf{N}$
 for each time step with the Chebyshev rational approximation method of order 48 (CRAM48). The matrix
 $\mathbf{A}$ is the decay matrix plus, during irradiation, the reaction matrix (the one-group reaction rates
 in the spectrum of the case times the flux). The solver is tested against Bateman solutions and against a
@@ -52,12 +58,15 @@ in the spectrum of the case times the flux). The solver is tested against Batema
 
 \paragraph{Reaction data.} The reaction data are made from the raw ENDF neutron files of each library by the
 processing of NIS (\texttt{processing/process.py}): rustjoy (a Rust port of NJOY2016: RECONR, BROADR, UNRESR,
-HEATR, GASPR) and PREPRO (LINEAR, RECENT, SIGMA1, SIXPAK, ACTIVATE, MERGER, FIXUP, GROUPIE). These are the steps
-and inputs of the UKAEA processing for FISPACT-II. One more step (in Python) adds the products of MT=5 from MF6 (chapter~\ref{chap:processing}).
+HEATR, GASPR) and PREPRO (LINEAR, RECENT, SIGMA1, SIXPAK, ACTIVATE, MERGER, FIXUP, GROUPIE). Both codes read the raw ENDF file. The cross sections, the
+isomer data (MF10) and the group averages come from PREPRO; from rustjoy only the heating, damage and gas
+sections are kept, and MERGER puts the two on one tape. One more step (in Python) adds the products of MT=5
+from MF6. The processing is at infinite dilution: there are no probability tables (PURR is not run) and no
+self-shielding (section~\ref{sec:fns-causes-spectrum}). Chapter~\ref{chap:processing} gives the details.
 The result is a library of 1102-group cross sections (UKAEA-1102 group structure), at 293.6\,K. The groups are
 200\,keV wide at 14\,MeV.
 
-\paragraph{Spectra.} The spectrum of a case (CCFE-709 groups for FNS, IRDFF-725 groups for IRDFF-II) is put on
+\paragraph{Neutron spectra.} The spectrum of a case (CCFE-709 groups for FNS, IRDFF-725 groups for IRDFF-II) is put on
 the 1102 groups of the reaction data with a lethargy weighting, then multiplied with the group cross sections.
 An EXFOR cross section at energy $E$ is the value of the group that has $E$ (a narrow spectrum around $E$).
 
@@ -65,13 +74,13 @@ An EXFOR cross section at energy $E$ is the value of the group that has $E$ (a n
 \bar E_{\alpha,i})$ with the mean decay energies of the decay data (ENDF MF8/MT457). Beta heat is the light
 particle energy, gamma heat is the electromagnetic energy.
 
-\section{The nuclear data and the runs}
+\section{Nuclear data for the calculations}
 
 \begin{table}[htbp]
 \centering\small
 \caption{The runs in this report. All runs use the code and processing of this version of the repository.}
 \label{tab:runs}
-\begin{tabular}{l l l l}
+\begin{tabular}{l l >{\raggedright\arraybackslash}p{3.2cm} >{\raggedright\arraybackslash}p{4.6cm}}
 \toprule
 Run name & Reaction data & Decay data & Benchmarks \\
 \midrule
@@ -90,7 +99,7 @@ The fission decay heat benchmark uses the JEFF-4.0 or JEFF-3.1.1 independent fis
 data of the same library. The two other calculations (FISPACT-II and IRDFF-II) are given with the benchmarks; they
 are a check of the NIS results with other codes and data.
 
-\section{How the agreement is measured}
+\section{Comparison metrics}
 \label{sec:metrics}
 
 \begin{itemize}
@@ -111,11 +120,22 @@ and 95\,\%.
 (symmetric in $\ln$: 0.8 and 1.25 are both within 25\,\%).
 \end{itemize}
 
+\paragraph{Limitations of the case \CE{}.} For FNS and fission decay heat, the case \CE{} is not weighted: all the
+points of a case count the same. Thus one or two points with a very large $\sE$ (for example the last points of
+a 7\,h FNS run, where the measured heat comes mostly from impurities) can move the case \CE{} a lot
+(section~\ref{sec:fns-small-heat}). As a check, the statistics tables also give the number of cases that agree
+when the case \CE{} is the weighted mean of $\ln(\CE)$ (weights $1/\sE^2$, as for EXFOR) and the test is the same
+($2\sE$, with the median $\sE$). This check moves a small number of cases (for FNS with JEFF-4.0, 75 cases agree
+and 83 with the check) and does not change the conclusions. We do not use the uncertainty of the weighted
+mean ($1/\sqrt{\sum w}$) for the test of these benchmarks: the points of one decay heat case come from the same
+sample and detector, so their errors are strongly correlated, and this uncertainty would be too small by up to
+$\sqrt{n}$. The EXFOR data sets of one reaction are independent measurements, so for EXFOR it is correct.
+
 In the tables of the cases, a \CE{} is \textcolor{ok}{green} when the case agrees (within $2\sE$),
 \textcolor{warn}{orange} when it does not agree but is within 50\,\% of 1, and \textcolor{bad}{red} when it is more
 than 50\,\% from 1.
 
-\section{How the causes of the differences are found}
+\section{Attribution of discrepancies}
 \label{sec:causes}
 
 For each case that does not agree, these checks are made:

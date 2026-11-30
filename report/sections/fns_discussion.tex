@@ -1,4 +1,4 @@
-\subsection{The two campaigns: 1996 and 2000}
+\subsection{Systematic difference between the 1996 and 2000 campaigns}
 
 30 materials have a 5\,min irradiation in both campaigns. For one material, the sample, the codes and the data are
 the same in both runs, so the ratio \CE(1996)/\CE(2000) shows the difference between the two experiments
@@ -20,7 +20,7 @@ A few materials have a much larger difference between the campaigns (Ba 0.42, Na
 Ca 0.74, W 0.75, Cr 0.77, Ta 1.44, Nb 1.17). For these, one of the two measurements is probably wrong (or the
 sample is not the same); for Ca and S, a cross section error adds to it.
 
-\subsection{The cross sections}
+\subsection{Reaction cross sections}
 
 For most groups in figure~\ref{fig:fns-vs-exfor}, the FNS \CE{} follows the EXFOR \CE: the FNS difference is the
 cross section of the library at 14\,MeV, and EXFOR confirms it with independent measurements. With JEFF-4.0, the
@@ -49,7 +49,8 @@ A few nuclides do not follow EXFOR, with every library and code: \nuc{K}{38} (FN
 with many EXFOR data sets makes almost all of the heat, so the FNS measurement (or the sample) and the EXFOR data
 do not agree with each other. These cases are in the classes ``Experiment'' and ``Not resolved''.
 
-\subsection{Slow neutrons: capture products}
+\subsection{Low-energy neutron spectrum and capture products}
+\label{sec:fns-causes-spectrum}
 
 The products of neutron capture are too high with all codes: \nuc{Dy}{165} (\CE{} 3.4), \nuc{Rh}{104} and
 \nuc{Rh}{103m} (3.0--3.6), \nuc{In}{116m} (2.6; FISPACT-II 55), \nuc{I}{128} (1.85), \nuc{Lu}{176m} (1.8),
@@ -61,14 +62,17 @@ lowers the capture rate; the inputs do not have it. NIS and FISPACT-II give the 
 and the EXFOR data at 14\,MeV do not test capture at low energy, so the cause is the spectrum of the input and the
 self-shielding (class ``Spectrum''), not the code or the 14\,MeV data.
 
-\subsection{Time points with very little calculated heat}
+\subsection{Time points dominated by impurities}
+\label{sec:fns-small-heat}
 
 The case \CE{} is the geometric mean of its points, so one point with a very small \CE{} can move the case a lot.
 This happens at long cooling times of the 7\,h runs, where the calculated heat of the sample is very small and
 the measured heat probably comes from impurities that are not in the sample input: Al 7\,h (2 points of 24 and
-50\,d, \CE{} near 0, case \CE{} 0.06 while the 5 \nuc{Na}{24} points are 0.56), V 7\,h (one point of 50\,d,
+50\,d, \CE{} near 0, case \CE{} 0.06, while the \CE{} of the five points where \nuc{Na}{24} gives the heat is 0.56), V 7\,h (one point of 50\,d,
 \CE{} 0.017, case 0.45 while the other 6 are 0.88), Pb 7\,h (one point of 50\,d, \CE{} 0.05). Without these points
-the cases are near the other 7\,h cases.
+the cases are near the other 7\,h cases. With the weighted case \CE{} (section~\ref{sec:metrics}), these
+points count very little: V 7\,h is 0.88 and Pb 7\,h 0.90, and both agree; Al 7\,h is 0.53 (its
+\nuc{Na}{24} points are 0.56, see table~\ref{tab:fns-causes}).
 
 \subsection{Decay data: placeholder decay energies}
 \label{sec:fns-decay}
@@ -88,14 +92,14 @@ has the same placeholder for \nuc{Sn}{111}, and the Sn cases stay 20\,\% above F
 library. These are data causes; NIS could warn when it uses a placeholder energy for a nuclide that gives much of
 the heat.
 
-\subsection{Is there a code or processing cause?}
+\subsection{Code and processing verification}
 
 No difference points to the NIS code or to the processing:
 \begin{itemize}
 \item With the same cross sections (TENDL-2017), NIS gives the FISPACT-II decay heat within 2\,\% for 119 of the
 132 cases and within 5\,\% for 128 (figure~\ref{fig:fns-codes}). The other 4 are explained by decay data or have
-$\sE$ above 200\,\%. FISPACT-II is an independent code with an independent processing (the UKAEA 709-group
-TENDL-2017 library), so this tests the whole NIS chain: processing, reaction rates in the spectrum, solver and
+$\sE$ above 200\,\%. FISPACT-II is an independent code with its own 709-group TENDL-2017 library and its
+own processing, so this tests the whole NIS chain: processing, reaction rates in the spectrum, solver and
 decay heat.
 \item Every large difference between NIS with JEFF-4.0 and FISPACT-II (In, Os, Ir, Cl, Au, Ca, Zn, Pb, Bi) comes
 back when NIS uses TENDL-2017: it is a difference of the libraries. For In, TENDL-2017 has 1.3\,b for In115 to

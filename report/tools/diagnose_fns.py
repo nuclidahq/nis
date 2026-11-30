@@ -132,6 +132,8 @@ def scatter(run="NIS (JEFF-4.0)", out_name="fns-vs-exfor"):
     C/E of that reaction, for the same run."""
     import matplotlib
     matplotlib.use("Agg")
+    from nisbench.plot import use_text_fonts
+    use_text_fonts(matplotlib)
     import matplotlib.pyplot as plt
     d = json.loads((BUILD / "fns_diagnosis.json").read_text())
     points = []

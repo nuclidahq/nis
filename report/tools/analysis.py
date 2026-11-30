@@ -134,8 +134,12 @@ def analyse(rows, calculations, first, benchmark, quantity):
             else:
                 dev = abs(gm - 1) / u_med if u_med > 0 else math.inf
                 ce_case = gm
+            # a check of the case metric: the weighted C/E (weights 1/sigma^2 of each point, so that a point with a
+            # large uncertainty moves the case less) against the same median uncertainty
+            agrees_w = (abs(wce - 1) <= K * u_med) if benchmark != "exfor14" and u_med > 0 else None
             entry["runs"][names[code]] = {"ce": ce_case, "gm": gm, "wce": wce, "wsig": wsig, "within1": within1,
                                           "within2": within2, "sigmas": dev, "agrees": dev <= K,
+                                          "agrees_w": agrees_w,
                                           "min": min(ce), "max": max(ce)}
         cases[case] = entry
     # the numbers of each run
@@ -160,6 +164,8 @@ def analyse(rows, calculations, first, benchmark, quantity):
             "points_2sigma": sum(1 for x, u in pu if abs(x - 1) <= 2 * u) / len(pu) if pu else math.nan,
             "cases_agree": sum(agree) / len(agree) if agree else math.nan,
             "n_agree": sum(agree), "n_missing": missing,
+            "n_agree_w": (sum(1 for c in cases.values() if name in c["runs"] and c["runs"][name]["agrees_w"])
+                          if benchmark not in ("exfor14", "irdff2") else None),
             "gm_ce": geometric_mean(gms) if gms else math.nan,
             "median_ce": statistics.median(gms) if gms else math.nan,
             "gsd": math.exp(statistics.pstdev([math.log(g) for g in gms])) if len(gms) > 1 else math.nan,
@@ -202,7 +208,7 @@ def stats_table(result, caption, label):
     row("Geometric mean of case C/E" + (" (others)" if any(R[c].get("n_missing") for c in codes) else ""),
         lambda r: f"{r['gm_ce']:.3f}")
     row("Median case C/E", lambda r: f"{r['median_ce']:.3f}")
-    row("Geometric std.\\ dev.\\ of case C/E", lambda r: f"{r['gsd']:.2f}")
+    row("Geometric std.\\ dev.\\ of case C/E", lambda r: f"{r['gsd']:.3f}")
     lines.append(r"\midrule")
     for t in (0.05, 0.1, 0.2, 0.5):
         row(f"Cases with C/E within {int(t * 100)}\\%", lambda r, t=t: pct(r["cases_within"][t]))
@@ -212,6 +218,8 @@ def stats_table(result, caption, label):
     row(r"Points within $1\sigma_E$", lambda r: pct(r["points_1sigma"]))
     row(r"Points within $2\sigma_E$", lambda r: pct(r["points_2sigma"]))
     row(r"Cases that agree (within $2\sigma$)", lambda r: f"{r['n_agree']} ({pct(r['cases_agree'])})")
+    if all(R[c].get("n_agree_w") is not None for c in codes):
+        row(r"\quad check: weighted C/E within $2\sigma$", lambda r: str(r["n_agree_w"]))
     lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
     return "\n".join(lines)
 
@@ -225,10 +233,18 @@ def ce_cell(run):
     return rf"\textcolor{{{colour}}}{{{text}}}"
 
 
+def u_cell(u):
+    """The uncertainty of the experiment: one decimal below 10 %, so that the 2 sigma test can be read from the table
+    (a sigma of 5.4 % is not shown as 5 %)."""
+    if math.isnan(u):
+        return "--"
+    return f"{100 * u:.1f}\\%" if u < 0.1 else f"{100 * u:.0f}\\%"
+
+
 def case_table(result, caption, label, cases=None, longtable=True, uncertainty="median"):
     codes = result["codes"]
     names = cases if cases is not None else list(result["cases"])
-    unc_head = r"$\sigma_E$" if uncertainty == "median" else r"$\sigma_E$"
+    unc_head = r"$\sigma_E$"
     head = " & ".join(["Case", "Pts", unc_head] + [tex(short(c)) for c in codes]) + r" \\"
     lines = [rf"\begin{{longtable}}{{l r r {'r' * len(codes)}}}", rf"\caption{{{caption}{legend(codes)}}}\label{{{label}}}\\",
              r"\toprule", head, r"\midrule", r"\endfirsthead", r"\toprule", head, r"\midrule", r"\endhead",
@@ -236,7 +252,7 @@ def case_table(result, caption, label, cases=None, longtable=True, uncertainty="
     for case in names:
         c = result["cases"][case]
         u = c["u"]
-        cells = [tex(case), str(c["n"]), "--" if math.isnan(u) else f"{100 * u:.0f}\\%"]
+        cells = [tex(case), str(c["n"]), u_cell(u)]
         cells += [ce_cell(c["runs"].get(code)) for code in codes]
         lines.append(" & ".join(cells) + r" \\")
     lines.append(r"\end{longtable}")
@@ -248,6 +264,7 @@ def case_table(result, caption, label, cases=None, longtable=True, uncertainty="
 def _plt():
     import matplotlib
     matplotlib.use("Agg")
+    nplot.use_text_fonts(matplotlib)
     import matplotlib.pyplot as plt
     return plt
 
@@ -366,10 +383,9 @@ def reaction_type(case: str) -> str:
     return table.get((dz, da), "other")
 
 
-def make_gallery(files: list, gallery: Path, per_row=2, width="0.49\\textwidth", title=None):
+def make_gallery(files: list, gallery: Path, per_row=2, height="7.2cm"):
     """The plots in rows of per_row boxes of the same size, so that the rows stay even."""
     frac = {2: "0.485", 3: "0.32"}[per_row]
-    height = {2: "7.2cm", 3: "5.4cm"}[per_row]
     lines = []
     for i, f in enumerate(files):
         if i % per_row == 0:
@@ -439,7 +455,10 @@ def main():
                     irdff_plot(result, rows, fig_dir / f"irdff-{spectrum}.pdf", spectrum)
         if not a.no_case_plots and benchmark != "irdff2":
             case_dir = fig_dir / "cases"
-            made = nplot.cases(plot_rows, [c for c in calculations if c not in PLOT_EXCLUDE], case_dir, file_format="pdf", nis_name=first)
+            # the EXFOR cases are many: smaller, wider plots, 8 on a page
+            made = nplot.cases(plot_rows, [c for c in calculations if c not in PLOT_EXCLUDE], case_dir,
+                               file_format="pdf", nis_name=first,
+                               figsize=(6, 3.9) if benchmark == "exfor14" else (7, 6))
             rel = [str(f.relative_to(out)) for f in made]
             if benchmark == "fission_decay_heat":
                 for quantity in BENCHMARKS[benchmark]:
@@ -449,8 +468,7 @@ def main():
                     make_gallery(sel, out / "gallery" / f"{benchmark}-{quantity}.tex")
             else:
                 make_gallery(rel, out / "gallery" / f"{benchmark}.tex",
-                             per_row=3 if benchmark == "exfor14" else 2,
-                             width="0.325\\textwidth" if benchmark == "exfor14" else "0.49\\textwidth")
+                             height="5.6cm" if benchmark == "exfor14" else "7.2cm")
         print(f"{benchmark}: done", file=sys.stderr)
 
     stats_path.write_text(json.dumps(stats, indent=1, default=lambda x: None))

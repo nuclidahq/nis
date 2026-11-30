@@ -31,9 +31,17 @@ _QUANTITY_LABELS = {"decay_heat": "Decay heat", "beta_heat": "Beta decay heat", 
 _NOT_IN_TIME = {"cross_section"}
 
 
+def use_text_fonts(matplotlib) -> None:
+    """Embed the text of PDF plots as TrueType (Type 42) fonts, not Type 3, so that the text (and symbols as
+    the micro sign) can be searched and copied in all PDF readers. DejaVu Sans is a TrueType font that comes with
+    matplotlib."""
+    matplotlib.rcParams.update({"pdf.fonttype": 42, "ps.fonttype": 42, "font.family": "DejaVu Sans"})
+
+
 def _pyplot():
     import matplotlib
     matplotlib.use("Agg")
+    use_text_fonts(matplotlib)
     import matplotlib.pyplot as plt
     return plt
 
@@ -140,7 +148,7 @@ def _has_energy(row: dict) -> bool:
 
 
 def cases(rows: list, calculations: list, output_dir: Path, file_format: str = "png",
-          nis_name: str = "NIS") -> list:
+          nis_name: str = "NIS", figsize: tuple = (7, 6)) -> list:
     """One plot for each (benchmark, case, quantity): over the cooling time, or over the incident energy for cross
     sections at given energies (a spectrum-averaged cross section has one value, so it has no plot). Returns the
     files."""
@@ -154,13 +162,13 @@ def cases(rows: list, calculations: list, output_dir: Path, file_format: str = "
     for (benchmark, case, quantity, by_energy), group in sorted(groups.items()):
         suffix = "" if quantity == "decay_heat" else f"_{quantity}"
         path = output_dir / f"{benchmark}_{case.replace('/', '_')}{suffix}.{file_format}"
-        _case_plot(group, calculations, f"{benchmark} {case}", quantity, by_energy, path, nis_name)
+        _case_plot(group, calculations, f"{benchmark} {case}", quantity, by_energy, path, nis_name, figsize)
         files.append(path)
     return files
 
 
 def _case_plot(group: list, calculations: list, title: str, quantity: str, by_energy: bool, path: Path,
-               nis_name: str) -> None:
+               nis_name: str, figsize: tuple = (7, 6)) -> None:
     plt = _pyplot()
     if by_energy:
         group.sort(key=lambda r: r["energy_ev"])
@@ -174,7 +182,7 @@ def _case_plot(group: list, calculations: list, title: str, quantity: str, by_en
         x_label = f"Cooling time ({unit_label})"
     codes = ["nis"] + [c for c in calculations if any(not math.isnan(r[c]) for r in group)]
 
-    fig, (ax, ax_ce) = plt.subplots(2, 1, sharex=True, figsize=(7, 6),
+    fig, (ax, ax_ce) = plt.subplots(2, 1, sharex=True, figsize=figsize,
                                     gridspec_kw={"height_ratios": [3, 1.3], "hspace": 0.08})
     exp = [r["experiment"] for r in group]
     ax.errorbar(x, exp, yerr=[r["uncertainty"] for r in group], fmt="o", ms=4, color=INK, ecolor=INK,
@@ -206,7 +214,8 @@ def _case_plot(group: list, calculations: list, title: str, quantity: str, by_en
     ax.set_yscale("log")
     ax.set_ylabel(f"{_QUANTITY_LABELS[quantity]} ({unit})", color=INK)
     ax.set_title(title, color=INK, loc="left")
-    ax.legend(frameon=False, labelcolor=INK)
+    # a short plot (the small plots of many cases) has a smaller legend, so that it hides less of the data
+    ax.legend(frameon=False, labelcolor=INK, fontsize=None if figsize[1] >= 5 else 8)
     ax_ce.set_ylabel("C/E", color=INK)
     ax_ce.set_xlabel(x_label, color=INK)
     if all_ce:

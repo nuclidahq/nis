@@ -1,6 +1,6 @@
 \input{build/tables/exfor14-by-size.tex}
 
-\paragraph{Overall.} With JEFF-4.0, 461 of the 1162 cases (40\,\%) agree within $2\sE$; with TENDL-2025, 506
+\paragraph{Overall agreement.} With JEFF-4.0, 461 of the 1162 cases (40\,\%) agree within $2\sE$; with TENDL-2025, 506
 (44\,\%). The median case \CE{} is 0.96 for both libraries, but the spread is very large (geometric standard
 deviation 2.4). 396 cases agree with both libraries and 591 with neither. 37--39\,\% of the points are within
 $1\sE$ and 59--62\,\% within $2\sE$.
@@ -34,14 +34,14 @@ is 0.99. The evaluations themselves have uncertainties of a few per cent for the
 not include.
 \end{itemize}
 
-\paragraph{The group method.} NIS gives the value of the 200\,keV group that has the energy of the point. A
+\paragraph{Group-wise evaluation at a single energy.} NIS gives the value of the 200\,keV group that has the energy of the point. A
 linear interpolation between the centres of the groups changes the \CE{} of a point by less than 0.1\,\% for half
 of the points and by less than 2.6\,\% for 90\,\% of them, and it changes the agreement of only 4 (JEFF-4.0) and 5
 (TENDL-2025) of the 1162 cases. Thus the 1102-group processing is not a cause of the differences. The cases with a
 steep cross section (more than 20\,\% change from one group to the next, mostly near a threshold) agree less often
 (22\,\% against 45\,\%), but this is the cross section of the library near the threshold, not the group method.
 
-\paragraph{Is there a code or processing cause?} No. For every case checked in detail, the value that NIS gives
+\paragraph{Code and processing verification.} No. For every case checked in detail, the value that NIS gives
 is the group value in the processed file, and the processed file has the value of the raw ENDF file. The cases
 with a \CE{} near 0 are reactions that the library does not have, or has with a negligible cross section. The
 IRDFF-II benchmark shows that, when the evaluation is the same, the processed cross sections give the IRDFF-II

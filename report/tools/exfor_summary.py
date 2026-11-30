@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "report" / "tools"))
-from analysis import reaction_type, tex  # noqa: E402
+from analysis import reaction_type, tex, u_cell  # noqa: E402
 
 BUILD = ROOT / "report" / "build"
 RUNS = {"NIS (JEFF-4.0)": "jeff4", "NIS (TENDL-2025)": "tendl2025"}
@@ -167,7 +167,7 @@ def main():
              r"\midrule", r"\endhead", r"\bottomrule", r"\endfoot"]
     for name, npts in rows:
         c = cases[name]
-        cells = [tex(name), str(npts), str(c["n"]), f"{100 * c['u']:.0f}\\%"]
+        cells = [tex(name), str(npts), str(c["n"]), u_cell(c['u'])]
         for r in runs:
             v = c["runs"].get(r)
             if v is None:

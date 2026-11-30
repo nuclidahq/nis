@@ -1,4 +1,4 @@
-\paragraph{Overall.} With JEFF-4.0, 62 of the 87 cases (71\,\%) agree within $2\sE$, and 82\,\% have a \CE{} within
+\paragraph{Overall agreement.} With JEFF-4.0, 62 of the 87 cases (71\,\%) agree within $2\sE$, and 82\,\% have a \CE{} within
 10\,\% of 1. The geometric mean \CE{} is 0.972. The IRDFF-II calculation (the library made for these reactions)
 has 79 cases (91\,\%) within $2\sE$ and 95\,\% within 10\,\%.
 
@@ -8,10 +8,11 @@ TENDL-2025 has the IRDFF-II evaluation for more of these reactions than JEFF-4.0
 value within 0.3\,\% (\nuc{Na}{23}(n,2n): 1.2\,\%), and these cases agree. TENDL-2025 has its own problems: \nuc{Li}{6} to
 \nuc{He}{4} is 0, because the TENDL-2025 file of \nuc{Li}{6} has no partial reaction for (n,t) (at 14\,MeV its
 non-elastic cross section is 0.368\,b, but its partial reactions give only 0.123\,b), and NIS uses only the
-partial reactions. \nuc{U}{238}(n,2n) (0.892), \nuc{Cu}{63}(n,$\gamma$) (0.919) and \nuc{Mn}{55}(n,2n) (1.063) are
+partial reactions. The file also has no gas production (MT203--207) and its MT=5 is 0 below 30\,MeV, so the
+triton and the alpha particle are in no section that a processing could use (chapter~\ref{chap:processing}). \nuc{U}{238}(n,2n) (0.892), \nuc{Cu}{63}(n,$\gamma$) (0.919) and \nuc{Mn}{55}(n,2n) (1.063) are
 also outside $2\sE$ with TENDL-2025.
 
-\paragraph{The processing and the spectrum averaging.} For 62 of the 87 cases, NIS with JEFF-4.0 gives the IRDFF-II
+\paragraph{Verification of the processing and spectrum averaging.} For 62 of the 87 cases, NIS with JEFF-4.0 gives the IRDFF-II
 calculation within 1\,\%, and for 67 within 2\,\% (mean difference 0.39\,\%, largest 2.0\,\%). For these reactions
 JEFF-4.0 has the IRDFF-II evaluation, so this is a direct test of all the steps of NIS that are not data: the
 processing of the ENDF file (rustjoy, PREPRO, 1102 groups at 293.6\,K), the change of the 725-group spectrum to the
@@ -22,12 +23,15 @@ processing of the ENDF file (rustjoy, PREPRO, 1102 groups at 293.6\,K), the chan
 is much better than the uncertainty of any measurement. So the NIS processing and calculation of a
 spectrum-averaged cross section are correct.
 
-\paragraph{The differences.} The 25 cases outside $2\sE$ have two types of cause:
+\paragraph{Classification of the discrepancies.} The 25 cases outside $2\sE$ have these causes:
 \begin{itemize}
 \item 15 cases: JEFF-4.0 does not use the IRDFF-II evaluation for the reaction, and its cross section is different
 (ratio to IRDFF-II from 0.39 to 1.28). The largest are \nuc{Hg}{199}(n,n')\nuc{Hg}{199m} (0.40), the fast capture of
 \nuc{In}{115} to \nuc{In}{116m} (0.68) and \nuc{Si}{28}(n,p) (1.27--1.28). These are data causes.
-\item 10 cases: JEFF-4.0 and IRDFF-II give the same value (within 2\,\%), and both are outside $2\sE$. NIS cannot
+\item 1 case, \nuc{U}{235}/Co59(n,2n) (1.067): JEFF-4.0 is 2\,\% above IRDFF-II, and IRDFF-II (1.046) is just
+inside $2\sE$ (5\,\%). The difference is partly the data and partly the high-energy tail of the \nuc{U}{235}
+spectrum.
+\item 9 cases: JEFF-4.0 and IRDFF-II give the same value (within 1\,\%), and both are outside $2\sE$. NIS cannot
 be the cause. These are differences between the IRDFF-II evaluation (or the \nuc{U}{235} spectrum at high
 energy) and the measurement, which the IRDFF-II calculation has too, for example \nuc{B}{10}(n,t) (1.585) and \nuc{Cu}{63}(n,2n) in the \nuc{U}{235}
 spectrum (0.859).

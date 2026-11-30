@@ -1,7 +1,7 @@
 \chapter{FNS decay heat}
 \label{ch:fns}
 
-\section{The benchmark}
+\section{Benchmark description}
 
 The Fusion Neutronics Source (FNS) of JAEA irradiated thin foils of 73 materials (elements and alloys) with
 14\,MeV (D-T) neutrons, for 5\,min or 7\,h, in two campaigns (1996 and 2000). The decay heat of each foil was
@@ -14,7 +14,7 @@ Each case tests, together, the reaction cross sections in the FNS spectrum, the 
 the solver. The decay heat at one time is usually given by one or two nuclides, so each case is in fact a test of a
 few reactions. Section~\ref{sec:fns-method} explains how this is used to find the cause of each difference.
 
-\section{Summary of the results}
+\section{Results}
 
 \input{build/tables/fns-decay_heat-stats.tex}
 
@@ -35,7 +35,7 @@ few reactions. Section~\ref{sec:fns-method} explains how this is used to find th
 
 \input{sections/fns_summary.tex}
 
-\section{How the causes were found}
+\section{Diagnostic method}
 \label{sec:fns-method}
 
 For each case and each measured time, NIS gives the decay heat of each nuclide. The points of a case are put in
@@ -64,7 +64,7 @@ difference has another cause.}
 
 \input{sections/fns_discussion.tex}
 
-\section{The cases that do not agree}
+\section{Analysis of discrepant cases}
 \label{sec:fns-causes}
 
 Table~\ref{tab:fns-causes} gives each case outside $2\sE$ with the reference run (NIS with JEFF-4.0), its \CE{} with
@@ -77,12 +77,12 @@ section~\ref{sec:causes}.
 
 \input{sections/fns_conclusion.tex}
 
-\section{The plots of all the cases}
+\section{Case results: figures}
 
 Each plot gives the measured decay heat with its uncertainty (black), the runs of NIS and the FISPACT-II
 calculation (top), and the \CE{} of each point (bottom; the grey band is $\pm1\sE$).
 
 \input{build/gallery/fns.tex}
 
-\section{Table of all the cases}
+\section{Case results: tables}
 \input{build/tables/fns-decay_heat-cases.tex}
