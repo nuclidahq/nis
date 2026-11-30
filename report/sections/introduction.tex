@@ -53,7 +53,7 @@ in the spectrum of the case times the flux). The solver is tested against Batema
 \paragraph{Reaction data.} The reaction data are made from the raw ENDF neutron files of each library by the
 processing of NIS (\texttt{processing/process.py}): rustjoy (a Rust port of NJOY2016: RECONR, BROADR, UNRESR,
 HEATR, GASPR) and PREPRO (LINEAR, RECENT, SIGMA1, SIXPAK, ACTIVATE, MERGER, FIXUP, GROUPIE). These are the steps
-and inputs of the UKAEA processing for FISPACT-II. One more step (in Python) adds the products of MT=5 from MF6.
+and inputs of the UKAEA processing for FISPACT-II. One more step (in Python) adds the products of MT=5 from MF6 (chapter~\ref{chap:processing}).
 The result is a library of 1102-group cross sections (UKAEA-1102 group structure), at 293.6\,K. The groups are
 200\,keV wide at 14\,MeV.
 

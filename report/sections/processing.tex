@@ -1,0 +1,184 @@
+\chapter{The processing of the reaction data}
+\label{chap:processing}
+
+NIS does not read the raw ENDF neutron files. It reads one file of group cross sections for each library, made
+by \texttt{processing/process.py}. This chapter gives the steps of that processing, the inputs of each program,
+and why we use them. The steps and the inputs are those of the UKAEA processing for FISPACT-II (the \texttt{dpp}
+prototype). We changed only the file names, removed two steps that wrote copies that no program reads, and added
+one step for the products of MT=5. Thus, the NIS libraries are made in the same way as the UKAEA libraries of
+FISPACT-II, and a difference between the two codes cannot come from a different method of processing.
+
+\section{Why two processing codes}
+
+No single code makes all the data that an inventory code needs:
+\begin{itemize}
+\item \textbf{PREPRO} (IAEA, D.~E.~Cullen) makes the cross sections: it reconstructs the resonances, makes all the
+data linear in energy, broadens it to the temperature, makes the isomer production from the MF6 data (SIXPAK),
+makes the activation cross sections of each isomer in MF10 (ACTIVATE), and averages all of it in groups
+(GROUPIE). NJOY has no equivalent of SIXPAK and ACTIVATE, and these two codes give the isomer data of the
+library, which is necessary for activation.
+\item \textbf{NJOY} (rustjoy, a Rust port of NJOY2016) makes the heating (kerma), the damage energy and the gas
+production (HEATR and GASPR). PREPRO does not make these data.
+\end{itemize}
+Both codes reconstruct and broaden the cross sections. The PREPRO cross sections are kept, and from NJOY only the
+sections that PREPRO does not make are kept (MERGER copies a section from the first file that has it). NIS does
+not use the kerma, damage and gas data at this time, but they are in the file, as in the UKAEA library, for
+future use (heating and damage calculations).
+
+We use rustjoy in place of the Fortran NJOY2016 because it is faster and gives the same output: for the 41
+neutron files of the NJOY2016 tests, the NJOY input of step~1 gives the same PENDF tape with the two programs,
+byte for byte, in 130\,s with rustjoy and 273\,s with NJOY2016. PREPRO is compiled with \texttt{-O2} (its
+makefile uses \texttt{-O0}): it is about 2 times faster and the output is the same, byte for byte, for the test
+nuclides.
+
+\section{The steps}
+
+Table~\ref{tab:processing-steps} gives the steps for one nuclide. NJOY (step~1) runs at the same time as steps
+2--4, because they do not use the data of each other. All the steps of a nuclide run in one work folder in
+memory (\texttt{/dev/shm}), because PREPRO reads and writes many scratch files.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The steps of the processing of one nuclide.}
+\label{tab:processing-steps}
+\begin{tabular}{r >{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}p{10.4cm}}
+\toprule
+Step & Program & What it does \\
+\midrule
+1 & NJOY: MODER, RECONR, BROADR, UNRESR, HEATR (2 times), GASPR, MODER &
+A PENDF tape at 293.6\,K, with the kerma and damage energy (MT 301--447) and the gas production (MT 203--207). \\
+2 & PREPRO: LINEAR, RECENT, SIGMA1 &
+The cross sections (MF3): linear in energy, with the resonances added, Doppler broadened to 293.6\,K. \\
+3 & PREPRO: SIXPAK, LINEAR &
+The isomer production (MF9, multipliers) from the MF6 data, if the file has it; then MF9 linear in energy. \\
+4 & PREPRO: MERGER, ACTIVATE &
+The MF3 and MF9 data on one tape; then MF9 times MF3 gives the activation cross sections of each isomer (MF10). \\
+5 & PREPRO: MERGER (4 times) &
+Add the NJOY data that PREPRO does not make (heating, damage, gas). Remove MF3/MT3. Keep only MF1--3, 8, 10, 33
+and 40. \\
+6 & Python (\texttt{mt5.py}) &
+The products of MT=5 (n,anything): $\sigma_5(E)\,y(E)$ for each product of MF6/MT5, written to MF10/MT5. \\
+7 & PREPRO: FIXUP, DICTIN &
+Checks and corrections (ZA and AWR, no negative cross sections, the order of the sections, no empty sections);
+then the index (MF1/MT451) again. \\
+8 & PREPRO: GROUPIE &
+Averages all the cross sections in the 1102 UKAEA groups, with $1/E$ weighting; histogram output (INT=1). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At the end, the program checks that the output has the correct material and the total cross section (MF3/MT1)
+in 1102 groups. A nuclide that fails does not stop the run, and its full output is kept. All the files of the
+three libraries of this report were processed without a failure: 593 JEFF-4.0 files in 15\,min, 2850 TENDL-2025
+files in 51\,min (both on 4 cores) and 255 TENDL-2017 files in 8\,min (3 cores).
+
+\section{The parameters and why we use them}
+
+Table~\ref{tab:processing-params} gives the important parameters of each program. The reasons follow.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{The important parameters of the processing.}
+\label{tab:processing-params}
+\begin{tabular}{l >{\raggedright\arraybackslash}p{5.6cm} >{\raggedright\arraybackslash}p{8.0cm}}
+\toprule
+Program & Parameter & Value \\
+\midrule
+RECONR & Reconstruction tolerance & 0.1\,\% \\
+BROADR & Temperature; tolerance & 293.6\,K; 0.1\,\% \\
+UNRESR & Temperature; background $\sigma_0$ & 293.6\,K; $10^{10}$\,b (infinite dilution) \\
+HEATR & Partial kermas (1st run) & MT 302, 303, 304, 318, 401, 403, 407; gamma energy deposited locally \\
+HEATR & Damage (2nd run) & MT 442--447 \\
+GASPR & & Gas production MT 203--207 (p, d, t, \nuc{He}{3}, $\alpha$) \\
+LINEAR & Tolerance; smallest cross section & 0.01\,\% (MF3), 1\,\% (MF9); $10^{-10}$\,b; all evaluated points kept \\
+RECENT & Tolerance & 0.01\,\% below 1\,eV, 0.1\,\% above 2\,eV; negative values set to 0 \\
+SIGMA1 & Temperature; tolerance & 293.6\,K; as RECENT; unresolved region copied (not broadened) \\
+FIXUP & Options & ZA/AWR, no negative values, order check, MF/MT check, delete all-zero sections; no sums made \\
+GROUPIE & Groups; weighting; output & UKAEA 1102 groups ($10^{-5}$\,eV to 1\,GeV); $1/E$; histogram (INT=1) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Temperature 293.6\,K.} All the experiments of this report are at room temperature. At this
+temperature the Doppler broadening of the resonances is the one of the foils and samples. The temperature has
+no effect at 14\,MeV.
+
+\paragraph{Tolerances.} The reconstruction and linearisation tolerances (0.01--0.1\,\%) are much smaller than
+the uncertainties of the data and of the experiments (1--10\,\%), so they have no effect on the results. The
+MF9 multipliers are smooth in energy, so 1\,\% is sufficient for them. LINEAR keeps all the points of the
+evaluation, so that no threshold or step of the evaluation is moved.
+
+\paragraph{Infinite dilution.} UNRESR uses a very large background cross section, and RECENT gives the average
+cross section in the unresolved region; GROUPIE gives unshielded group cross sections. Thus the library has
+no self-shielding: this is correct for thin foils and for most samples. For a sample with very large resonances
+(\nuc{In}{115}, \nuc{Dy}{164}, \nuc{Rh}{103}, \nuc{Eu}{151}, \nuc{Au}{197}), the real capture rate is smaller than
+the calculated rate. This is one of the causes of the high capture products in FNS
+(chapter~\ref{ch:fns}, class ``Spectrum''). It is a limit of the input (no self-shielding of the sample), not
+an error of the processing.
+
+\paragraph{1102 groups and $1/E$ weighting.} The UKAEA-1102 structure is the group structure of the FISPACT-II
+libraries. It has 976 groups up to 20\,MeV: about 50 groups per decade at most energies, about 290 per decade
+from 0.5 to 10\,eV (the first resonances), and groups 200\,keV wide from 5 to 30\,MeV (1.4\,\% at 14\,MeV). Because the groups are narrow, the weighting
+function in a group has a very small effect: $1/E$ is the standard weighting for activation libraries, and
+inside a 200\,keV group at 14\,MeV it is almost flat. The narrow groups are also why an EXFOR cross section can
+be compared with the value of one group (chapter~\ref{ch:exfor14}). Histogram output (INT=1) is the form that
+NIS reads: a constant cross section in each group.
+
+\paragraph{The data that is kept.} The final MERGER keeps MF1--3 (general data, resonances, cross sections), MF8
+(the products), MF10 (the activation cross sections of each isomer) and MF33 and MF40 (covariances). It removes
+MF4--7 and MF12--15 (angular and energy distributions of the emitted particles and photons), which an inventory
+code does not use, and MF9, because ACTIVATE puts the same data in MF10. MF3/MT3 (the nonelastic sum) is removed,
+as in the UKAEA input; NIS uses only the partial reactions, never the sums.
+
+\paragraph{No sums are made.} FIXUP does not make the sum reactions again, and no step makes a partial
+reaction from a sum. If an evaluation gives a sum but not its parts, the parts stay missing. An example is
+TENDL-2025 \nuc{Li}{6}: MT3 is 0.368\,b at 14\,MeV but the partial reactions are only 0.123\,b and (n,t) is not
+there, so \nuc{Li}{6} gives no \nuc{He}{4} (chapter~\ref{ch:irdff2}). This is correct: the processing must not
+add data that the evaluation does not give.
+
+\section{The products of MT=5}
+
+Many evaluations (all of TENDL, and the JEFF-4.0 files that come from TENDL) give the reaction MT=5 (n,anything):
+one cross section in MF3/MT5 and, in MF6/MT5, the yield $y(E)$ of each product (the residual nuclides, in their
+ground state or isomer, and the light particles). SIXPAK makes MF9 only for the isomers of the other reactions,
+so the UKAEA steps lose the MT=5 products. Step~6 adds them: for each product it writes $\sigma_5(E)\,y(E)$ to
+MF10/MT5, with the isomer flag of the product as LFS; NIS reads the LFS of MT=5 as the isomer number. 522 of the
+593 JEFF-4.0 files and 249 of the 255 TENDL-2017 files have MT=5 products. In TENDL, MT=5 starts at 30\,MeV,
+where it replaces the partial reactions, so it has no effect on the 14\,MeV and fission spectra of this report.
+Some other evaluations use MT=5 at lower energies (JEFF-4.0 \nuc{Fe}{56}: from 1\,keV, 0.08\,b at 14\,MeV), and
+for them this step is necessary at 14\,MeV too.
+
+The first version of this step had an error: it made a step in $\sigma_5(E)$ into a slope, so the products were
+not 0 below the threshold. It was found and corrected (processing version~3), and the version of each file is
+checked, so files of the wrong version are not used. All the files of this report are version~3.
+
+\section{Limits of the processing}
+
+\begin{itemize}
+\item \textbf{Isomers.} The processing can only give the isomer data that the file has (MF9, MF10, or the LIP of
+the products in MF6). If the file has no isomer data for a reaction, all of it goes to the ground state. Two
+FNS cases are wrong for this reason with JEFF-4.0: Au197(n,2n) (no isomer data for MT16, so no \nuc{Au}{196m2})
+and Cl35(n,2n) (LIP=0, so no \nuc{Cl}{34m}). We checked the raw ENDF files: the processing keeps all the isomer
+data that they have.
+\item \textbf{One temperature, no self-shielding.} See above.
+\item \textbf{Heating, damage and gas.} These data are processed but not used by NIS at this time.
+\end{itemize}
+
+\section{How the processing was checked}
+
+\begin{itemize}
+\item rustjoy and NJOY2016 give the same PENDF tape, byte for byte, for the 41 NJOY2016 test files; PREPRO with
+\texttt{-O2} gives the same output as with \texttt{-O0}.
+\item JEFF-4.0 processed again with this processing, with JEFF-3.1.1 decay data, gives the previous NIS
+reference results exactly.
+\item IRDFF-II: where NIS uses the same evaluation as IRDFF-II, NIS gives the IRDFF-II spectrum-averaged cross
+section within 0.4\,\% on average (62 cases within 1\,\%), with a different processing and a different group
+structure (chapter~\ref{ch:irdff2}).
+\item FNS: with the TENDL-2017 cross sections, NIS gives the FISPACT-II decay heat (which uses the UKAEA
+709-group TENDL-2017 library, made with an independent processing) within 2\,\% for 119 of the 132 cases and
+within 5\,\% for 128 (chapter~\ref{ch:fns}). This tests the whole chain: processing, reaction rates,
+solver and decay heat.
+\end{itemize}
+None of the differences in this report comes from the processing.
