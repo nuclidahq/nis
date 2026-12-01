@@ -18,7 +18,7 @@ of the nuclear data, the NIS code, or the experiment.
 Benchmark & Type & Cases & What is measured \\
 \midrule
 FNS & fusion & 132 & Decay heat of 73 materials after 5\,min or 7\,h irradiations with 14\,MeV (D-T) neutrons at
-the Fusion Neutronics Source (FNS) of JAEA, from 1\,min to 400\,days after shutdown. \\
+the Fusion Neutronics Source (FNS) of JAEA, from 20\,s to 400\,days after shutdown. \\
 Fission decay heat & fission & 69 (44 conf.) & Total, beta and gamma decay heat after the fission of \nuc{U}{233},
 \nuc{U}{235}, \nuc{U}{238}, \nuc{Pu}{239}, \nuc{Pu}{241} and \nuc{Th}{232}: pulses and irradiations of 10\,s to
 $10^5$\,s (IAEA CoNDERC archive). \\
@@ -112,8 +112,8 @@ For EXFOR, the \CE{} of a case is the weighted mean of $\ln(\CE)$ over all the d
 $1/\sE^2$), because the data sets of one reaction often do not agree with each other. Its uncertainty is scaled
 with the Birge ratio $\sqrt{\chi^2/\nu}$ when the data sets do not agree.
 \item \textbf{$\sE$}: the relative uncertainty of the experiment. For a case, the median $\sE$ of its points.
-The calculation has no uncertainty in this report (the libraries used have no full covariance data for all the
-reactions and decays).
+The calculation has no uncertainty in this report: NIS does not yet propagate the uncertainties of the nuclear
+data (see the recommendations in chapter~\ref{ch:conclusions}).
 \item \textbf{A case agrees} with the experiment when its \CE{} is within $2\sE$ of 1 (a coverage of about
 95\,\%). This is the meaning of ``outside the uncertainty'' in this report. The fractions of points within
 $1\sE$ and $2\sE$ are also given: for a good calculation with correct uncertainties, these are about 68\,\%
@@ -157,13 +157,22 @@ material), points to the experiment.
 \end{enumerate}
 The causes are put in these classes:
 \begin{description}[leftmargin=1.2cm,style=nextline]
-\item[Data (XS)] the reaction cross section (or its isomer branching) of the library.
-\item[Data (missing)] the library does not have the reaction or the isomer (NIS then gives 0 or almost 0).
+\item[Data (XS)] the reaction cross section of the library.
+\item[Data (isomer)] the isomer data of the library: the isomer is missing (NIS then gives 0 or almost 0), or the
+split between the ground state and the isomer is wrong.
+\item[Data (as IRDFF-II)] IRDFF-II only: the library has the IRDFF-II evaluation, and the IRDFF-II calculation
+has the same difference from the experiment.
 \item[Data (decay)] the decay data: half-life, decay energies, branchings.
 \item[Data (yields)] the fission yields.
+\item[Spectrum] the neutron spectrum of the input, in particular the slow neutrons, and the self-shielding of the
+sample (which the inputs do not have).
 \item[Processing] the processing of the ENDF file to the 1102 groups (for example a group average on a steep
 threshold, or a product that the processing does not keep).
 \item[Code] the NIS code.
 \item[Experiment] the measurement (a value that other measurements do not confirm, or an uncertainty that is too
-small).
+small). ``Experiment (norm.)'': the normalisation of one FNS campaign (section~\ref{sec:fns-years});
+``Experiment (data entry)'': an error in the data archive.
+\item[Not resolved] the checks above do not give one cause.
 \end{description}
+A class can have a second cause added (for example ``Data (XS) + spectrum''). No case in this report is in the
+classes Processing or Code.

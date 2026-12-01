@@ -71,8 +71,11 @@ FNS = {
                         r"FISPACT-II alike: its In115 to \nuc{In}{116m} is 1.3\,b at 14\,MeV (other libraries: 0.4--1\,mb)."),
     "Inc600/1996exp_5min": (NORM, r"\nuc{V}{52} and \nuc{Mn}{56} (EXFOR 0.99 and 1.00): \CE{} 0.84 with JEFF-4.0, TENDL-2017 "
                             r"and FISPACT-II. Inconel 2000 is 0.93; 1996 normalisation."),
-    "Ir/2000exp_5min": (ISO, r"\nuc{Os}{190m} from the EC decay of \nuc{Ir}{190m2} (Ir191(n,2n), EXFOR 1.04): \CE{} 1.21. "
-                        r"TENDL-2017 has no \nuc{Ir}{190m2} production (0\,mb), so NIS and FISPACT-II give 0.58--0.59."),
+    "Ir/2000exp_5min": (OPEN, r"\nuc{Ir}{192m} (75\,\% from Ir193(n,2n); EXFOR has only all states, 1.01) gives 1.18, and "
+                         r"\nuc{Os}{190m} from the EC decay of \nuc{Ir}{190m2} (Ir191(n,2n)\nuc{Ir}{190m2}: EXFOR 1.04, "
+                         r"37 points) gives 1.23. After the 2000 normalisation (about +5\,\%), 10--15\,\% is not "
+                         r"explained; ENDF/B-VIII.0 decay data give the same (1.19). TENDL-2017 has no "
+                         r"\nuc{Ir}{190m2} production (0\,mb), so NIS and FISPACT-II give 0.58--0.59."),
     "K/1996exp_5min": (XS, r"\nuc{K}{38} from K39(n,2n): JEFF-4.0 (TENDL-2023) is 1.62 times EXFOR, FNS 1.17. TENDL-2025 "
                        r"agrees with EXFOR (1.03) but gives FNS 0.81: FNS and EXFOR differ by 0.72--0.79 for "
                        r"\nuc{K}{38} with both libraries."),
@@ -93,8 +96,9 @@ FNS = {
     "Ni/2000exp_5min": (XS, r"\nuc{Co}{62} from Ni62(n,p): JEFF-4.0 is 1.7 times EXFOR (ground state) and 4.4 times "
                         r"(isomer). TENDL-2017 gives 1.07."),
     "Os/2000exp_5min": (ISO, r"\nuc{Os}{190m} from Os190(n,n'): FNS 1.50 with JEFF-4.0 and TENDL-2025 (9.7\,mb at 14\,MeV, "
-                        r"EXFOR 0.80); TENDL-2017 has no \nuc{Os}{190m} production, so NIS and FISPACT-II give 0.55. The "
-                        r"isomer cross section below 14\,MeV."),
+                        r"EXFOR 0.80); TENDL-2017 has no \nuc{Os}{190m} production, so NIS and FISPACT-II give 0.55. "
+                        r"Os190(n,n') has a low threshold, so the neutrons below 14\,MeV also make \nuc{Os}{190m}, and "
+                        r"EXFOR does not test them: the isomer cross section below 14\,MeV is the most probable cause."),
     "Pb/1996exp_5min": (XS, r"\nuc{Tl}{208} and \nuc{Tl}{206}: Pb208(n,p) of JEFF-4.0 and TENDL-2025 is 0.31 of EXFOR. "
                         r"TENDL-2017 gives 0.85 (and 1.00 for Pb 2000)."),
     "Pb/1996exp_7hour": (EXP, r"\nuc{Pb}{203} from Pb204(n,2n) (EXFOR 1.04): \CE{} 0.73--0.77 with every run. One point at "

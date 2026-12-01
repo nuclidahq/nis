@@ -129,7 +129,7 @@ def main():
         lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
         (BUILD / "tables" / f"exfor14-{name}.tex").write_text("\n".join(lines))
 
-    write("by-type", by_type, "EXFOR 14\\,MeV: the cases by type of reaction. Agree: within $2\\sigma$; missing: "
+    write("by-type", by_type, "EXFOR 14\\,MeV: the cases by type of reaction. Agree: within $2\\sE$; missing: "
           "\\CE{} below 0.01 (the library does not have the reaction or the state); median: the median case \\CE.")
     write("by-state", out["by_state"], "EXFOR 14\\,MeV: the cases by the state of the product.")
     write("by-uncertainty", out["by_uncertainty"], "EXFOR 14\\,MeV: the cases by the median uncertainty of the "
@@ -161,9 +161,9 @@ def main():
              r"than half of the heat at a measured time, and the reaction that makes it with JEFF-4.0). FNS points: the "
              r"number of FNS points where it is so. The \CE{} is the weighted mean of the EXFOR data sets.}"
              r"\label{tab:exfor-fns}\\", r"\toprule",
-             " & ".join(["Reaction", "FNS pts", "EXFOR pts", "$\\sE$"] + [tex(r.replace("NIS ", "")) for r in runs]) + r" \\",
+             " & ".join(["Reaction", "FNS pts", "EXFOR pts", "$\\sE$"] + [tex(r.removeprefix("NIS (").removesuffix(")")) for r in runs]) + r" \\",
              r"\midrule", r"\endfirsthead", r"\toprule",
-             " & ".join(["Reaction", "FNS pts", "EXFOR pts", "$\\sE$"] + [tex(r.replace("NIS ", "")) for r in runs]) + r" \\",
+             " & ".join(["Reaction", "FNS pts", "EXFOR pts", "$\\sE$"] + [tex(r.removeprefix("NIS (").removesuffix(")")) for r in runs]) + r" \\",
              r"\midrule", r"\endhead", r"\bottomrule", r"\endfoot"]
     for name, npts in rows:
         c = cases[name]

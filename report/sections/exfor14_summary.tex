@@ -29,7 +29,7 @@ JEFF-4.0 evaluations have no isomer data for some reactions (for example \nuc{Au
 \item \textbf{Quality of the data} (table~\ref{tab:exfor-by-uncertainty}). Cases with only one point, or with a
 median uncertainty above 20\,\%, have a median \CE{} of 0.6--0.74, because many of them are small reactions. For
 reactions with many data sets ($\ge 20$ points), the weighted mean has an uncertainty of about 1\,\%, so a
-difference of only 3\,\% is outside $2\sigma$; this is why only 33--40\,\% of them agree (table~\ref{tab:exfor-by-points}), although their median \CE{}
+difference of only 3\,\% is outside $2\sE$; this is why only 33--40\,\% of them agree (table~\ref{tab:exfor-by-points}), although their median \CE{}
 is 0.99. The evaluations themselves have uncertainties of a few per cent for these reactions, which this test does
 not include.
 \end{itemize}
@@ -41,7 +41,8 @@ of the points and by less than 2.6\,\% for 90\,\% of them, and it changes the ag
 steep cross section (more than 20\,\% change from one group to the next, mostly near a threshold) agree less often
 (22\,\% against 45\,\%), but this is the cross section of the library near the threshold, not the group method.
 
-\paragraph{Code and processing verification.} No. For every case checked in detail, the value that NIS gives
+\paragraph{Code and processing verification.} No difference points to the NIS code or to the processing. For every
+case checked in detail, the value that NIS gives
 is the group value in the processed file, and the processed file has the value of the raw ENDF file. The cases
 with a \CE{} near 0 are reactions that the library does not have, or has with a negligible cross section. The
 IRDFF-II benchmark shows that, when the evaluation is the same, the processed cross sections give the IRDFF-II

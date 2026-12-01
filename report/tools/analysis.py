@@ -44,6 +44,8 @@ RUN_NAMES = {"jeff4+jeff4": "NIS (JEFF-4.0)", "tendl2025+jeff4": "NIS (TENDL-202
              "tendl2017fns+jeff4": "NIS (TENDL-2017)", "jeff4+endfbviii0": "NIS (ENDF/B-VIII.0 decay)",
              "jeff4+jeff311": "NIS (JEFF-3.1.1 decay)"}
 FISSION_RUN_NAMES = {"jeff4+jeff4": "NIS (JEFF-4.0)", "jeff4+jeff311": "NIS (JEFF-3.1.1)"}
+# the names of the benchmarks in the captions and the plot titles
+TITLES = {"fns": "FNS", "irdff2": "IRDFF-II", "exfor14": "EXFOR 14 MeV", "fission_decay_heat": "Fission decay heat"}
 
 # runs that are in the tables but not in the plots (too close to the reference run to see)
 PLOT_EXCLUDE = {"NIS (JEFF-3.1.1 decay)", "NIS (ENDF/B-VIII.0 decay)"}
@@ -217,9 +219,9 @@ def stats_table(result, caption, label):
     lines.append(r"\midrule")
     row(r"Points within $1\sigma_E$", lambda r: pct(r["points_1sigma"]))
     row(r"Points within $2\sigma_E$", lambda r: pct(r["points_2sigma"]))
-    row(r"Cases that agree (within $2\sigma$)", lambda r: f"{r['n_agree']} ({pct(r['cases_agree'])})")
+    row(r"Cases that agree (within $2\sigma_E$)", lambda r: f"{r['n_agree']} ({pct(r['cases_agree'])})")
     if all(R[c].get("n_agree_w") is not None for c in codes):
-        row(r"\quad check: weighted C/E within $2\sigma$", lambda r: str(r["n_agree_w"]))
+        row(r"\quad check: weighted C/E within $2\sigma_E$", lambda r: str(r["n_agree_w"]))
     lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
     return "\n".join(lines)
 
@@ -467,15 +469,16 @@ def main():
                 continue
             stats[benchmark][quantity] = result
             q = quantity.replace("_", " ")
+            title = TITLES[benchmark].replace(" MeV", r"\,MeV")
             (out / "tables" / f"{benchmark}-{quantity}-stats.tex").write_text(stats_table(
-                result, f"{tex(benchmark)}: statistics of the C/E of the {q} for each run.",
+                result, f"{title}: statistics of the C/E of the {q} for each run.",
                 f"tab:{benchmark}-{quantity}-stats"))
             (out / "tables" / f"{benchmark}-{quantity}-cases.tex").write_text(case_table(
-                result, f"{tex(benchmark)}: C/E of the {q} of each case. Green: within $2\\sigma$ of 1; "
-                        f"orange: outside $2\\sigma$ but within 50\\%; red: more than 50\\% from 1.",
+                result, f"{title}: C/E of the {q} of each case. Green: within $2\\sE$ of 1; "
+                        f"orange: outside $2\\sE$ but within 50\\%; red: more than 50\\% from 1.",
                 f"tab:{benchmark}-{quantity}-cases"))
             distribution_plot(result, fig_dir / f"distribution-{quantity}.pdf",
-                              f"{benchmark}: distribution of the case C/E ({q})")
+                              f"{TITLES[benchmark]}: distribution of the case C/E ({q})")
             plot_calcs = [c for c in calculations if c not in PLOT_EXCLUDE]
             if benchmark in SUMMARY_LIMITS:
                 summary_plot(rows, plot_calcs, benchmark, quantity, fig_dir / f"summary-{quantity}.pdf", first,
