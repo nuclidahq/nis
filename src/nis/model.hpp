@@ -51,7 +51,7 @@ namespace nis{
                             return nuclide.second >= threshold;
                         }
             );
-            return core::ModelResult<double>{filtered_nuclides};
+            return core::ModelResult<T>{filtered_nuclides};
         }
 
     }

@@ -1,8 +1,8 @@
 #ifndef CRAM_HPP
 #define CRAM_HPP
 
-#include <iostream>
 #include <complex>
+#include <stdexcept>
 
 #include <Eigen/Core>
 #include <Eigen/Dense>
@@ -102,7 +102,7 @@ namespace nis{
                 core::cram48::Coeff_t alpha, theta;
 
                 Eigen::VectorX<T> nt = n0*core::cram48::ALPHA_0;
-                Eigen::VectorX<core::cram48::Coeff_t> nt_c = nt*core::cram48::Coeff_t(1,0);
+                Eigen::VectorX<core::cram48::Coeff_t> nt_c = nt.template cast<core::cram48::Coeff_t>();
 
                 // See page 4 of https://www.osti.gov/servlets/purl/1362192
                 // for implementation
@@ -111,15 +111,18 @@ namespace nis{
                     theta = core::cram48::THETA[i];
                     A_prime = A_complex - I*theta;
                     A_prime.makeCompressed();
-                    lu_solver.compute(A_prime);
+                    // A - theta*I has the same pattern for all the poles, so the
+                    // ordering (analyzePattern) is done one time only
+                    if(i == 0){
+                        lu_solver.analyzePattern(A_prime);
+                    }
+                    lu_solver.factorize(A_prime);
                     if(lu_solver.info() != Eigen::ComputationInfo::Success) {
-                        // decomposition failed
-                        std::cout << "Solver decomposition failed!\n";
-                        return nt;
+                        throw std::runtime_error("CRAM48: the sparse LU decomposition failed: " + lu_solver.lastErrorMessage());
                     }
                     x = lu_solver.solve(nt_c);
                     nt += 2.0*(alpha*x).real();
-                    nt_c = nt*core::cram48::Coeff_t(1,0);
+                    nt_c = nt.template cast<core::cram48::Coeff_t>();
                 }
 
                 return nt;

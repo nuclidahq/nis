@@ -24,7 +24,7 @@ namespace nis {
         // The rules that give the products of each decay mode (RTYP), with the ENDF numbers:
         // 0 gamma, 1 beta-, 2 beta+ (and EC), 3 IT, 4 alpha, 5 neutron, 6 spontaneous fission,
         // 7 proton, 8 beta- (other), 9 gamma (other), 10 unknown (goes to the sink).
-        const std::map<int, DecayProductComputer> DECAY_MAP = {
+        inline const std::map<int, DecayProductComputer> DECAY_MAP = {
             {0, GammaRayReactionProducts() },
             {1, BetaMinusDecayReactionProducts() },
             {2, BetaPlusDecayReactionProducts() },

@@ -33,7 +33,8 @@ namespace nis {
             }
 
             // all other cases we process the subsequent values
-            const int rtyp_as_int = static_cast<int>(rtyp*_rtyp_factor);
+            // round, do not truncate: 1.001*1e6 is 1000999.9999999999, which must be 1001000
+            const int rtyp_as_int = static_cast<int>(std::llround(rtyp*_rtyp_factor));
             const int expanded_rtype = rtyp_as_int - (initial_rtype*_rtyp_factor);
             std::list<int> rtypes = util::get_digits(expanded_rtype);
             // we also need to remove trailing zeros,

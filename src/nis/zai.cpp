@@ -26,7 +26,7 @@ namespace nis {
             unsigned char i_char = name_lower.back();
             name_lower.pop_back();
             name_lower.erase(std::remove_if(name_lower.begin(), name_lower.end(), [](char c) {
-                return std::isdigit(c);
+                return std::isdigit(static_cast<unsigned char>(c));
             }), name_lower.end());
 
             // find Z
@@ -39,7 +39,7 @@ namespace nis {
 
             // extract A
             trimmed_string.erase(std::remove_if(trimmed_string.begin(), trimmed_string.end(), [](char c) {
-                return !std::isdigit(c);
+                return !std::isdigit(static_cast<unsigned char>(c));
             }), trimmed_string.end());
             if(!trimmed_string.empty()){
                 a = std::stoi(trimmed_string);

@@ -125,10 +125,6 @@ namespace nis{
                 data = Deserialize<T>(is);
                 return is;
             }
-
-            // Explicit instantiation for common types
-            template std::ostream& operator<<<double>(std::ostream& os, const core::BasicModel<double>& data);
-            template std::istream& operator>><double>(std::istream& is, core::BasicModel<double>& data);
         }
     }
 }

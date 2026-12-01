@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cassert>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -91,9 +92,13 @@ namespace nis {
 
         // the flux of each group of the cross section, dotted with its values
         double _collapse_on_groups(const std::vector<double>& group_flux, const std::vector<double>& xs_values){
-            // because it is INT=1 (constant) the last value has no bin, so we drop it
-            const std::vector<double> group_values(xs_values.begin(), xs_values.end()-1);
-            return maths::dot_product<double>(group_flux, group_values)*BARN_TO_CM2;
+            // because it is INT=1 (constant) the last value has no bin, so we leave it out
+            assert(group_flux.size() + 1 == xs_values.size());
+            double d_product = 0;
+            for(std::size_t i = 0; i < group_flux.size(); ++i){
+                d_product += group_flux[i]*xs_values[i];
+            }
+            return d_product*BARN_TO_CM2;
         }
 
         double collapse_cross_section(const core::Spectrum<double>& in_spectrum,
