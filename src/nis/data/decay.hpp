@@ -21,36 +21,44 @@
 namespace nis {
     namespace data {
 
-        // The rules that give the products of each decay mode (RTYP), with the ENDF numbers:
-        // 0 gamma, 1 beta-, 2 beta+ (and EC), 3 IT, 4 alpha, 5 neutron, 6 spontaneous fission,
-        // 7 proton, 8 beta- (other), 9 gamma (other), 10 unknown (goes to the sink).
-        const std::map<int, DecayProductComputer> DECAY_MAP = {
-            {0, GammaRayReactionProducts() },
-            {1, BetaMinusDecayReactionProducts() },
-            {2, BetaPlusDecayReactionProducts() },
-            {3, ITDecayReactionProducts() },
-            {4, AlphaDecayReactionProducts() },
-            {5, NeutronEmissionDecayReactionProducts() },
-            {6, SFDecayReactionProducts() },
-            {7, ProtonEmissionDecayReactionProducts() },
-            {8, BetaMinusDecayReactionProducts() },
-            {9, GammaRayReactionProducts() },
-            // unknown origin
-            {10, ToSinkDecayReactionProducts() }
+        // the type of one decay
+        enum class DecayType {
+            GAMMA,
+            BETA_MINUS,
+            // beta+ and electron capture
+            BETA_PLUS,
+            ISOMERIC_TRANSITION,
+            ALPHA,
+            NEUTRON,
+            SPONTANEOUS_FISSION,
+            PROTON,
+            // the products are not known, the nuclide goes to the sink
+            UNKNOWN
         };
 
-        // An RTYP can be more than one decay, one after the other: 1.5 is beta- then neutron emission.
-        std::vector<int> expand_rtypes(double rtyp);
+        // the rules that give the products of each decay type
+        const std::map<DecayType, DecayProductComputer> DECAY_MAP = {
+            {DecayType::GAMMA, GammaRayReactionProducts() },
+            {DecayType::BETA_MINUS, BetaMinusDecayReactionProducts() },
+            {DecayType::BETA_PLUS, BetaPlusDecayReactionProducts() },
+            {DecayType::ISOMERIC_TRANSITION, ITDecayReactionProducts() },
+            {DecayType::ALPHA, AlphaDecayReactionProducts() },
+            {DecayType::NEUTRON, NeutronEmissionDecayReactionProducts() },
+            {DecayType::SPONTANEOUS_FISSION, SFDecayReactionProducts() },
+            {DecayType::PROTON, ProtonEmissionDecayReactionProducts() },
+            {DecayType::UNKNOWN, ToSinkDecayReactionProducts() }
+        };
 
-        DecayProductT compute_products(int parent_zai, double rtyp, int final_isomeric_state);
-
-        // spontaneous fission is decay mode 6 (RTYP)
-        constexpr int SPONTANEOUS_FISSION_RTYP = 6;
+        // The products of the decays, one after the other, i.e. {BETA_MINUS, NEUTRON}, from DECAY_MAP.
+        // final_state is the isomeric state of the primary. A primary of SINK_ZAI is the sink.
+        // Spontaneous fission and an unknown decay give the sink: the fission products come
+        // from the fission yields (see construct_decay_matrix).
+        DecayProductT decay_products(int parent_zai, const std::vector<DecayType>& types, int final_state = 0);
 
         // one decay mode of a nuclide
         struct DecayMode {
-            // the decay type, with the ENDF numbers (see DECAY_MAP), i.e. 1 is beta-, 1.5 is beta- then neutron
-            double rtyp = 0.0;
+            // the decays, one after the other, i.e. {BETA_MINUS, NEUTRON} is beta- then neutron emission
+            std::vector<DecayType> types;
             // the fraction of the decays that use this mode
             double branching_ratio = 0.0;
             // the isomeric state of the daughter

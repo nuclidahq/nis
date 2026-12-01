@@ -14,11 +14,9 @@
 #include "nis/decayheat.hpp"
 #include "nis/model.hpp"
 #include "nis/solver.hpp"
-#include "nis/endf/core.hpp"
 #include "nis/endf/decay.hpp"
 #include "nis/endf/fission_yields.hpp"
-#include "nis/endf/reaction.hpp"
-#include "nis/endf/reaction_cache.hpp"
+#include "nis/io/reaction_cache.hpp"
 #include "nis/io/helpers.hpp"
 
 using namespace nis;
@@ -90,7 +88,7 @@ namespace {
         }
 
         ReactionData data;
-        data.matrix = endf::construct_reaction_matrix(endf::read_reaction_data(filename), *model.spectrum.get(),
+        data.matrix = data::construct_reaction_matrix(io::read_reaction_data(filename), *model.spectrum.get(),
                                                       fission_yields.has_value() ? &fission_yields.value() : nullptr);
         for(const auto v: model.spectrum->y()){
             data.spectrum_total += v;

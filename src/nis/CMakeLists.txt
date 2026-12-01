@@ -8,8 +8,7 @@ set(NIS_CPP_SOURCES
     endf/decay.cpp
     endf/fission_yields.cpp
     endf/reaction.cpp
-    endf/reaction_cache.cpp
-    solver.cpp
+    io/reaction_cache.cpp
     zai.cpp
 )
 

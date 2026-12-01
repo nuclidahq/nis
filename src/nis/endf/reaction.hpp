@@ -8,12 +8,7 @@
 
 #include <ENDFtk.hpp>
 
-#include <Eigen/Core>
-#include <Eigen/Sparse>
-
-#include "nis/spectrum.hpp"
 #include "nis/data/reaction.hpp"
-#include "nis/endf/fission_yields.hpp"
 
 // Reads the cross sections from ENDF (MF=3 and MF=10) into data::ReactionData.
 // The reaction matrix is made from data::ReactionData, see nis/data/reaction.hpp.
@@ -21,28 +16,14 @@
 namespace nis {
     namespace endf {
 
-        // the names before the data layer was made, so old code still compiles
-        using data::ReactionProductT;
-        using data::PROTON;
-        using data::DEUTERON;
-        using data::TRITON;
-        using data::HELION;
-        using data::BARN_TO_CM2;
-        using data::FISSION_MT;
-        using data::INELASTIC_MT;
-        using data::ANYTHING_MT;
-        using data::is_light_particle;
-        using data::ReactionChange;
-        using data::REACTION_MAP;
-        using data::is_reaction_mt;
-        using data::compute_reaction_products;
-        using data::collapse_cross_section;
-        using data::add_reaction_rate;
-        using data::ALL_STATES;
-        using data::CrossSection;
-        using data::split_rate_by_state;
-        using data::ReactionData;
-        using data::construct_reaction_matrix;
+        // the inelastic levels (MF=3 MT=51-91)
+        constexpr int FIRST_LEVEL_MT = 51;
+        constexpr int LAST_LEVEL_MT = 91;
+
+        // An inelastic level can break up, e.g. Li7 + n -> n + Li7* -> n + t + alpha. In ENDF-6 the LR flag of the
+        // level (MF=3) gives the MT of the reaction with the same products, e.g. LR=33 (n,nt).
+        // Returns LR if it is a reaction of data::REACTION_MAP, else 0 (LR=0: the level does not break up).
+        int breakup_reaction_mt(int lr);
 
         // The level number (LFS) in MF=10 is the excited level of the product, not the isomer number.
         // So for each product ZA we sort the levels in MF=10 of the material (but not MT=5,
@@ -51,15 +32,9 @@ namespace nis {
         // key is (product ZA, LFS), value is the isomeric state.
         std::map<std::pair<int, int>, int> isomer_states_from_levels(const std::map<int, std::set<int>>& levels);
 
-        ReactionData read_reaction_data_from_tape(const njoy::ENDFtk::tree::Tape& tape);
+        data::ReactionData read_reaction_data_from_tape(const njoy::ENDFtk::tree::Tape& tape);
         // reads the file one material at a time, so the whole tape is never in memory
-        ReactionData read_reaction_data_from_file(std::string filename);
-
-        Eigen::SparseMatrix<double> construct_reaction_matrix_from_tape(const njoy::ENDFtk::tree::Tape& tape,
-                                                            const core::Spectrum<double>& in_spectrum);
-        // convience function, reads the file with read_reaction_data_from_file
-        Eigen::SparseMatrix<double> construct_reaction_matrix_from_file(std::string filename,
-                                                            const core::Spectrum<double>& in_spectrum);
+        data::ReactionData read_reaction_data_from_file(const std::string& filename);
     }
 }
 

@@ -27,10 +27,10 @@ N0 = 1e20
 
 
 def tritium_decay_data():
-    """H3 -> He3 by beta- (RTYP=1), all decays (branching ratio 1). He3 is stable."""
+    """H3 -> He3 by beta-, all decays (branching ratio 1). He3 is stable."""
     decay_data = core.DecayData()
     decay_data[H3] = core.DecayNuclide(half_life=H3_HALF_LIFE,
-                                       modes=[core.DecayMode(rtyp=1.0, branching_ratio=1.0)],
+                                       modes=[core.DecayMode(core.DecayType.BETA_MINUS, branching_ratio=1.0)],
                                        light_particle=H3_BETA_ENERGY)
     decay_data[HE3] = core.DecayNuclide()
     return decay_data

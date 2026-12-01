@@ -325,10 +325,11 @@ co60 = nis.zai.get_from_name("Co60")
 # decay: change a half-life (s) and the decay modes
 decay_data = core.decay_data_from_file("data/jeff311.dec")
 decay_data[co60].half_life = 1.5e8
-decay_data[co60].modes = [core.DecayMode(rtyp=1, branching_ratio=0.9),      # beta-
-                          core.DecayMode(rtyp=10, branching_ratio=0.1)]     # unknown, to the sink
-decay_data[co60].modes[0].branching_ratio = 0.95                            # change one mode in place
-decay_data[nis.zai.get_from_name("H3")] = core.DecayNuclide(half_life=3.9e8, modes=[core.DecayMode(1, 1.0)])
+decay_data[co60].modes = [core.DecayMode(core.DecayType.BETA_MINUS, branching_ratio=0.9),
+                          core.DecayMode(core.DecayType.UNKNOWN, branching_ratio=0.1)]    # to the sink
+decay_data[co60].modes[0].branching_ratio = 0.95                                          # change one mode in place
+decay_data[nis.zai.get_from_name("H3")] = core.DecayNuclide(half_life=3.9e8,
+                                                            modes=[core.DecayMode(core.DecayType.BETA_MINUS, 1.0)])
 decay_mat = core.decay_mat(decay_data)
 energy_data = core.decay_energy_data(decay_data)   # for activity and decay heat
 
@@ -354,8 +355,10 @@ Notes:
   so a change to them changes the data. Do not keep them after you add items to `reaction_data`.
 - List fields (`CrossSection.energies` and `values`, `FissionYields.energies` and `yields`) are copies in Python.
   Set them as a whole (`xs.values = new_values`), not one item at a time. `DecayNuclide.modes` is not a copy.
-- `DecayMode.rtyp` uses the ENDF decay numbers: 0 gamma, 1 beta-, 2 beta+/EC, 3 IT, 4 alpha, 5 neutron,
-  6 spontaneous fission, 7 proton, 10 unknown (to the sink). 1.5 is beta- then neutron emission.
+- `DecayMode.types` are the decays of the mode, one after the other, as `DecayType` values: `GAMMA`, `BETA_MINUS`,
+  `BETA_PLUS` (and electron capture), `ISOMERIC_TRANSITION`, `ALPHA`, `NEUTRON`, `SPONTANEOUS_FISSION`, `PROTON`
+  and `UNKNOWN` (to the sink). `[DecayType.BETA_MINUS, DecayType.NEUTRON]` is beta- then neutron emission.
+  One `DecayType` is also accepted. `types` is a copy in Python, so set it as a whole.
 - A half-life of infinity (or 0) is stable. `DecayNuclide.decay_constant` can be read and set too.
 - NIS does not check the branching ratios. `DecayNuclide.total_branching_ratio` gives their sum.
 - Only nuclides in `nis.data.ALL_ZAIS()` are in the matrices. A product that is not tracked goes to the sink.

@@ -13,7 +13,7 @@
 #include "nis/data/fission_yields.hpp"
 
 // The neutron reaction data (cross sections), with no dependency on the file format.
-// You can read it from ENDF (nis/endf/reaction.hpp) or a cache (nis/endf/reaction_cache.hpp),
+// You can read it from ENDF (nis/endf/reaction.hpp) or a cache (nis/io/reaction_cache.hpp),
 // or make and change it by hand, then make the reaction matrix from it.
 // The reactions are given by their ENDF MT numbers.
 
@@ -23,11 +23,6 @@ namespace nis {
         // (primary, {secondaries}) - same layout as DecayProductT
         // a primary of -1 means the parent goes to the sink
         using ReactionProductT = std::tuple<int, std::vector<int>>;
-
-        constexpr int PROTON = 10010;
-        constexpr int DEUTERON = 10020;
-        constexpr int TRITON = 10030;
-        constexpr int HELION = 20030;
 
         // 1 barn = 1e-24 cm^2, the flux is assumed to be in n/cm^2/s
         constexpr double BARN_TO_CM2 = 1e-24;
@@ -60,53 +55,44 @@ namespace nis {
         // Sums (MT=1,3,4,5,27,101), elastic (MT=2), inelastic levels (MT=51-91)
         // and fission chances (MT=19-21,38) are left out on purpose,
         // otherwise we would double count or the nuclide does not change.
-        // An inelastic level that breaks up is read as the reaction of its products (see breakup_reaction_mt).
+        // An inelastic level that breaks up is read as the reaction of its products (see endf::breakup_reaction_mt).
         // A reaction with no heavy residual, e.g. C12 (n,n3a), gives the last secondary as the residual.
         // The residual state comes from MF=10 when the data has it, else it is the ground state.
         const std::map<int, ReactionChange> REACTION_MAP = {
-            {16,  {0,  -1, {}}},                                  // (n,2n)
-            {17,  {0,  -2, {}}},                                  // (n,3n)
-            {22,  {-2, -4, {zai::ALPHA}}},                        // (n,na)
-            {23,  {-6, -12, {zai::ALPHA, zai::ALPHA, zai::ALPHA}}}, // (n,n3a)
-            {24,  {-2, -5, {zai::ALPHA}}},                        // (n,2na)
-            {25,  {-2, -6, {zai::ALPHA}}},                        // (n,3na)
-            {28,  {-1, -1, {PROTON}}},                            // (n,np)
-            {29,  {-4, -8, {zai::ALPHA, zai::ALPHA}}},            // (n,n2a)
-            {32,  {-1, -2, {DEUTERON}}},                          // (n,nd)
-            {33,  {-1, -3, {TRITON}}},                            // (n,nt)
-            {34,  {-2, -3, {HELION}}},                            // (n,nHe3)
-            {35,  {-5, -10, {DEUTERON, zai::ALPHA, zai::ALPHA}}}, // (n,nd2a)
-            {37,  {0,  -3, {}}},                                  // (n,4n)
-            {41,  {-1, -2, {PROTON}}},                            // (n,2np)
-            {42,  {-1, -3, {PROTON}}},                            // (n,3np)
-            {44,  {-2, -2, {PROTON, PROTON}}},                    // (n,n2p)
-            {45,  {-3, -5, {PROTON, zai::ALPHA}}},                // (n,npa)
-            {102, {0,  1,  {}}},                                  // (n,g)
-            {103, {-1, 0,  {PROTON}}},                            // (n,p)
-            {104, {-1, -1, {DEUTERON}}},                          // (n,d)
-            {105, {-1, -2, {TRITON}}},                            // (n,t)
-            {106, {-2, -2, {HELION}}},                            // (n,He3)
-            {107, {-2, -3, {zai::ALPHA}}},                        // (n,a)
-            {108, {-4, -7, {zai::ALPHA, zai::ALPHA}}},            // (n,2a)
-            {111, {-2, -1, {PROTON, PROTON}}},                    // (n,2p)
-            {112, {-3, -4, {PROTON, zai::ALPHA}}},                // (n,pa)
-            {113, {-5, -10, {TRITON, zai::ALPHA, zai::ALPHA}}},   // (n,t2a)
-            {114, {-5, -9, {DEUTERON, zai::ALPHA, zai::ALPHA}}},  // (n,d2a)
-            {115, {-2, -2, {PROTON, DEUTERON}}},                  // (n,pd)
-            {116, {-2, -3, {PROTON, TRITON}}},                    // (n,pt)
-            {117, {-3, -5, {DEUTERON, zai::ALPHA}}},              // (n,da)
+            {16,  {0,  -1, {}}},                                       // (n,2n)
+            {17,  {0,  -2, {}}},                                       // (n,3n)
+            {22,  {-2, -4, {zai::ALPHA}}},                             // (n,na)
+            {23,  {-6, -12, {zai::ALPHA, zai::ALPHA, zai::ALPHA}}},    // (n,n3a)
+            {24,  {-2, -5, {zai::ALPHA}}},                             // (n,2na)
+            {25,  {-2, -6, {zai::ALPHA}}},                             // (n,3na)
+            {28,  {-1, -1, {zai::PROTON}}},                            // (n,np)
+            {29,  {-4, -8, {zai::ALPHA, zai::ALPHA}}},                 // (n,n2a)
+            {32,  {-1, -2, {zai::DEUTERON}}},                          // (n,nd)
+            {33,  {-1, -3, {zai::TRITON}}},                            // (n,nt)
+            {34,  {-2, -3, {zai::HELION}}},                            // (n,nHe3)
+            {35,  {-5, -10, {zai::DEUTERON, zai::ALPHA, zai::ALPHA}}}, // (n,nd2a)
+            {37,  {0,  -3, {}}},                                       // (n,4n)
+            {41,  {-1, -2, {zai::PROTON}}},                            // (n,2np)
+            {42,  {-1, -3, {zai::PROTON}}},                            // (n,3np)
+            {44,  {-2, -2, {zai::PROTON, zai::PROTON}}},               // (n,n2p)
+            {45,  {-3, -5, {zai::PROTON, zai::ALPHA}}},                // (n,npa)
+            {102, {0,  1,  {}}},                                       // (n,g)
+            {103, {-1, 0,  {zai::PROTON}}},                            // (n,p)
+            {104, {-1, -1, {zai::DEUTERON}}},                          // (n,d)
+            {105, {-1, -2, {zai::TRITON}}},                            // (n,t)
+            {106, {-2, -2, {zai::HELION}}},                            // (n,He3)
+            {107, {-2, -3, {zai::ALPHA}}},                             // (n,a)
+            {108, {-4, -7, {zai::ALPHA, zai::ALPHA}}},                 // (n,2a)
+            {111, {-2, -1, {zai::PROTON, zai::PROTON}}},               // (n,2p)
+            {112, {-3, -4, {zai::PROTON, zai::ALPHA}}},                // (n,pa)
+            {113, {-5, -10, {zai::TRITON, zai::ALPHA, zai::ALPHA}}},   // (n,t2a)
+            {114, {-5, -9, {zai::DEUTERON, zai::ALPHA, zai::ALPHA}}},  // (n,d2a)
+            {115, {-2, -2, {zai::PROTON, zai::DEUTERON}}},             // (n,pd)
+            {116, {-2, -3, {zai::PROTON, zai::TRITON}}},               // (n,pt)
+            {117, {-3, -5, {zai::DEUTERON, zai::ALPHA}}},              // (n,da)
         };
 
         bool is_reaction_mt(int mt_number);
-
-        // the inelastic levels (MF=3 MT=51-91)
-        constexpr int FIRST_LEVEL_MT = 51;
-        constexpr int LAST_LEVEL_MT = 91;
-
-        // An inelastic level can break up, e.g. Li7 + n -> n + Li7* -> n + t + alpha. In ENDF-6 the LR flag of the
-        // level (MF=3) gives the MT of the reaction with the same products, e.g. LR=33 (n,nt).
-        // Returns LR if it is a reaction of REACTION_MAP, else 0 (LR=0: the level does not break up).
-        int breakup_reaction_mt(int lr);
 
         // final_state is the isomeric state of the residual nucleus
         ReactionProductT compute_reaction_products(int parent_zai, int mt_number, int final_state=0);

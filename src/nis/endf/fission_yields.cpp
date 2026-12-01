@@ -29,14 +29,14 @@ namespace nis {
                 }
             }
 
-            void _read_material(const njoy::ENDFtk::tree::Material& material, FissionYieldData& data){
+            void _read_material(const njoy::ENDFtk::tree::Material& material, data::FissionYieldData& data){
                 if(!material.hasMF(FISSION_YIELD_FILE) || !material.file(FISSION_YIELD_FILE).hasMT(INDEPENDENT_YIELDS_MT)){
                     return;
                 }
                 const auto section = material.file(FISSION_YIELD_FILE).MT(INDEPENDENT_YIELDS_MT)
                                          .parse<FISSION_YIELD_FILE, INDEPENDENT_YIELDS_MT>();
 
-                FissionYields yields;
+                data::FissionYields yields;
                 yields.parent_zai = static_cast<int>(std::round(section.ZA()))*10 + _liso(material);
                 for(const auto& entry: section.yields()){
                     std::map<int, double> products;
@@ -65,8 +65,8 @@ namespace nis {
             }
         }
 
-        FissionYieldData read_fission_yields_from_tape(const njoy::ENDFtk::tree::Tape& tape){
-            FissionYieldData data;
+        data::FissionYieldData read_fission_yields_from_tape(const njoy::ENDFtk::tree::Tape& tape){
+            data::FissionYieldData data;
             for(auto mat_number: tape.materialNumbers()){
                 for(const auto& material: tape.material(mat_number)){
                     _read_material(material, data);
@@ -75,7 +75,7 @@ namespace nis {
             return data;
         }
 
-        FissionYieldData read_fission_yields_from_file(const std::string& filename){
+        data::FissionYieldData read_fission_yields_from_file(const std::string& filename){
             return read_fission_yields_from_tape(njoy::ENDFtk::tree::fromFile(filename));
         }
     }
