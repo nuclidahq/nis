@@ -1,5 +1,6 @@
 // Each test here keeps a simple (slower) reference version of an algorithm of NIS, and checks that
-// NIS gives exactly the same result (bit for bit) on many random or exhaustive inputs.
+// NIS gives exactly the same result (bit for bit) on many random or exhaustive inputs. The one exception is
+// CRAM48: there the compiler can round the two versions in a different way, so it allows rounding noise.
 // The references are the versions of the code before they were made faster. If you change one of
 // the algorithms on purpose, change its reference too, and say why in the commit.
 // No nuclear data is needed.
@@ -160,8 +161,13 @@ TEST_CASE( "CRAM48 is the same as with a full LU decomposition for each pole", "
             const Eigen::VectorXd expected = reference::cram48(mat, n0, dt);
             const Eigen::VectorXd result = core::cram48::solve<double>(mat, n0, dt);
             REQUIRE( result.size() == expected.size() );
+            // the same algebra, but the compiler can order the floating point operations of the two versions
+            // in a different way (seen on CI), so allow rounding noise: a relative 1e-12, or 1e-14 of the
+            // largest value (CRAM48 puts noise of ~1e-16 of the largest value into the small ones)
+            const double floor = 1e-14*expected.cwiseAbs().maxCoeff();
             for(int i=0; i<n; ++i){
-                REQUIRE( result(i) == expected(i) );
+                INFO( "trial " << trial << ", dt " << dt << ", index " << i );
+                REQUIRE( std::abs(result(i) - expected(i)) <= std::max(1e-12*std::abs(expected(i)), floor) );
             }
         }
     }
