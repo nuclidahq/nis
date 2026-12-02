@@ -1,0 +1,563 @@
+case,step,quantity,value
+fns/Al/1996exp_7hour,1,activity,23282463.379105717
+fns/Al/1996exp_7hour,1,atoms Al26,129202372883.66618
+fns/Al/1996exp_7hour,1,atoms Al26m,1191556.6971277485
+fns/Al/1996exp_7hour,1,atoms Al27,2.2319499996755055e+22
+fns/Al/1996exp_7hour,1,atoms Al28,23579469.909893956
+fns/Al/1996exp_7hour,1,atoms H1,2555732933413.8149
+fns/Al/1996exp_7hour,1,atoms H2,170898150123.93097
+fns/Al/1996exp_7hour,1,atoms H3,4714933496.0373459
+fns/Al/1996exp_7hour,1,atoms He3,114513.97186709662
+fns/Al/1996exp_7hour,1,atoms He4,786972465179.90637
+fns/Al/1996exp_7hour,1,atoms Mg24,108958562101.70651
+fns/Al/1996exp_7hour,1,atoms Mg25,4715048010.0092068
+fns/Al/1996exp_7hour,1,atoms Mg26,2308077538245.5137
+fns/Al/1996exp_7hour,1,atoms Mg27,12673353680.181696
+fns/Al/1996exp_7hour,1,atoms Na23,91428657382.396149
+fns/Al/1996exp_7hour,1,atoms Na24,586585245695.80383
+fns/Al/1996exp_7hour,1,atoms Si28,3290913701.9262486
+fns/Al/1996exp_7hour,1,heat_em,7.2616552480977516e-06
+fns/Al/1996exp_7hour,1,heat_heavy,0
+fns/Al/1996exp_7hour,1,heat_light,2.4603052548560752e-06
+fns/Al/1996exp_7hour,2,activity,3624148.8978108051
+fns/Al/1996exp_7hour,2,heat_em,2.3930034561187524e-06
+fns/Al/1996exp_7hour,2,heat_heavy,0
+fns/Al/1996exp_7hour,2,heat_light,3.2212561925250277e-07
+fns/Al/1996exp_7hour,3,activity,1701192.5931643948
+fns/Al/1996exp_7hour,3,heat_em,1.1232841714402443e-06
+fns/Al/1996exp_7hour,3,heat_heavy,0
+fns/Al/1996exp_7hour,3,heat_light,1.5120689365358854e-07
+fns/Al/1996exp_7hour,4,activity,293489.09245899896
+fns/Al/1996exp_7hour,4,heat_em,1.9378396602182615e-07
+fns/Al/1996exp_7hour,4,heat_heavy,0
+fns/Al/1996exp_7hour,4,heat_light,2.608554401929183e-08
+fns/Al/1996exp_7hour,5,activity,3402.0579865571985
+fns/Al/1996exp_7hour,5,heat_em,2.2408224744683099e-09
+fns/Al/1996exp_7hour,5,heat_heavy,0
+fns/Al/1996exp_7hour,5,heat_light,3.016480091797413e-10
+fns/Al/1996exp_7hour,6,activity,12.872538809290612
+fns/Al/1996exp_7hour,6,heat_em,2.9638470548916542e-12
+fns/Al/1996exp_7hour,6,heat_heavy,0
+fns/Al/1996exp_7hour,6,heat_light,4.0665747809480444e-13
+fns/Al/1996exp_7hour,7,activity,8.3722817532550131
+fns/Al/1996exp_7hour,7,heat_em,1.7106853083994916e-15
+fns/Al/1996exp_7hour,7,heat_heavy,0
+fns/Al/1996exp_7hour,7,heat_light,7.907106172026552e-15
+fns/Al/1996exp_7hour,8,activity,8.3390317585777822
+fns/Al/1996exp_7hour,8,atoms Al26,129202355873.761
+fns/Al/1996exp_7hour,8,atoms Al27,2.2319499996767738e+22
+fns/Al/1996exp_7hour,8,atoms H1,2555732933413.8154
+fns/Al/1996exp_7hour,8,atoms H2,170898150123.93091
+fns/Al/1996exp_7hour,8,atoms H3,4678975753.6614122
+fns/Al/1996exp_7hour,8,atoms He3,36072256.347816616
+fns/Al/1996exp_7hour,8,atoms He4,786972465179.90637
+fns/Al/1996exp_7hour,8,atoms Mg24,695543807797.51111
+fns/Al/1996exp_7hour,8,atoms Mg25,4715048010.0092049
+fns/Al/1996exp_7hour,8,atoms Mg26,2308078746812.1143
+fns/Al/1996exp_7hour,8,atoms Na23,91428657382.396149
+fns/Al/1996exp_7hour,8,atoms Si28,3314493171.8361449
+fns/Al/1996exp_7hour,8,heat_em,1.6962844210953498e-15
+fns/Al/1996exp_7hour,8,heat_heavy,0
+fns/Al/1996exp_7hour,8,heat_light,7.8747829205051984e-15
+fns/Al/2000exp_5min,1,activity,5088338.3247516192
+fns/Al/2000exp_5min,1,atoms Al26,1896505896.0805664
+fns/Al/2000exp_5min,1,atoms Al26m,2005451.9040638006
+fns/Al/2000exp_5min,1,atoms Al27,2.231949999996009e+22
+fns/Al/2000exp_5min,1,atoms Al28,21119870.505133543
+fns/Al/2000exp_5min,1,atoms H1,27977692189.996307
+fns/Al/2000exp_5min,1,atoms H2,1933166354.6412742
+fns/Al/2000exp_5min,1,atoms H3,61053383.140924774
+fns/Al/2000exp_5min,1,atoms He4,8703241968.8330803
+fns/Al/2000exp_5min,1,atoms Mg24,14350329.131247411
+fns/Al/2000exp_5min,1,atoms Mg25,61053399.454895772
+fns/Al/2000exp_5min,1,atoms Mg26,25413168993.777096
+fns/Al/2000exp_5min,1,atoms Mg27,3819054287.4724097
+fns/Al/2000exp_5min,1,atoms Na23,1261710902.6105323
+fns/Al/2000exp_5min,1,atoms Na24,7427180737.0913057
+fns/Al/2000exp_5min,1,atoms Si28,20381673.070296612
+fns/Al/2000exp_5min,1,heat_em,7.9914627486840787e-07
+fns/Al/2000exp_5min,1,heat_heavy,0
+fns/Al/2000exp_5min,1,heat_light,6.0329178483906635e-07
+fns/Al/2000exp_5min,2,activity,4660936.5749851614
+fns/Al/2000exp_5min,2,heat_em,7.307796648687156e-07
+fns/Al/2000exp_5min,2,heat_heavy,0
+fns/Al/2000exp_5min,2,heat_light,5.2863213047490118e-07
+fns/Al/2000exp_5min,3,activity,4569141.3679298544
+fns/Al/2000exp_5min,3,heat_em,7.1656375446123439e-07
+fns/Al/2000exp_5min,3,heat_heavy,0
+fns/Al/2000exp_5min,3,heat_light,5.1730535583148709e-07
+fns/Al/2000exp_5min,4,activity,4482437.578520406
+fns/Al/2000exp_5min,4,heat_em,7.032149727260382e-07
+fns/Al/2000exp_5min,4,heat_heavy,0
+fns/Al/2000exp_5min,4,heat_light,5.0695904197648801e-07
+fns/Al/2000exp_5min,5,activity,4398251.2021927219
+fns/Al/2000exp_5min,5,heat_em,6.9030616328889647e-07
+fns/Al/2000exp_5min,5,heat_heavy,0
+fns/Al/2000exp_5min,5,heat_light,4.9700623199822178e-07
+fns/Al/2000exp_5min,6,activity,4316033.7977758832
+fns/Al/2000exp_5min,6,heat_em,6.7774350852727118e-07
+fns/Al/2000exp_5min,6,heat_heavy,0
+fns/Al/2000exp_5min,6,heat_light,4.8732512064847121e-07
+fns/Al/2000exp_5min,7,activity,4177574.4425166431
+fns/Al/2000exp_5min,7,heat_em,6.5668031335005759e-07
+fns/Al/2000exp_5min,7,heat_heavy,0
+fns/Al/2000exp_5min,7,heat_light,4.7108258327648326e-07
+fns/Al/2000exp_5min,8,activity,3994547.7235236201
+fns/Al/2000exp_5min,8,heat_em,6.2900682978226249e-07
+fns/Al/2000exp_5min,8,heat_heavy,0
+fns/Al/2000exp_5min,8,heat_light,4.497161196551868e-07
+fns/Al/2000exp_5min,9,activity,3820641.8586908439
+fns/Al/2000exp_5min,9,heat_em,6.0287933670293992e-07
+fns/Al/2000exp_5min,9,heat_heavy,0
+fns/Al/2000exp_5min,9,heat_light,4.2951633893293749e-07
+fns/Al/2000exp_5min,10,activity,3584511.5933207641
+fns/Al/2000exp_5min,10,heat_em,5.6764126898420693e-07
+fns/Al/2000exp_5min,10,heat_heavy,0
+fns/Al/2000exp_5min,10,heat_light,4.0223443212994709e-07
+fns/Al/2000exp_5min,11,activity,3307690.0439563021
+fns/Al/2000exp_5min,11,heat_em,5.2664163864421559e-07
+fns/Al/2000exp_5min,11,heat_heavy,0
+fns/Al/2000exp_5min,11,heat_light,3.7044159338864744e-07
+fns/Al/2000exp_5min,12,activity,3054175.9314213633
+fns/Al/2000exp_5min,12,heat_em,4.8934851298620599e-07
+fns/Al/2000exp_5min,12,heat_heavy,0
+fns/Al/2000exp_5min,12,heat_light,3.4148206823379618e-07
+fns/Al/2000exp_5min,13,activity,2718983.7779201665
+fns/Al/2000exp_5min,13,heat_em,4.403496715756785e-07
+fns/Al/2000exp_5min,13,heat_heavy,0
+fns/Al/2000exp_5min,13,heat_light,3.0338378697202592e-07
+fns/Al/2000exp_5min,14,activity,2338550.4099110863
+fns/Al/2000exp_5min,14,heat_em,3.8507132429524358e-07
+fns/Al/2000exp_5min,14,heat_heavy,0
+fns/Al/2000exp_5min,14,heat_light,2.6035255987577822e-07
+fns/Al/2000exp_5min,15,activity,2016702.2553890441
+fns/Al/2000exp_5min,15,heat_em,3.3850693737839485e-07
+fns/Al/2000exp_5min,15,heat_heavy,0
+fns/Al/2000exp_5min,15,heat_light,2.2407749289289913e-07
+fns/Al/2000exp_5min,16,activity,1623011.4125788105
+fns/Al/2000exp_5min,16,heat_em,2.8171061990670152e-07
+fns/Al/2000exp_5min,16,heat_heavy,0
+fns/Al/2000exp_5min,16,heat_light,1.7981670171061758e-07
+fns/Al/2000exp_5min,17,activity,1225559.1287496786
+fns/Al/2000exp_5min,17,heat_em,2.2446392611362959e-07
+fns/Al/2000exp_5min,17,heat_heavy,0
+fns/Al/2000exp_5min,17,heat_light,1.3521211625933862e-07
+fns/Al/2000exp_5min,18,activity,931505.75757299922
+fns/Al/2000exp_5min,18,heat_em,1.8211639714450072e-07
+fns/Al/2000exp_5min,18,heat_heavy,0
+fns/Al/2000exp_5min,18,heat_light,1.0224118498860011e-07
+fns/Al/2000exp_5min,19,activity,713783.87793369486
+fns/Al/2000exp_5min,19,heat_em,1.5073505292390429e-07
+fns/Al/2000exp_5min,19,heat_heavy,0
+fns/Al/2000exp_5min,19,heat_light,7.7838576534000947e-08
+fns/Al/2000exp_5min,20,activity,460744.09208300221
+fns/Al/2000exp_5min,20,heat_em,1.1418210543720515e-07
+fns/Al/2000exp_5min,20,heat_heavy,0
+fns/Al/2000exp_5min,20,heat_light,4.9485316550978876e-08
+fns/Al/2000exp_5min,21,activity,267739.49121743831
+fns/Al/2000exp_5min,21,heat_em,8.6132239362039034e-08
+fns/Al/2000exp_5min,21,heat_heavy,0
+fns/Al/2000exp_5min,21,heat_light,2.7867794873459974e-08
+fns/Al/2000exp_5min,22,activity,175300.83117651311
+fns/Al/2000exp_5min,22,atoms Al26,1896505895.8893247
+fns/Al/2000exp_5min,22,atoms Al27,2.2319499999964092e+22
+fns/Al/2000exp_5min,22,atoms H1,27977692189.996292
+fns/Al/2000exp_5min,22,atoms H2,1933166354.6412785
+fns/Al/2000exp_5min,22,atoms H3,61053025.102551691
+fns/Al/2000exp_5min,22,atoms He4,8703241968.833086
+fns/Al/2000exp_5min,22,atoms Mg24,322515882.23452818
+fns/Al/2000exp_5min,22,atoms Mg25,61053399.454895712
+fns/Al/2000exp_5min,22,atoms Mg26,25415174445.872406
+fns/Al/2000exp_5min,22,atoms Mg27,68492730.407360107
+fns/Al/2000exp_5min,22,atoms Na23,1261710902.6105335
+fns/Al/2000exp_5min,22,atoms Na24,7119015183.9880705
+fns/Al/2000exp_5min,22,atoms Si28,41501542.674909674
+fns/Al/2000exp_5min,22,heat_em,7.2506127579209863e-08
+fns/Al/2000exp_5min,22,heat_heavy,0
+fns/Al/2000exp_5min,22,heat_light,1.7522884896142641e-08
+fns/Co/1996exp_7hour,1,activity,2973190.0628906288
+fns/Co/1996exp_7hour,1,atoms Co58,2042758807115.3381
+fns/Co/1996exp_7hour,1,atoms Co59,1.0218599997445748e+22
+fns/Co/1996exp_7hour,1,atoms Co60,4148535810.0985513
+fns/Co/1996exp_7hour,1,atoms Fe56,48823394763.03183
+fns/Co/1996exp_7hour,1,atoms Fe57,1755066692.618962
+fns/Co/1996exp_7hour,1,atoms Fe58,281403747396.70703
+fns/Co/1996exp_7hour,1,atoms Fe59,133229548015.87851
+fns/Co/1996exp_7hour,1,atoms H1,378984348283.9129
+fns/Co/1996exp_7hour,1,atoms H2,32821921442.7705
+fns/Co/1996exp_7hour,1,atoms H3,1755023310.2632899
+fns/Co/1996exp_7hour,1,atoms He3,43385.792590648583
+fns/Co/1996exp_7hour,1,atoms He4,90980632313.616058
+fns/Co/1996exp_7hour,1,atoms Mn55,5704530278.6819706
+fns/Co/1996exp_7hour,1,atoms Mn56,36452707271.260971
+fns/Co/1996exp_7hour,1,atoms Ni60,235700.4468551155
+fns/Co/1996exp_7hour,1,heat_em,7.8547752421354413e-07
+fns/Co/1996exp_7hour,1,heat_heavy,0
+fns/Co/1996exp_7hour,1,heat_light,3.5931505769107786e-07
+fns/Co/1996exp_7hour,2,activity,300617.28776058526
+fns/Co/1996exp_7hour,2,heat_em,5.3355083700617757e-08
+fns/Co/1996exp_7hour,2,heat_heavy,0
+fns/Co/1996exp_7hour,2,heat_light,7.8929242920748824e-09
+fns/Co/1996exp_7hour,3,activity,252474.43938537192
+fns/Co/1996exp_7hour,3,heat_em,4.0363648400279187e-08
+fns/Co/1996exp_7hour,3,heat_heavy,0
+fns/Co/1996exp_7hour,3,heat_light,1.779157311750257e-09
+fns/Co/1996exp_7hour,4,activity,247812.545514078
+fns/Co/1996exp_7hour,4,heat_em,3.9545859242287144e-08
+fns/Co/1996exp_7hour,4,heat_heavy,0
+fns/Co/1996exp_7hour,4,heat_light,1.6717135562634243e-09
+fns/Co/1996exp_7hour,5,activity,237871.63473458498
+fns/Co/1996exp_7hour,5,heat_em,3.794408508767007e-08
+fns/Co/1996exp_7hour,5,heat_heavy,0
+fns/Co/1996exp_7hour,5,heat_light,1.5985157607821558e-09
+fns/Co/1996exp_7hour,6,activity,223640.74131406925
+fns/Co/1996exp_7hour,6,heat_em,3.5652718490338212e-08
+fns/Co/1996exp_7hour,6,heat_heavy,0
+fns/Co/1996exp_7hour,6,heat_light,1.4943841400553336e-09
+fns/Co/1996exp_7hour,7,activity,199757.99002127119
+fns/Co/1996exp_7hour,7,heat_em,3.1811823191892006e-08
+fns/Co/1996exp_7hour,7,heat_heavy,0
+fns/Co/1996exp_7hour,7,heat_light,1.3214250850463728e-09
+fns/Co/1996exp_7hour,8,activity,153325.17615105645
+fns/Co/1996exp_7hour,8,heat_em,2.4362125510921645e-08
+fns/Co/1996exp_7hour,8,heat_heavy,0
+fns/Co/1996exp_7hour,8,heat_light,9.9217757260228633e-10
+fns/Co/1996exp_7hour,9,activity,92137.821861972479
+fns/Co/1996exp_7hour,9,heat_em,1.4587201117598959e-08
+fns/Co/1996exp_7hour,9,heat_heavy,0
+fns/Co/1996exp_7hour,9,heat_light,5.7490353230112864e-10
+fns/Co/1996exp_7hour,10,activity,33742.429804071624
+fns/Co/1996exp_7hour,10,heat_em,5.3172106276136594e-09
+fns/Co/1996exp_7hour,10,heat_heavy,0
+fns/Co/1996exp_7hour,10,heat_light,1.9996083696949256e-10
+fns/Co/1996exp_7hour,11,activity,4553.5764934577965
+fns/Co/1996exp_7hour,11,atoms Co58,39663343256.014206
+fns/Co/1996exp_7hour,11,atoms Co59,1.0218599997578718e+22
+fns/Co/1996exp_7hour,11,atoms Co60,3588296134.2471766
+fns/Co/1996exp_7hour,11,atoms Fe56,85276102034.29274
+fns/Co/1996exp_7hour,11,atoms Fe57,1755066696.0558813
+fns/Co/1996exp_7hour,11,atoms Fe58,2284499211256.0386
+fns/Co/1996exp_7hour,11,atoms Fe59,250294981.12587136
+fns/Co/1996exp_7hour,11,atoms H1,378984348283.91302
+fns/Co/1996exp_7hour,11,atoms H2,32821921442.770493
+fns/Co/1996exp_7hour,11,atoms H3,1649485319.0927684
+fns/Co/1996exp_7hour,11,atoms He3,105581376.9631113
+fns/Co/1996exp_7hour,11,atoms He4,90980632313.616058
+fns/Co/1996exp_7hour,11,atoms Mn55,5704530279.3232431
+fns/Co/1996exp_7hour,11,atoms Ni60,560475376.29823983
+fns/Co/1996exp_7hour,11,heat_em,7.1694092731957221e-10
+fns/Co/1996exp_7hour,11,heat_heavy,0
+fns/Co/1996exp_7hour,11,heat_light,2.5776063863519638e-11
+fns/Co/2000exp_5min,1,activity,71710.199167504208
+fns/Co/2000exp_5min,1,atoms Co58,22910763835.467384
+fns/Co/2000exp_5min,1,atoms Co59,1.0218599999970818e+22
+fns/Co/2000exp_5min,1,atoms Co60,599114043.80170381
+fns/Co/2000exp_5min,1,atoms Fe56,10366457.531597607
+fns/Co/2000exp_5min,1,atoms Fe57,21758690.322350912
+fns/Co/2000exp_5min,1,atoms Fe58,3178029015.6211228
+fns/Co/2000exp_5min,1,atoms Fe59,1445729904.0019455
+fns/Co/2000exp_5min,1,atoms H1,4235367104.1305933
+fns/Co/2000exp_5min,1,atoms H2,388041832.99416059
+fns/Co/2000exp_5min,1,atoms H3,21758669.996084113
+fns/Co/2000exp_5min,1,atoms He4,1022017672.3982227
+fns/Co/2000exp_5min,1,atoms Mn55,88179357.213362604
+fns/Co/2000exp_5min,1,atoms Mn56,923471856.59499359
+fns/Co/2000exp_5min,1,heat_em,1.9322712651812858e-08
+fns/Co/2000exp_5min,1,heat_heavy,0
+fns/Co/2000exp_5min,1,heat_light,9.0781787879715525e-09
+fns/Co/2000exp_5min,2,activity,71530.829847815185
+fns/Co/2000exp_5min,2,heat_em,1.927356978306665e-08
+fns/Co/2000exp_5min,2,heat_heavy,0
+fns/Co/2000exp_5min,2,heat_light,9.0545800212689435e-09
+fns/Co/2000exp_5min,3,activity,71454.057906402915
+fns/Co/2000exp_5min,3,heat_em,1.9252535764854172e-08
+fns/Co/2000exp_5min,3,heat_heavy,0
+fns/Co/2000exp_5min,3,heat_light,9.0444795669288084e-09
+fns/Co/2000exp_5min,4,activity,71377.372470136339
+fns/Co/2000exp_5min,4,heat_em,1.9231525267750298e-08
+fns/Co/2000exp_5min,4,heat_heavy,0
+fns/Co/2000exp_5min,4,heat_light,9.0343905259738489e-09
+fns/Co/2000exp_5min,5,activity,71300.773362725682
+fns/Co/2000exp_5min,5,heat_em,1.9210538264193002e-08
+fns/Co/2000exp_5min,5,heat_heavy,0
+fns/Co/2000exp_5min,5,heat_light,9.0243128715628465e-09
+fns/Co/2000exp_5min,6,activity,71224.260417180936
+fns/Co/2000exp_5min,6,heat_em,1.9189574726796969e-08
+fns/Co/2000exp_5min,6,heat_heavy,0
+fns/Co/2000exp_5min,6,heat_light,9.0142465784952576e-09
+fns/Co/2000exp_5min,7,activity,71091.638099575823
+fns/Co/2000exp_5min,7,heat_em,1.9153237674003719e-08
+fns/Co/2000exp_5min,7,heat_heavy,0
+fns/Co/2000exp_5min,7,heat_light,8.9967984056708836e-09
+fns/Co/2000exp_5min,8,activity,70923.93949160655
+fns/Co/2000exp_5min,8,heat_em,1.910728967369447e-08
+fns/Co/2000exp_5min,8,heat_heavy,0
+fns/Co/2000exp_5min,8,heat_light,8.9747355746028017e-09
+fns/Co/2000exp_5min,9,activity,70736.607947158627
+fns/Co/2000exp_5min,9,heat_em,1.9055961972970034e-08
+fns/Co/2000exp_5min,9,heat_heavy,0
+fns/Co/2000exp_5min,9,heat_light,8.9500898696410318e-09
+fns/Co/2000exp_5min,10,activity,70478.96302385375
+fns/Co/2000exp_5min,10,heat_em,1.898536828042186e-08
+fns/Co/2000exp_5min,10,heat_heavy,0
+fns/Co/2000exp_5min,10,heat_light,8.9161937044018225e-09
+fns/Co/2000exp_5min,11,activity,70146.993569007376
+fns/Co/2000exp_5min,11,heat_em,1.8894409325073985e-08
+fns/Co/2000exp_5min,11,heat_heavy,0
+fns/Co/2000exp_5min,11,heat_light,8.8725194140403041e-09
+fns/Co/2000exp_5min,12,activity,69811.562841515581
+fns/Co/2000exp_5min,12,heat_em,1.8802501541429508e-08
+fns/Co/2000exp_5min,12,heat_heavy,0
+fns/Co/2000exp_5min,12,heat_light,8.8283898491461981e-09
+fns/Co/2000exp_5min,13,activity,69334.001232047653
+fns/Co/2000exp_5min,13,heat_em,1.8671649572856069e-08
+fns/Co/2000exp_5min,13,heat_heavy,0
+fns/Co/2000exp_5min,13,heat_light,8.7655615215655975e-09
+fns/Co/2000exp_5min,14,activity,68707.359327405298
+fns/Co/2000exp_5min,14,heat_em,1.8499949227073923e-08
+fns/Co/2000exp_5min,14,heat_heavy,0
+fns/Co/2000exp_5min,14,heat_light,8.6831202022184233e-09
+fns/Co/2000exp_5min,15,activity,68091.585577106525
+fns/Co/2000exp_5min,15,heat_em,1.8331226625771034e-08
+fns/Co/2000exp_5min,15,heat_heavy,0
+fns/Co/2000exp_5min,15,heat_light,8.6021087845082585e-09
+fns/Co/2000exp_5min,16,activity,67188.488416456486
+fns/Co/2000exp_5min,16,heat_em,1.808377709700126e-08
+fns/Co/2000exp_5min,16,heat_heavy,0
+fns/Co/2000exp_5min,16,heat_light,8.4832971069836288e-09
+fns/Co/2000exp_5min,17,activity,66019.220256503671
+fns/Co/2000exp_5min,17,heat_em,1.7763396530469596e-08
+fns/Co/2000exp_5min,17,heat_heavy,0
+fns/Co/2000exp_5min,17,heat_light,8.3294680872724234e-09
+fns/Co/2000exp_5min,18,activity,64885.075089081016
+fns/Co/2000exp_5min,18,heat_em,1.7452639843094663e-08
+fns/Co/2000exp_5min,18,heat_heavy,0
+fns/Co/2000exp_5min,18,heat_light,8.1802600405804465e-09
+fns/Co/2000exp_5min,19,activity,63757.666956971108
+fns/Co/2000exp_5min,19,heat_em,1.714372927191198e-08
+fns/Co/2000exp_5min,19,heat_heavy,0
+fns/Co/2000exp_5min,19,heat_light,8.0319385066315771e-09
+fns/Co/2000exp_5min,20,activity,61862.28209092898
+fns/Co/2000exp_5min,20,heat_em,1.6624392964539518e-08
+fns/Co/2000exp_5min,20,heat_heavy,0
+fns/Co/2000exp_5min,20,heat_light,7.7825825865312251e-09
+fns/Co/2000exp_5min,21,activity,59255.36303604889
+fns/Co/2000exp_5min,21,heat_em,1.5910096840504e-08
+fns/Co/2000exp_5min,21,heat_heavy,0
+fns/Co/2000exp_5min,21,heat_light,7.4396185348934684e-09
+fns/Co/2000exp_5min,22,activity,56763.601141320018
+fns/Co/2000exp_5min,22,atoms Co58,22902252292.122589
+fns/Co/2000exp_5min,22,atoms Co59,1.0218599999970812e+22
+fns/Co/2000exp_5min,22,atoms Co60,599105850.07068396
+fns/Co/2000exp_5min,22,atoms Fe56,210817478.59354833
+fns/Co/2000exp_5min,22,atoms Fe57,21758699.018879127
+fns/Co/2000exp_5min,22,atoms Fe58,3186540558.966711
+fns/Co/2000exp_5min,22,atoms Fe59,1444874645.240803
+fns/Co/2000exp_5min,22,atoms H1,4235367104.1305933
+fns/Co/2000exp_5min,22,atoms H2,388041832.99416053
+fns/Co/2000exp_5min,22,atoms H3,21758542.784019586
+fns/Co/2000exp_5min,22,atoms He4,1022017672.3982233
+fns/Co/2000exp_5min,22,atoms Mn55,88179358.271607727
+fns/Co/2000exp_5min,22,atoms Mn56,723020835.53305376
+fns/Co/2000exp_5min,22,atoms Ni60,8568.2186326171141
+fns/Co/2000exp_5min,22,heat_em,1.5227354818525347e-08
+fns/Co/2000exp_5min,22,heat_heavy,0
+fns/Co/2000exp_5min,22,heat_light,7.1118055919205253e-09
+fns/Nb/1996exp_7hour,1,activity,1267676.4162947033
+fns/Nb/1996exp_7hour,1,atoms H1,132461053413.21396
+fns/Nb/1996exp_7hour,1,atoms H2,18744607447.943012
+fns/Nb/1996exp_7hour,1,atoms H3,648968693.60536063
+fns/Nb/1996exp_7hour,1,atoms He3,32449.578962977252
+fns/Nb/1996exp_7hour,1,atoms He4,30159441838.415695
+fns/Nb/1996exp_7hour,1,atoms Mo94,10158005.654150577
+fns/Nb/1996exp_7hour,1,atoms Nb92,1325281921477.5957
+fns/Nb/1996exp_7hour,1,atoms Nb92m,802492363884.68555
+fns/Nb/1996exp_7hour,1,atoms Nb93,6.481939997599433e+21
+fns/Nb/1996exp_7hour,1,atoms Nb93m,78141286054.192657
+fns/Nb/1996exp_7hour,1,atoms Nb94,3907089873.909903
+fns/Nb/1996exp_7hour,1,atoms Nb94m,41191036.068502322
+fns/Nb/1996exp_7hour,1,atoms Sr89,47714.337513254468
+fns/Nb/1996exp_7hour,1,atoms Y89,7555310967.3575821
+fns/Nb/1996exp_7hour,1,atoms Y89m,3945667.4013739349
+fns/Nb/1996exp_7hour,1,atoms Y90,16455312310.862816
+fns/Nb/1996exp_7hour,1,atoms Y90m,5520861602.6241713
+fns/Nb/1996exp_7hour,1,atoms Y91,15094.329050842911
+fns/Nb/1996exp_7hour,1,atoms Y91m,1567.1992704064583
+fns/Nb/1996exp_7hour,1,atoms Zr90,623843106.3581636
+fns/Nb/1996exp_7hour,1,atoms Zr91,649003375.6781863
+fns/Nb/1996exp_7hour,1,atoms Zr92,64005616918.837486
+fns/Nb/1996exp_7hour,1,atoms Zr93,95878873572.379883
+fns/Nb/1996exp_7hour,1,heat_em,1.5789972002011221e-07
+fns/Nb/1996exp_7hour,1,heat_heavy,0
+fns/Nb/1996exp_7hour,1,heat_light,1.109782074297225e-08
+fns/Nb/1996exp_7hour,2,activity,677490.59081471723
+fns/Nb/1996exp_7hour,2,heat_em,9.5863712436272953e-08
+fns/Nb/1996exp_7hour,2,heat_heavy,0
+fns/Nb/1996exp_7hour,2,heat_light,9.1397680002966468e-09
+fns/Nb/1996exp_7hour,3,activity,627524.07283024851
+fns/Nb/1996exp_7hour,3,heat_em,9.014870825011637e-08
+fns/Nb/1996exp_7hour,3,heat_heavy,0
+fns/Nb/1996exp_7hour,3,heat_light,7.7027352828120748e-09
+fns/Nb/1996exp_7hour,4,activity,551945.4421766178
+fns/Nb/1996exp_7hour,4,heat_em,8.0896979080884926e-08
+fns/Nb/1996exp_7hour,4,heat_heavy,0
+fns/Nb/1996exp_7hour,4,heat_light,5.2521328423776694e-09
+fns/Nb/1996exp_7hour,5,activity,408419.85933537484
+fns/Nb/1996exp_7hour,5,heat_em,6.1728554784742098e-08
+fns/Nb/1996exp_7hour,5,heat_heavy,0
+fns/Nb/1996exp_7hour,5,heat_light,2.0974563164965874e-09
+fns/Nb/1996exp_7hour,6,activity,266045.56329829386
+fns/Nb/1996exp_7hour,6,heat_em,4.0976744855148153e-08
+fns/Nb/1996exp_7hour,6,heat_heavy,0
+fns/Nb/1996exp_7hour,6,heat_light,6.2822526563883501e-10
+fns/Nb/1996exp_7hour,7,activity,124678.77503356522
+fns/Nb/1996exp_7hour,7,heat_em,1.9346171663784163e-08
+fns/Nb/1996exp_7hour,7,heat_heavy,0
+fns/Nb/1996exp_7hour,7,heat_light,1.4954995194568723e-10
+fns/Nb/1996exp_7hour,8,activity,21402.138537754156
+fns/Nb/1996exp_7hour,8,heat_em,3.3108246342761508e-09
+fns/Nb/1996exp_7hour,8,heat_heavy,0
+fns/Nb/1996exp_7hour,8,heat_light,2.2514920491031422e-11
+fns/Nb/1996exp_7hour,9,activity,797.74784376343621
+fns/Nb/1996exp_7hour,9,atoms H1,132461053413.21405
+fns/Nb/1996exp_7hour,9,atoms H2,18744607447.943016
+fns/Nb/1996exp_7hour,9,atoms H3,639067582.14307904
+fns/Nb/1996exp_7hour,9,atoms He3,9933561.0412460435
+fns/Nb/1996exp_7hour,9,atoms He4,30159441838.415699
+fns/Nb/1996exp_7hour,9,atoms Mo94,10401407.026568756
+fns/Nb/1996exp_7hour,9,atoms Nb92,1325281914299.7236
+fns/Nb/1996exp_7hour,9,atoms Nb92m,874763266.12018883
+fns/Nb/1996exp_7hour,9,atoms Nb93,6.4819399976003389e+21
+fns/Nb/1996exp_7hour,9,atoms Nb93m,77228104487.242233
+fns/Nb/1996exp_7hour,9,atoms Nb94,3948037508.6059971
+fns/Nb/1996exp_7hour,9,atoms Sr89,12134.729576652659
+fns/Nb/1996exp_7hour,9,atoms Y89,7559292214.3810978
+fns/Nb/1996exp_7hour,9,atoms Y91,5102.8317035119126
+fns/Nb/1996exp_7hour,9,atoms Zr90,22599901081.628746
+fns/Nb/1996exp_7hour,9,atoms Zr91,649014934.3748039
+fns/Nb/1996exp_7hour,9,atoms Zr92,865623224952.93213
+fns/Nb/1996exp_7hour,9,atoms Zr93,95878861692.885635
+fns/Nb/1996exp_7hour,9,heat_em,1.0752972302520261e-10
+fns/Nb/1996exp_7hour,9,heat_heavy,0
+fns/Nb/1996exp_7hour,9,heat_light,1.203669603566612e-12
+fns/Nb/2000exp_5min,1,activity,341268.12035508244
+fns/Nb/2000exp_5min,1,atoms H1,1513415820.5947194
+fns/Nb/2000exp_5min,1,atoms H2,221229215.38775513
+fns/Nb/2000exp_5min,1,atoms H3,8679414.8235784005
+fns/Nb/2000exp_5min,1,atoms He4,346151410.55706638
+fns/Nb/2000exp_5min,1,atoms Mo94,99542.505573403352
+fns/Nb/2000exp_5min,1,atoms Nb92,14575039492.769539
+fns/Nb/2000exp_5min,1,atoms Nb92m,8887531790.2775764
+fns/Nb/2000exp_5min,1,atoms Nb93,6.4819399999732434e+21
+fns/Nb/2000exp_5min,1,atoms Nb93m,1053569687.1870196
+fns/Nb/2000exp_5min,1,atoms Nb94,81762429.270216227
+fns/Nb/2000exp_5min,1,atoms Nb94m,65872277.35702309
+fns/Nb/2000exp_5min,1,atoms Y89,90860014.741109148
+fns/Nb/2000exp_5min,1,atoms Y89m,4627226.1074779117
+fns/Nb/2000exp_5min,1,atoms Y90,125880619.52439924
+fns/Nb/2000exp_5min,1,atoms Y90m,124726123.58270299
+fns/Nb/2000exp_5min,1,atoms Zr90,56556.196032481988
+fns/Nb/2000exp_5min,1,atoms Zr91,8680064.8051935863
+fns/Nb/2000exp_5min,1,atoms Zr92,671766549.48655593
+fns/Nb/2000exp_5min,1,atoms Zr93,1063930713.3222108
+fns/Nb/2000exp_5min,1,heat_em,3.167077255992434e-08
+fns/Nb/2000exp_5min,1,heat_heavy,0
+fns/Nb/2000exp_5min,1,heat_light,1.0395736574337686e-09
+fns/Nb/2000exp_5min,2,activity,148186.22649270284
+fns/Nb/2000exp_5min,2,heat_em,5.3123742049725326e-09
+fns/Nb/2000exp_5min,2,heat_heavy,0
+fns/Nb/2000exp_5min,2,heat_light,7.6766591783436259e-10
+fns/Nb/2000exp_5min,3,activity,134275.42808851157
+fns/Nb/2000exp_5min,3,heat_em,3.7347474861776554e-09
+fns/Nb/2000exp_5min,3,heat_heavy,0
+fns/Nb/2000exp_5min,3,heat_light,7.3802205167740755e-10
+fns/Nb/2000exp_5min,4,activity,125724.19885107265
+fns/Nb/2000exp_5min,4,heat_em,2.9193822714520116e-09
+fns/Nb/2000exp_5min,4,heat_heavy,0
+fns/Nb/2000exp_5min,4,heat_light,7.1496867544594284e-10
+fns/Nb/2000exp_5min,5,activity,119970.37593084302
+fns/Nb/2000exp_5min,5,heat_em,2.4965706229758084e-09
+fns/Nb/2000exp_5min,5,heat_heavy,0
+fns/Nb/2000exp_5min,5,heat_light,6.955213261040846e-10
+fns/Nb/2000exp_5min,6,activity,113078.50699016606
+fns/Nb/2000exp_5min,6,heat_em,2.1835352942252526e-09
+fns/Nb/2000exp_5min,6,heat_heavy,0
+fns/Nb/2000exp_5min,6,heat_light,6.6617840721858856e-10
+fns/Nb/2000exp_5min,7,activity,106042.74972520689
+fns/Nb/2000exp_5min,7,heat_em,2.0583169326768464e-09
+fns/Nb/2000exp_5min,7,heat_heavy,0
+fns/Nb/2000exp_5min,7,heat_light,6.3014525876547525e-10
+fns/Nb/2000exp_5min,8,activity,100022.46337395777
+fns/Nb/2000exp_5min,8,heat_em,2.0225257302965751e-09
+fns/Nb/2000exp_5min,8,heat_heavy,0
+fns/Nb/2000exp_5min,8,heat_light,5.9708296960179284e-10
+fns/Nb/2000exp_5min,9,activity,92179.767510750666
+fns/Nb/2000exp_5min,9,heat_em,1.9996140910290583e-09
+fns/Nb/2000exp_5min,9,heat_heavy,0
+fns/Nb/2000exp_5min,9,heat_light,5.5327420249517914e-10
+fns/Nb/2000exp_5min,10,activity,83277.506806881996
+fns/Nb/2000exp_5min,10,heat_em,1.978569637052127e-09
+fns/Nb/2000exp_5min,10,heat_heavy,0
+fns/Nb/2000exp_5min,10,heat_light,5.0339748625378671e-10
+fns/Nb/2000exp_5min,11,activity,75281.649534187483
+fns/Nb/2000exp_5min,11,heat_em,1.9597837490255792e-09
+fns/Nb/2000exp_5min,11,heat_heavy,0
+fns/Nb/2000exp_5min,11,heat_light,4.5860214471435886e-10
+fns/Nb/2000exp_5min,12,activity,65320.173369403681
+fns/Nb/2000exp_5min,12,heat_em,1.9358229332576048e-09
+fns/Nb/2000exp_5min,12,heat_heavy,0
+fns/Nb/2000exp_5min,12,heat_light,4.0282383808290032e-10
+fns/Nb/2000exp_5min,13,activity,54993.969507390284
+fns/Nb/2000exp_5min,13,heat_em,1.9100109847605914e-09
+fns/Nb/2000exp_5min,13,heat_heavy,0
+fns/Nb/2000exp_5min,13,heat_light,3.4505288973434946e-10
+fns/Nb/2000exp_5min,14,activity,46575.824828683799
+fns/Nb/2000exp_5min,14,heat_em,1.8878572681181233e-09
+fns/Nb/2000exp_5min,14,heat_heavy,0
+fns/Nb/2000exp_5min,14,heat_light,2.9801328445902852e-10
+fns/Nb/2000exp_5min,15,activity,37087.761985308185
+fns/Nb/2000exp_5min,15,heat_em,1.860876132915439e-09
+fns/Nb/2000exp_5min,15,heat_heavy,0
+fns/Nb/2000exp_5min,15,heat_light,2.4509728395970702e-10
+fns/Nb/2000exp_5min,16,activity,28759.585686885046
+fns/Nb/2000exp_5min,16,heat_em,1.8338022945888999e-09
+fns/Nb/2000exp_5min,16,heat_heavy,0
+fns/Nb/2000exp_5min,16,heat_light,1.9882203512577334e-10
+fns/Nb/2000exp_5min,17,activity,23434.840605048572
+fns/Nb/2000exp_5min,17,heat_em,1.8127877472002976e-09
+fns/Nb/2000exp_5min,17,heat_heavy,0
+fns/Nb/2000exp_5min,17,heat_light,1.6942267054362571e-10
+fns/Nb/2000exp_5min,18,activity,20040.672387201914
+fns/Nb/2000exp_5min,18,heat_em,1.7958066052968701e-09
+fns/Nb/2000exp_5min,18,heat_heavy,0
+fns/Nb/2000exp_5min,18,heat_light,1.5086351953039928e-10
+fns/Nb/2000exp_5min,19,activity,16712.088749424307
+fns/Nb/2000exp_5min,19,heat_em,1.7715735526356702e-09
+fns/Nb/2000exp_5min,19,heat_heavy,0
+fns/Nb/2000exp_5min,19,heat_light,1.3304434398284002e-10
+fns/Nb/2000exp_5min,20,activity,14706.718778138867
+fns/Nb/2000exp_5min,20,heat_em,1.7432820242517149e-09
+fns/Nb/2000exp_5min,20,heat_heavy,0
+fns/Nb/2000exp_5min,20,heat_light,1.229944527368948e-10
+fns/Nb/2000exp_5min,21,activity,13903.170898437638
+fns/Nb/2000exp_5min,21,atoms H1,1513415820.5947201
+fns/Nb/2000exp_5min,21,atoms H2,221229215.38775527
+fns/Nb/2000exp_5min,21,atoms H3,8679363.9708409496
+fns/Nb/2000exp_5min,21,atoms He4,346151410.5570665
+fns/Nb/2000exp_5min,21,atoms Mo94,428142.93737000716
+fns/Nb/2000exp_5min,21,atoms Nb92,14575039492.739592
+fns/Nb/2000exp_5min,21,atoms Nb92m,8864457466.7919693
+fns/Nb/2000exp_5min,21,atoms Nb93,6.4819399999732475e+21
+fns/Nb/2000exp_5min,21,atoms Nb93m,1053564967.4182248
+fns/Nb/2000exp_5min,21,atoms Nb94,147153816.49720001
+fns/Nb/2000exp_5min,21,atoms Nb94m,152289.69824414724
+fns/Nb/2000exp_5min,21,atoms Y89,95487241.290182769
+fns/Nb/2000exp_5min,21,atoms Y90,146985936.18000513
+fns/Nb/2000exp_5min,21,atoms Y90m,102268614.25070308
+fns/Nb/2000exp_5min,21,atoms Zr90,1408277.2647341054
+fns/Nb/2000exp_5min,21,atoms Zr91,8680064.9275233932
+fns/Nb/2000exp_5min,21,atoms Zr92,694840874.89303732
+fns/Nb/2000exp_5min,21,atoms Zr93,1063930713.2719808
+fns/Nb/2000exp_5min,21,heat_em,1.7181707631882406e-09
+fns/Nb/2000exp_5min,21,heat_heavy,0
+fns/Nb/2000exp_5min,21,heat_light,1.1965273949710117e-10

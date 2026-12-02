@@ -16,12 +16,16 @@ set(CPP_UNIT_TESTS_SOURCES
   endf/test_reaction.cpp
   io/test_benchmark_decks.cpp
   io/test_helpers.cpp
+  test_reference_equivalence.cpp
+  test_integration_mini.cpp
 )
 
 add_executable(${CPP_UNIT_TESTS_NAME} ${CPP_UNIT_TESTS_SOURCES})
 
 # the FNS decks in benchmarks/fns are read by a test
 target_compile_definitions(${CPP_UNIT_TESTS_NAME} PRIVATE NIS_BENCHMARKS_DIR="${CMAKE_SOURCE_DIR}/benchmarks")
+# the small nuclear data of the integration tests (made by scripts/make_test_data.py)
+target_compile_definitions(${CPP_UNIT_TESTS_NAME} PRIVATE NIS_TEST_RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources")
 
 target_link_libraries(${CPP_UNIT_TESTS_NAME}
   PRIVATE
