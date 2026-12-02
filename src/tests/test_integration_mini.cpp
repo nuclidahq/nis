@@ -4,8 +4,8 @@
 // the decay matrix, collapse the cross sections on the spectrum of the deck, solve each step with CRAM48,
 // and compute the activity and the decay heat.
 //
-// The results must be the same as in resources/mini/expected.csv (to a relative 1e-9, as the machine and
-// the compiler can change the last digits). If a change of the results is intended, make the file again:
+// The results must be the same as in resources/mini/expected.csv (to a relative 1e-9, or 1e-14 of the largest
+// value of the same kind in the step, as the machine and the compiler can change the last digits). If a change of the results is intended, make the file again:
 //
 //     NIS_WRITE_EXPECTED=1 ./build/bin/nistests "[integration]"
 //
@@ -13,10 +13,13 @@
 // only show that NIS gives the same results as before.
 
 #include <cmath>
+#include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -53,6 +56,10 @@ namespace {
     // the atoms of each nuclide above this are in the expected results, at the end of the first and the last step
     constexpr double ATOMS_THRESHOLD = 1e3;
     constexpr double RELATIVE_TOLERANCE = 1e-9;
+    // CRAM48 puts rounding noise of ~1e-16 of the largest inventory into the small ones, and it can change
+    // with the machine. So a value is also close if it is within this fraction of the largest value of
+    // the same kind (atoms, heat) in the same step. 1e-14 is 100 times the noise.
+    constexpr double FLOOR_FRACTION = 1e-14;
 
     // (case, step, quantity) -> value
     using Results = std::map<std::tuple<std::string, int, std::string>, double>;
@@ -141,9 +148,43 @@ namespace {
         return results;
     }
 
-    bool close(double value, double expected){
-        return std::abs(value - expected) <= RELATIVE_TOLERANCE*std::abs(expected);
+    // the kind of a quantity: "atoms Co60" -> "atoms", "heat_em" -> "heat"
+    std::string kind(const std::string& quantity){
+        if(quantity.rfind("atoms", 0) == 0){
+            return "atoms";
+        }
+        if(quantity.rfind("heat", 0) == 0){
+            return "heat";
+        }
+        return quantity;
     }
+
+    // (case, step, kind) -> the largest value of that kind in the step
+    std::map<std::tuple<std::string, int, std::string>, double> largest(const Results& results){
+        std::map<std::tuple<std::string, int, std::string>, double> scale;
+        for(const auto& [key, value]: results){
+            double& s = scale[{std::get<0>(key), std::get<1>(key), kind(std::get<2>(key))}];
+            s = std::max(s, std::abs(value));
+        }
+        return scale;
+    }
+
+    bool close(double value, double expected, double scale){
+        return std::abs(value - expected) <= std::max(RELATIVE_TOLERANCE*std::abs(expected), FLOOR_FRACTION*scale);
+    }
+
+    // a file in the temporary folder, removed at the end of the scope (also when a REQUIRE fails)
+    struct TemporaryFile {
+        std::filesystem::path path;
+        explicit TemporaryFile(const std::string& name){
+            std::random_device rd;
+            path = std::filesystem::temp_directory_path() / (name + "." + std::to_string(rd()) + std::to_string(rd()));
+        }
+        ~TemporaryFile(){
+            std::error_code ec;
+            std::filesystem::remove(path, ec);
+        }
+    };
 }
 
 TEST_CASE( "FNS decks with the mini data give the expected results", "[integration]" ) {
@@ -157,11 +198,16 @@ TEST_CASE( "FNS decks with the mini data give the expected results", "[integrati
 
     const Results expected = read();
     REQUIRE( expected.size() > 100 );
+    const auto scale = largest(expected);
+    const auto scale_of = [&scale](const auto& key){
+        const auto it = scale.find({std::get<0>(key), std::get<1>(key), kind(std::get<2>(key))});
+        return (it == scale.end()) ? 0.0 : it->second;
+    };
     int differ = 0;
     for(const auto& [key, value]: expected){
         const auto found = results.find(key);
         const double result = (found == results.end()) ? 0.0 : found->second;
-        if(!close(result, value)){
+        if(!close(result, value, scale_of(key))){
             if(++differ <= 20){
                 UNSCOPED_INFO( std::get<0>(key) << " step " << std::get<1>(key) << " " << std::get<2>(key)
                                << ": " << std::setprecision(12) << result << ", expected " << value );
@@ -170,7 +216,7 @@ TEST_CASE( "FNS decks with the mini data give the expected results", "[integrati
     }
     // a nuclide with many atoms that is not in the expected results
     for(const auto& [key, value]: results){
-        if((expected.count(key) == 0) && (value > 10*ATOMS_THRESHOLD)){
+        if((expected.count(key) == 0) && (value > std::max(10*ATOMS_THRESHOLD, FLOOR_FRACTION*scale_of(key)))){
             if(++differ <= 20){
                 UNSCOPED_INFO( std::get<0>(key) << " step " << std::get<1>(key) << " " << std::get<2>(key)
                                << ": " << value << ", not in the expected results" );
@@ -181,11 +227,11 @@ TEST_CASE( "FNS decks with the mini data give the expected results", "[integrati
 }
 
 TEST_CASE( "The reaction cache of the mini data gives the same reaction matrix", "[integration]" ) {
-    const std::string cache = MINI + "/reactions.test.nisreac";
-    endf::write_reaction_cache(mini_data().reactions, cache);
-    REQUIRE( endf::is_reaction_cache(cache) );
-    const endf::ReactionData from_cache = endf::read_reaction_data(cache);
-    std::remove(cache.c_str());
+    // in the temporary folder, not in the source tree
+    const TemporaryFile cache("nis_test_reactions.nisreac");
+    endf::write_reaction_cache(mini_data().reactions, cache.path.string());
+    REQUIRE( endf::is_reaction_cache(cache.path.string()) );
+    const endf::ReactionData from_cache = endf::read_reaction_data(cache.path.string());
 
     const auto model = io::helpers::from_file<double, core::BasicModel>(std::string(NIS_BENCHMARKS_DIR) + "/fns/Co/2000exp_5min.inp");
     const Eigen::SparseMatrix<double> a = endf::construct_reaction_matrix(mini_data().reactions, *model.spectrum);

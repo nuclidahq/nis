@@ -33,6 +33,9 @@ BENCHMARKS = ROOT / "benchmarks"
 TARGETS = ("Al", "Co", "Nb", "Al27", "Co59", "Nb93")
 # the results on another machine or compiler are not the same to the last digit
 REL_TOL = 1e-9
+# CRAM48 puts rounding noise of ~1e-16 of the largest value into the small ones, so a value is also close if it
+# is within this fraction of the largest value of the same case and quantity (100 times the noise)
+FLOOR_FRACTION = 1e-14
 
 
 def _selected(case) -> bool:
@@ -88,7 +91,12 @@ class MiniDataBenchmarkTests(unittest.TestCase):
         results = [(_key(r), float(r["nis"])) for r in self.rows]
         self.assertEqual([k for k, _ in expected], [k for k, _ in results],
                          "not the same cases and points as in the expected results")
+        # the largest value of each (benchmark, case, quantity)
+        largest = {}
+        for k, v in expected:
+            largest[k[:3]] = max(largest.get(k[:3], 0.0), abs(v))
         changed = [f"{k[0]} {k[1]} {k[2]} {k[4] or k[5]}: {r:.12e}, expected {v:.12e}"
-                   for (k, v), (_, r) in zip(expected, results) if not math.isclose(r, v, rel_tol=REL_TOL, abs_tol=0.0)]
+                   for (k, v), (_, r) in zip(expected, results)
+                   if not math.isclose(r, v, rel_tol=REL_TOL, abs_tol=FLOOR_FRACTION * largest[k[:3]])]
         self.assertFalse(changed, f"{len(changed)} values are not the same as expected, the first ones:\n"
                          + "\n".join(changed[:20]))
