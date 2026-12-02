@@ -8,7 +8,8 @@ Cross sections at given energies (energies_ev in the benchmark format), and the 
     - the engine: the cross section at an energy is the value of the group of the reaction data that has it
       (needs data/jeff4.reac and data/jeff311.dec, processing/process.py bootstrap)
     - the benchmark: the case files, and a regression test that runs all the cases with pynis and compares with
-      benchmarks/exfor14/results/nis_reference.csv. If a change of the results is intended, make the reference again:
+      benchmarks/exfor14/results/nis_reference.csv (to REACTION_DATA_REL_TOL, see testdata.py). If a change of the
+      results is intended, make the reference again:
 
         uv run python scripts/bench.py run exfor14 --decay-data data/jeff311.dec \\
             --reaction-data data/jeff4.reac --jobs 4 --output benchmarks/exfor14/results/nis_reference.csv
@@ -22,7 +23,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from .testdata import BENCHMARKS_DIR, JEFF311_DECAY, JEFF4_REACTION, has_data
+from .testdata import BENCHMARKS_DIR, JEFF311_DECAY, JEFF4_REACTION, REACTION_DATA_REL_TOL, has_data
 
 from nisbench import FormatError, format, load_benchmark, results
 from nisbench.convert import exfor14
@@ -196,8 +197,8 @@ class Exfor14ConverterTests(unittest.TestCase):
 
 EXFOR14_DIR = BENCHMARKS_DIR / "exfor14"
 EXFOR14_REFERENCE = EXFOR14_DIR / "results" / "nis_reference.csv"
-# the results on another machine or compiler are not the same to the last digit
-REFERENCE_REL_TOL = 1e-6
+# the reaction data is made on each machine, so allow the processing noise (see testdata.py)
+REFERENCE_REL_TOL = REACTION_DATA_REL_TOL
 
 
 class Exfor14CasesTests(unittest.TestCase):

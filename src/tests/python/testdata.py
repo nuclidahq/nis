@@ -18,6 +18,14 @@ JEFF4_REACTION = DATA_DIR / "jeff4.reac"
 JEFF311_NFY = DATA_DIR / "jeff311.nfy"
 JEFF311_SFY = DATA_DIR / "jeff311.sfy"
 
+# The tests that compare the results with the full reaction data (data/jeff4.reac) to a reference
+# (benchmarks/*/results/nis_reference.csv) allow this relative difference. The reaction data is made on each
+# machine, and its last digits depend on the versions of the processing tools (NJOY2016 or rustjoy, PREPRO):
+# a cross section can change by up to ~1e-4 between them. 1e-3 is 10 times that, so these tests do not fail on
+# processing noise, but they still find a real change of the results. A small change of NIS itself is found by
+# src/tests/python/minidatatests.py and the C++ tests, which use committed data and a tolerance of 1e-9.
+REACTION_DATA_REL_TOL = 1e-3
+
 # the nis program, from the CMake build (or give its path in NIS_BIN)
 NIS_BIN = Path(os.environ.get("NIS_BIN", ROOT / "build" / "bin" / "nis"))
 

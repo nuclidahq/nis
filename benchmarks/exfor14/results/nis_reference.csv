@@ -1067,9 +1067,9 @@ exfor14,Au197/Au197m,cross_section,mb,,1.473e+07,"EXFOR 31524-024-0, (N,INL), M.
 exfor14,Au197/Au198,cross_section,mb,,1.4e+07,"EXFOR 10193-005-0, (N,G), D.Drake 1971",0.938,0.2345,1.317949e+00
 exfor14,Au197/Au198,cross_section,mb,,1.43e+07,"EXFOR 21847-004-0, (N,G), T.B.Ryves 1981",1.09,0.1,1.198345e+00
 exfor14,Au197/Au198,cross_section,mb,,1.47e+07,"EXFOR 30310-004-0, (N,G), G.Peto 1975",2,0.18,1.041219e+00
-exfor14,Au197/Au198g,cross_section,mb,,1.46e+07,"EXFOR 20670-018-0, (N,G), O.Schwerer 1976",2.1,1.2,9.945500e-01
-exfor14,Au197/Au198g,cross_section,mb,,1.47e+07,"EXFOR 21004-005-0, (N,G), G.Magnusson 1980",1.09,0.23,9.555745e-01
-exfor14,Au197/Au198m,cross_section,mb,,1.46e+07,"EXFOR 41000-002-0, (N,G), V.K.Maydanyuk 1987.0",0.5,0.2,8.735306e-02
+exfor14,Au197/Au198g,cross_section,mb,,1.46e+07,"EXFOR 20670-018-0, (N,G), O.Schwerer 1976",2.1,1.2,9.945499e-01
+exfor14,Au197/Au198g,cross_section,mb,,1.47e+07,"EXFOR 21004-005-0, (N,G), G.Magnusson 1980",1.09,0.23,9.555744e-01
+exfor14,Au197/Au198m,cross_section,mb,,1.46e+07,"EXFOR 41000-002-0, (N,G), V.K.Maydanyuk 1987.0",0.5,0.2,8.735310e-02
 exfor14,Au197/He4,cross_section,mb,,1.48e+07,"EXFOR 10933-015-0, (N,X), D.W.Kneff 1986",0.5,0.04,4.339468e-01
 exfor14,Au197/Ir194,cross_section,mb,,1.352e+07,"EXFOR 11462-018-0, (N,A), B.P.Bayhurst 1961.0",0.17,0.02,1.899700e-01
 exfor14,Au197/Ir194,cross_section,mb,,1.369e+07,"EXFOR 11462-018-0, (N,A), B.P.Bayhurst 1961.0",0.19,0.02,2.139710e-01
@@ -1418,7 +1418,7 @@ exfor14,Bi209/Bi208,cross_section,mb,,1.4e+07,"EXFOR 40425-005-0, (N,2N), N.N.Fl
 exfor14,Bi209/Bi208,cross_section,mb,,1.474e+07,"EXFOR 41240-117-0, (N,2N), A.A.Filatenkov 1999",2280,370,2.262548e+03
 exfor14,Bi209/Bi208,cross_section,mb,,1.474e+07,"EXFOR 41614-237-0, (N,2N), A.A.Filatenkov 2016",2293,371.47,2.262548e+03
 exfor14,Bi209/Bi210,cross_section,mb,,1.41e+07,"EXFOR 30532-056-0, (N,G), M.Budnar 1979",0.88,0.165,7.070320e-01
-exfor14,Bi209/Bi210g,cross_section,mb,,1.47e+07,"EXFOR 30067-018-0, (N,G), J.Csikai 1967",1.2,0.2,3.354870e-01
+exfor14,Bi209/Bi210g,cross_section,mb,,1.47e+07,"EXFOR 30067-018-0, (N,G), J.Csikai 1967",1.2,0.2,3.354865e-01
 exfor14,Bi209/Pb209,cross_section,mb,,1.48e+07,"EXFOR 11484-014-0, (N,P), A.Poularikas 1959",0.83,0.4,1.551934e+00
 exfor14,Bi209/Pb209,cross_section,mb,,1.45e+07,"EXFOR 21440-045-0, (N,P), R.F.Coleman 1959",1.33,0.266,1.336723e+00
 exfor14,Bi209/Pb209,cross_section,mb,,1.43e+07,"EXFOR 22148-007-0, (N,P), T.B.Ryves 1990",1.21,0.12463,1.193246e+00
@@ -1429,11 +1429,11 @@ exfor14,Bi209/Tl206,cross_section,mb,,1.45e+07,"EXFOR 21440-044-0, (N,A), R.F.Co
 exfor14,Bi209/Tl206,cross_section,mb,,1.43e+07,"EXFOR 22148-008-0, (N,A), T.B.Ryves 1990",0.57,0.03078,5.886000e-01
 exfor14,Bi209/Tl206,cross_section,mb,,1.46e+07,"EXFOR 30127-009-0, (N,A), P.Kulisic 1965",1,0.5,6.876812e-01
 exfor14,Bi209/Tl206,cross_section,mb,,1.48e+07,"EXFOR 31161-017-0, (N,A), S.K.Mukherjee 1961",0.6,0.09,7.609101e-01
-exfor14,Bi209/Tl206m,cross_section,mb,,1.46e+07,"EXFOR 30449-002-0, (N,A), P.Bornemisza-Pauspertl 1978",0.0098,0.0015,5.575727e-02
+exfor14,Bi209/Tl206m,cross_section,mb,,1.46e+07,"EXFOR 30449-002-0, (N,A), P.Bornemisza-Pauspertl 1978",0.0098,0.0015,5.575726e-02
 exfor14,Bi209/Tl206m,cross_section,mb,,1.45e+07,"EXFOR 32205-007-0, (N,A), S.V.Begun 2002",0.0096,0.0014,5.198591e-02
-exfor14,Bi209/Tl206m,cross_section,mb,,1.395e+07,"EXFOR 41614-236-0, (N,A), A.A.Filatenkov 2016",0.0058,0.0012992,3.384674e-02
-exfor14,Bi209/Tl206m,cross_section,mb,,1.423e+07,"EXFOR 41614-236-0, (N,A), A.A.Filatenkov 2016",0.0117,0.0022932,4.528246e-02
-exfor14,Bi209/Tl206m,cross_section,mb,,1.471e+07,"EXFOR 41614-236-0, (N,A), A.A.Filatenkov 2016",0.014,0.002394,5.952900e-02
+exfor14,Bi209/Tl206m,cross_section,mb,,1.395e+07,"EXFOR 41614-236-0, (N,A), A.A.Filatenkov 2016",0.0058,0.0012992,3.384681e-02
+exfor14,Bi209/Tl206m,cross_section,mb,,1.423e+07,"EXFOR 41614-236-0, (N,A), A.A.Filatenkov 2016",0.0117,0.0022932,4.528254e-02
+exfor14,Bi209/Tl206m,cross_section,mb,,1.471e+07,"EXFOR 41614-236-0, (N,A), A.A.Filatenkov 2016",0.014,0.002394,5.952899e-02
 exfor14,Bi209/Tl206m,cross_section,mb,,1.482e+07,"EXFOR 41614-236-0, (N,A), A.A.Filatenkov 2016",0.017,0.002414,6.799700e-02
 exfor14,Bi209/Tl206m,cross_section,mb,,1.488e+07,"EXFOR 41614-236-0, (N,A), A.A.Filatenkov 2016",0.0172,0.004042,6.799700e-02
 exfor14,Br79/As76,cross_section,mb,,1.44e+07,"EXFOR 10157-018-0, (N,A), P.Venugopala Rao 1971",20,2,1.359209e+01
@@ -3066,12 +3066,12 @@ exfor14,Cs133/Cs132,cross_section,mb,,1.479e+07,"EXFOR 32796-003-0, (N,2N), Chan
 exfor14,Cs133/Cs134,cross_section,mb,,1.48e+07,"EXFOR 20519-002-0, (N,G), S.M.Qaim 1970",7.1,1.1,7.537118e-01
 exfor14,Cs133/Cs134,cross_section,mb,,1.406e+07,"EXFOR 20533-002-0, (N,G), F.Rigaud 1971",1.51,0.42,8.358320e-01
 exfor14,Cs133/Cs134,cross_section,mb,,1.48e+07,"EXFOR 30659-002-T, (N,G), Ma Hui-Fang 1982",6.93,0.55,7.537118e-01
-exfor14,Cs133/Cs134g,cross_section,mb,,1.48e+07,"EXFOR 20519-004-0, (N,G), S.M.Qaim 1970",5.3,1.4,5.537483e-01
-exfor14,Cs133/Cs134g,cross_section,mb,,1.46e+07,"EXFOR 20718-011-0, (N,G), M.Wagner 1980",1.14,0.0114,5.805937e-01
-exfor14,Cs133/Cs134g,cross_section,mb,,1.48e+07,"EXFOR 30659-002-G, (N,G), Ma Hui-Fang 1982",5.17,0.41,5.537483e-01
-exfor14,Cs133/Cs134m,cross_section,mb,,1.48e+07,"EXFOR 20519-003-0, (N,G), S.M.Qaim 1970",1.82,0.28,1.999635e-01
-exfor14,Cs133/Cs134m,cross_section,mb,,1.46e+07,"EXFOR 20718-010-0, (N,G), M.Wagner 1980",0.36,0.0036,2.049556e-01
-exfor14,Cs133/Cs134m,cross_section,mb,,1.48e+07,"EXFOR 30659-002-M, (N,G), Ma Hui-Fang 1982",1.76,0.14,1.999635e-01
+exfor14,Cs133/Cs134g,cross_section,mb,,1.48e+07,"EXFOR 20519-004-0, (N,G), S.M.Qaim 1970",5.3,1.4,5.537489e-01
+exfor14,Cs133/Cs134g,cross_section,mb,,1.46e+07,"EXFOR 20718-011-0, (N,G), M.Wagner 1980",1.14,0.0114,5.805939e-01
+exfor14,Cs133/Cs134g,cross_section,mb,,1.48e+07,"EXFOR 30659-002-G, (N,G), Ma Hui-Fang 1982",5.17,0.41,5.537489e-01
+exfor14,Cs133/Cs134m,cross_section,mb,,1.48e+07,"EXFOR 20519-003-0, (N,G), S.M.Qaim 1970",1.82,0.28,1.999629e-01
+exfor14,Cs133/Cs134m,cross_section,mb,,1.46e+07,"EXFOR 20718-010-0, (N,G), M.Wagner 1980",0.36,0.0036,2.049554e-01
+exfor14,Cs133/Cs134m,cross_section,mb,,1.48e+07,"EXFOR 30659-002-M, (N,G), Ma Hui-Fang 1982",1.76,0.14,1.999629e-01
 exfor14,Cs133/I130,cross_section,mb,,1.405e+07,"EXFOR 11747-006-0, (N,A), H.G.Blosser 1958",1,0.3,9.613820e-01
 exfor14,Cs133/I130,cross_section,mb,,1.45e+07,"EXFOR 12918-008-0, (N,A), D.A.Leich 1985",2.6,0.3,1.151936e+00
 exfor14,Cs133/I130,cross_section,mb,,1.47e+07,"EXFOR 20509-005-0, (N,A), E.Havlik 1971",1.6,0.25,1.256267e+00
@@ -3608,8 +3608,8 @@ exfor14,Dy163/Tb163,cross_section,mb,,1.47e+07,"EXFOR 31497-014-0, (N,P), Xiangz
 exfor14,Dy163/Tb163,cross_section,mb,,1.47e+07,"EXFOR 32233-018-0, (N,P), N.Dzysiuk 2012",2.8,0.4,4.142677e+00
 exfor14,Dy163/Tb163,cross_section,mb,,1.35e+07,"EXFOR 32735-003-0, (N,P), Junhua Luo 2016",1.6,0.3,2.541443e+00
 exfor14,Dy163/Tb163,cross_section,mb,,1.48e+07,"EXFOR 32735-003-0, (N,P), Junhua Luo 2016",2.8,0.5,4.292077e+00
-exfor14,Dy164/Dy165g,cross_section,mb,,1.48e+07,"EXFOR 12033-041-0, (N,G), R.G.Wille 1960",8,3,7.127936e-01
-exfor14,Dy164/Dy165m,cross_section,mb,,1.48e+07,"EXFOR 12033-040-0, (N,G), R.G.Wille 1960",1.5,0.5,3.094219e-01
+exfor14,Dy164/Dy165g,cross_section,mb,,1.48e+07,"EXFOR 12033-041-0, (N,G), R.G.Wille 1960",8,3,7.127938e-01
+exfor14,Dy164/Dy165m,cross_section,mb,,1.48e+07,"EXFOR 12033-040-0, (N,G), R.G.Wille 1960",1.5,0.5,3.094217e-01
 exfor14,Dy164/Gd161,cross_section,mb,,1.48e+07,"EXFOR 12033-039-0, (N,A), R.G.Wille 1960",4.5,0.8,1.574564e+00
 exfor14,Dy164/Gd161,cross_section,mb,,1.44e+07,"EXFOR 12131-006-0, (N,A), L.A.Oms 1968",0.9,0.1,1.275861e+00
 exfor14,Dy164/Gd161,cross_section,mb,,1.47e+07,"EXFOR 20509-019-0, (N,A), E.Havlik 1971",6.2,1.2,1.497211e+00
@@ -4072,46 +4072,46 @@ exfor14,F19/O19,cross_section,mb,,1.48e+07,"EXFOR 30013-003-0, (N,P), B.Mitra 19
 exfor14,F19/O19,cross_section,mb,,1.47e+07,"EXFOR 30115-002-0, (N,P), J.Csikai 1967",21,3,1.746287e+01
 exfor14,F19/O19,cross_section,mb,,1.46e+07,"EXFOR 30562-002-0, (N,P), P.N.Ngoc 1980",15.3,1.2,1.762538e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.45e+07,"EXFOR 10309-003-0, (N,A), J.J.Singh 1972",139.5,7.5,9.010976e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.358e+07,"EXFOR 11696-003-0, (N,A), W.G.Cross 1963.0",87,8.7,8.404698e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.358e+07,"EXFOR 11696-003-0, (N,A), W.G.Cross 1963.0",87,8.7,8.404699e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.407e+07,"EXFOR 11696-003-0, (N,A), W.G.Cross 1963.0",94,9.4,8.802780e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.473e+07,"EXFOR 11696-003-0, (N,A), W.G.Cross 1963.0",96,9.6,9.053403e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.473e+07,"EXFOR 11696-003-0, (N,A), W.G.Cross 1963.0",96,9.6,9.053402e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.45e+07,"EXFOR 11696-005-0, (N,A), W.G.Cross 1963.0",94,10,9.010976e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.48e+07,"EXFOR 11718-003-0, (N,A), D.M.Chittenden Ii 1961",270,135,9.069848e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.405e+07,"EXFOR 11721-002-0, (N,A), S.R.Salisbury 1965.0",91.6,37.1,8.802780e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.44e+07,"EXFOR 11722-002-0, (N,A), P.Venugopala Rao 1967",90,10,8.961286e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.474e+07,"EXFOR 12969-012-0, (N,A), J.W.Meadows 1987",92.44,4.622,9.053403e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.474e+07,"EXFOR 12969-012-0, (N,A), J.W.Meadows 1987",92.44,4.622,9.053402e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.45e+07,"EXFOR 12977-010-0, (N,A), L.R.Greenwood 1987",91.2,1.368,9.010976e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.465e+07,"EXFOR 12977-010-0, (N,A), L.R.Greenwood 1987",92.5,1.3875,9.053403e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.465e+07,"EXFOR 12977-010-0, (N,A), L.R.Greenwood 1987",92.5,1.3875,9.053402e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.48e+07,"EXFOR 12977-010-0, (N,A), L.R.Greenwood 1987",92.6,1.389,9.069848e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.485e+07,"EXFOR 12977-010-0, (N,A), L.R.Greenwood 1987",93.3,1.3995,9.086295e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.49e+07,"EXFOR 12977-010-0, (N,A), L.R.Greenwood 1987",92.7,1.3905,9.086295e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.47e+07,"EXFOR 13586-014-0, (N,A), J.W.Meadows 1996",87.9,5.7135,9.053403e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.47e+07,"EXFOR 20721-096-0, (N,A), N.I.Molla 1977",134,14,9.053403e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.47e+07,"EXFOR 13586-014-0, (N,A), J.W.Meadows 1996",87.9,5.7135,9.053402e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.47e+07,"EXFOR 20721-096-0, (N,A), N.I.Molla 1977",134,14,9.053402e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.46e+07,"EXFOR 20841-008-0, (N,A), K.Fukuda 1978.0",84,7.5,9.032188e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.36e+07,"EXFOR 21309-006-0, (N,A), A.Paulsen 1979",80.5,5.1,8.475095e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.4e+07,"EXFOR 21309-006-0, (N,A), A.Paulsen 1979",79.9,5,8.741749e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.48e+07,"EXFOR 21309-006-0, (N,A), A.Paulsen 1979",76.6,4.7,9.069848e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.41e+07,"EXFOR 21352-005-0, (N,A), H.Pollehn 1961",131,23.58,8.802780e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.47e+07,"EXFOR 21936-016-0, (N,A), B.M.Bahal 1984",88,6,9.053403e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.356e+07,"EXFOR 22089-041-0, (N,A), Y.Ikeda 1988",82.7,6,8.404698e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.47e+07,"EXFOR 21936-016-0, (N,A), B.M.Bahal 1984",88,6,9.053402e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.356e+07,"EXFOR 22089-041-0, (N,A), Y.Ikeda 1988",82.7,6,8.404699e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.375e+07,"EXFOR 22089-041-0, (N,A), Y.Ikeda 1988",80.4,5.7,8.545498e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.398e+07,"EXFOR 22089-041-0, (N,A), Y.Ikeda 1988",83.2,6,8.680725e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.422e+07,"EXFOR 22089-041-0, (N,A), Y.Ikeda 1988",86.3,6.4,8.911602e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.398e+07,"EXFOR 22089-041-0, (N,A), Y.Ikeda 1988",83.2,6,8.680724e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.422e+07,"EXFOR 22089-041-0, (N,A), Y.Ikeda 1988",86.3,6.4,8.911601e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.443e+07,"EXFOR 22089-041-0, (N,A), Y.Ikeda 1988",85.3,6.3,9.010976e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.467e+07,"EXFOR 22089-041-0, (N,A), Y.Ikeda 1988",84.5,6,9.053403e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.467e+07,"EXFOR 22089-041-0, (N,A), Y.Ikeda 1988",84.5,6,9.053402e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.493e+07,"EXFOR 22089-041-0, (N,A), Y.Ikeda 1988",89.1,6.2,9.086295e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.46e+07,"EXFOR 22338-046-0, (N,A), A.Ercan 1991.0",98,10,9.032188e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.381e+07,"EXFOR 22976-016-0, (N,A), W.Mannhart 2007.0",82.27,4.0065,8.680725e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.381e+07,"EXFOR 22976-016-0, (N,A), W.Mannhart 2007.0",82.27,4.0065,8.680724e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.405e+07,"EXFOR 22976-016-0, (N,A), W.Mannhart 2007.0",85.33,4.019,8.802780e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.4384e+07,"EXFOR 22976-016-0, (N,A), W.Mannhart 2007.0",94.78,4.0945,8.911602e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.4638e+07,"EXFOR 22976-016-0, (N,A), W.Mannhart 2007.0",95.83,3.5457,9.053403e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.353e+07,"EXFOR 30671-003-0, (N,A), Lu Han-Lin 1989.0",86.5,4.4,8.404698e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.357e+07,"EXFOR 30671-003-0, (N,A), Lu Han-Lin 1989.0",87.6,5.1,8.404698e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.4384e+07,"EXFOR 22976-016-0, (N,A), W.Mannhart 2007.0",94.78,4.0945,8.911601e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.4638e+07,"EXFOR 22976-016-0, (N,A), W.Mannhart 2007.0",95.83,3.5457,9.053402e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.353e+07,"EXFOR 30671-003-0, (N,A), Lu Han-Lin 1989.0",86.5,4.4,8.404699e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.357e+07,"EXFOR 30671-003-0, (N,A), Lu Han-Lin 1989.0",87.6,5.1,8.404699e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.377e+07,"EXFOR 30671-003-0, (N,A), Lu Han-Lin 1989.0",88.7,4.5,8.545498e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.429e+07,"EXFOR 30671-003-0, (N,A), Lu Han-Lin 1989.0",89.4,5.1,8.911602e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.429e+07,"EXFOR 30671-003-0, (N,A), Lu Han-Lin 1989.0",89.4,5.1,8.911601e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.445e+07,"EXFOR 30671-003-0, (N,A), Lu Han-Lin 1989.0",90.5,4.6,9.010976e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.458e+07,"EXFOR 30671-003-0, (N,A), Lu Han-Lin 1989.0",90.2,4.5,9.010976e+01
-exfor14,Fe54/Cr51,cross_section,mb,,1.473e+07,"EXFOR 30671-003-0, (N,A), Lu Han-Lin 1989.0",89.9,4.6,9.053403e+01
+exfor14,Fe54/Cr51,cross_section,mb,,1.473e+07,"EXFOR 30671-003-0, (N,A), Lu Han-Lin 1989.0",89.9,4.6,9.053402e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.483e+07,"EXFOR 30671-003-0, (N,A), Lu Han-Lin 1989.0",93.8,4.8,9.086295e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.46e+07,"EXFOR 31496-008-0, (N,A), A.Grallert 1993",86,5,9.032188e+01
 exfor14,Fe54/Cr51,cross_section,mb,,1.48e+07,"EXFOR 41321-007-0, (N,A), O.I.Artem'Ev 1980",90,15,9.069848e+01
@@ -4184,8 +4184,8 @@ exfor14,Fe54/Mn52m,cross_section,mb,,1.46e+07,"EXFOR 10806-003-1, (N,T), T.W.Woo
 exfor14,Fe54/Mn52m,cross_section,mb,,1.48e+07,"EXFOR 11718-002-0, (N,T), D.M.Chittenden Ii 1961",0.6,0.1,0.000000e+00
 exfor14,Fe54/Mn52m,cross_section,mb,,1.46e+07,"EXFOR 20522-006-0, (N,T), S.M.Qaim 1973",0.095,0.03,0.000000e+00
 exfor14,Fe54/Mn52m,cross_section,mb,,1.46e+07,"EXFOR 30169-004-0, (N,T), M.Diksic 1974",0.351,0.15,0.000000e+00
-exfor14,Fe54/Mn53,cross_section,mb,,1.48e+07,"EXFOR 10827-025-0, (N,D), S.M.Grimes 1979",10,1.5,5.452784e+02
-exfor14,Fe54/Mn53,cross_section,mb,,1.465e+07,"EXFOR 23171-002-0, (N,X), A.Wallner 2011",739,101,5.368821e+02
+exfor14,Fe54/Mn53,cross_section,mb,,1.48e+07,"EXFOR 10827-025-0, (N,D), S.M.Grimes 1979",10,1.5,5.452785e+02
+exfor14,Fe54/Mn53,cross_section,mb,,1.465e+07,"EXFOR 23171-002-0, (N,X), A.Wallner 2011",739,101,5.368822e+02
 exfor14,Fe54/Mn54,cross_section,mb,,1.46e+07,"EXFOR 10022-009-0, (N,P), R.C.Barrall 1969",346,30,3.007224e+02
 exfor14,Fe54/Mn54,cross_section,mb,,1.48e+07,"EXFOR 10031-006-0, (N,P), R.C.Barrall 1969",300,20,2.859681e+02
 exfor14,Fe54/Mn54,cross_section,mb,,1.45e+07,"EXFOR 10309-002-0, (N,P), J.J.Singh 1972",510.9,27.5,3.082016e+02
@@ -4435,7 +4435,7 @@ exfor14,Fe56/Mn56,cross_section,mb,,1.442e+07,"EXFOR 41614-019-0, (N,P), A.A.Fil
 exfor14,Fe56/Mn56,cross_section,mb,,1.461e+07,"EXFOR 41614-019-0, (N,P), A.A.Filatenkov 2016",105.9,2.0015,1.069099e+02
 exfor14,Fe57/He4,cross_section,mb,,1.48e+07,"EXFOR 10933-028-0, (N,X), D.W.Kneff 1986",33,2,3.112021e+01
 exfor14,Fe57/He4,cross_section,mb,,1.47e+07,"EXFOR 40514-007-0, (N,X), G.P.Dolya 1975",41.8,3.8,3.088241e+01
-exfor14,Fe57/Mn56,cross_section,mb,,1.48e+07,"EXFOR 11718-007-0, (N,X), D.M.Chittenden Ii 1961",6.1,2.6,1.791105e+01
+exfor14,Fe57/Mn56,cross_section,mb,,1.48e+07,"EXFOR 11718-007-0, (N,X), D.M.Chittenden Ii 1961",6.1,2.6,1.791106e+01
 exfor14,Fe57/Mn56,cross_section,mb,,1.47e+07,"EXFOR 20721-024-0, (N,X), N.I.Molla 1977",11,2.4,1.615482e+01
 exfor14,Fe57/Mn56,cross_section,mb,,1.359e+07,"EXFOR 22089-043-0, (N,X), Y.Ikeda 1988",4.71,0.56,2.835208e+00
 exfor14,Fe57/Mn56,cross_section,mb,,1.376e+07,"EXFOR 22089-043-0, (N,X), Y.Ikeda 1988",4.98,0.55,4.170403e+00
@@ -5199,7 +5199,7 @@ exfor14,Ho165/Ho166,cross_section,mb,,1.41e+07,"EXFOR 30532-046-0, (N,G), M.Budn
 exfor14,Ho165/Ho166g,cross_section,mb,,1.496e+07,"EXFOR 11420-005-0, (N,G), H.O.Menlove 1967",6.87,1.44,5.098885e-01
 exfor14,Ho165/Ho166g,cross_section,mb,,1.47e+07,"EXFOR 20673-032-0, (N,G), M.Valkonen 1976.0",2,0.5,5.284590e-01
 exfor14,Ho165/Ho166g,cross_section,mb,,1.47e+07,"EXFOR 30067-016-0, (N,G), J.Csikai 1967",8.8,0.6,5.284590e-01
-exfor14,Ho165/Ho166g,cross_section,mb,,1.36e+07,"EXFOR 30067-023-0, (N,G), J.Csikai 1967",9.6,0.5,6.191436e-01
+exfor14,Ho165/Ho166g,cross_section,mb,,1.36e+07,"EXFOR 30067-023-0, (N,G), J.Csikai 1967",9.6,0.5,6.191439e-01
 exfor14,Ho165/Ho166g,cross_section,mb,,1.39e+07,"EXFOR 30067-023-0, (N,G), J.Csikai 1967",9.52,0.48,5.973935e-01
 exfor14,Ho165/Ho166g,cross_section,mb,,1.41e+07,"EXFOR 30067-023-0, (N,G), J.Csikai 1967",8.6,0.43,5.819300e-01
 exfor14,Ho165/Ho166g,cross_section,mb,,1.43e+07,"EXFOR 30067-023-0, (N,G), J.Csikai 1967",8.8,0.44,5.649715e-01
@@ -5706,7 +5706,7 @@ exfor14,In115/In115m,cross_section,mb,,1.419e+07,"EXFOR 41614-121-0, (N,INL), A.
 exfor14,In115/In115m,cross_section,mb,,1.442e+07,"EXFOR 41614-121-0, (N,INL), A.A.Filatenkov 2016",61.8,3.0035,6.253807e+01
 exfor14,In115/In115m,cross_section,mb,,1.461e+07,"EXFOR 41614-121-0, (N,INL), A.A.Filatenkov 2016",62,3.007,6.169653e+01
 exfor14,In115/In115m,cross_section,mb,,1.478e+07,"EXFOR 41614-121-0, (N,INL), A.A.Filatenkov 2016",59.1,2.9195,6.169653e+01
-exfor14,In115/In116m,cross_section,mb,,1.41e+07,"EXFOR 10214-002-0, (N,G), J.K.Temperley 1970",11,2,3.573990e-01
+exfor14,In115/In116m,cross_section,mb,,1.41e+07,"EXFOR 10214-002-0, (N,G), J.K.Temperley 1970",11,2,3.573994e-01
 exfor14,Ir191/Ir189,cross_section,mb,,1.48e+07,"EXFOR 31527-003-0, (N,3N), Gongping Li 2002",64.6,6.5,1.307431e+00
 exfor14,Ir191/Ir190,cross_section,mb,,1.47e+07,"EXFOR 20536-021-0, (N,2N), S.M.Qaim 1972",1923,150,2.050100e+03
 exfor14,Ir191/Ir190,cross_section,mb,,1.356e+07,"EXFOR 22637-087-0, (N,2N), C.Konno 1993",1760,200,1.999968e+03
@@ -6117,7 +6117,7 @@ exfor14,Lu175/Lu174m,cross_section,mb,,1.357e+07,"EXFOR 32934-005-0, (N,2N), Yue
 exfor14,Lu175/Lu174m,cross_section,mb,,1.403e+07,"EXFOR 32934-005-0, (N,2N), Yueli Song 2024",527,33,2.760338e+02
 exfor14,Lu175/Lu174m,cross_section,mb,,1.462e+07,"EXFOR 32934-005-0, (N,2N), Yueli Song 2024",560,36,2.774703e+02
 exfor14,Lu175/Lu174m,cross_section,mb,,1.486e+07,"EXFOR 32934-005-0, (N,2N), Yueli Song 2024",573,35,2.777871e+02
-exfor14,Lu175/Lu176m,cross_section,mb,,1.48e+07,"EXFOR 12033-051-0, (N,G), R.G.Wille 1960",2,1,7.521177e-01
+exfor14,Lu175/Lu176m,cross_section,mb,,1.48e+07,"EXFOR 12033-051-0, (N,G), R.G.Wille 1960",2,1,7.521182e-01
 exfor14,Lu175/Tm172,cross_section,mb,,1.47e+07,"EXFOR 21997-015-0, (N,A), S.M.Qaim 1984",1.31,0.2,1.292736e+00
 exfor14,Lu175/Tm172,cross_section,mb,,1.35e+07,"EXFOR 32219-008-0, (N,A), N.Dzysiuk 2010",0.7,0.1,7.971840e-01
 exfor14,Lu175/Tm172,cross_section,mb,,1.42e+07,"EXFOR 32219-008-0, (N,A), N.Dzysiuk 2010",1,0.03,1.073081e+00
@@ -6151,7 +6151,7 @@ exfor14,Lu175/Yb175,cross_section,mb,,1.403e+07,"EXFOR 32934-002-0, (N,P), Yueli
 exfor14,Lu175/Yb175,cross_section,mb,,1.462e+07,"EXFOR 32934-002-0, (N,P), Yueli Song 2024",4.04,0.2,9.574388e+00
 exfor14,Lu175/Yb175,cross_section,mb,,1.486e+07,"EXFOR 32934-002-0, (N,P), Yueli Song 2024",4.3,0.2,1.011106e+01
 exfor14,Lu176/Lu177g,cross_section,mb,,1.46e+07,"EXFOR 32254-002-0, (N,G), A.M.Savrasov 2024",19.64,2.1,1.043298e+00
-exfor14,Lu176/Lu177m,cross_section,mb,,1.46e+07,"EXFOR 32254-003-0, (N,G), A.M.Savrasov 2024",8.74,1.41,1.580467e-01
+exfor14,Lu176/Lu177m,cross_section,mb,,1.46e+07,"EXFOR 32254-003-0, (N,G), A.M.Savrasov 2024",8.74,1.41,1.580462e-01
 exfor14,Lu176/Tm173,cross_section,mb,,1.46e+07,"EXFOR 20595-008-0, (N,A), T.Sato 1975",2.3,0.57,1.143543e+00
 exfor14,Lu176/Tm173,cross_section,mb,,1.47e+07,"EXFOR 21997-025-0, (N,A), S.M.Qaim 1984",1.1,0.2,1.181342e+00
 exfor14,Lu176/Tm173,cross_section,mb,,1.46e+07,"EXFOR 32219-009-0, (N,A), N.Dzysiuk 2010",1.6,0.3,1.143543e+00
@@ -6335,10 +6335,10 @@ exfor14,Mn55/Cr55,cross_section,mb,,1.46e+07,"EXFOR 22338-042-0, (N,P), A.Ercan 
 exfor14,Mn55/Cr55,cross_section,mb,,1.48e+07,"EXFOR 30013-009-0, (N,P), B.Mitra 1966",59.5,5.9,4.203263e+01
 exfor14,Mn55/Cr55,cross_section,mb,,1.48e+07,"EXFOR 30336-017-0, (N,P), R.Prasad 1971",45,7,4.203263e+01
 exfor14,Mn55/H1,cross_section,mb,,1.41e+07,"EXFOR 21399-002-0, (N,X), P.Avignon 1958",110,15,8.863449e+01
-exfor14,Mn55/He4,cross_section,mb,,1.48e+07,"EXFOR 10933-025-0, (N,X), D.W.Kneff 1986",28,2,2.388592e+01
-exfor14,Mn55/He4,cross_section,mb,,1.48e+07,"EXFOR 20282-002-0, (N,X), I.Kumabe 1958",96,14.4,2.388592e+01
-exfor14,Mn55/He4,cross_section,mb,,1.41e+07,"EXFOR 21970-002-0, (N,X), R.Fischer 1985",24.4,1.3,2.186787e+01
-exfor14,Mn55/He4,cross_section,mb,,1.41e+07,"EXFOR 22013-003-0, (N,X), R.Fischer 1986",22.7,1.2,2.186787e+01
+exfor14,Mn55/He4,cross_section,mb,,1.48e+07,"EXFOR 10933-025-0, (N,X), D.W.Kneff 1986",28,2,2.388593e+01
+exfor14,Mn55/He4,cross_section,mb,,1.48e+07,"EXFOR 20282-002-0, (N,X), I.Kumabe 1958",96,14.4,2.388593e+01
+exfor14,Mn55/He4,cross_section,mb,,1.41e+07,"EXFOR 21970-002-0, (N,X), R.Fischer 1985",24.4,1.3,2.186788e+01
+exfor14,Mn55/He4,cross_section,mb,,1.41e+07,"EXFOR 22013-003-0, (N,X), R.Fischer 1986",22.7,1.2,2.186788e+01
 exfor14,Mn55/He4,cross_section,mb,,1.4e+07,"EXFOR 31115-002-0, (N,X), O.N.Kaul 1962",89,8.9,2.156356e+01
 exfor14,Mn55/Mn54,cross_section,mb,,1.46e+07,"EXFOR 10022-008-0, (N,2N), R.C.Barrall 1969",785,80,7.365163e+02
 exfor14,Mn55/Mn54,cross_section,mb,,1.48e+07,"EXFOR 10031-004-0, (N,2N), R.C.Barrall 1969",750,60,7.529614e+02
@@ -6427,7 +6427,7 @@ exfor14,Mn55/V52,cross_section,mb,,1.49e+07,"EXFOR 11494-008-0, (N,A), F.Gabbard
 exfor14,Mn55/V52,cross_section,mb,,1.48e+07,"EXFOR 11684-002-0, (N,A), J.Nix 1961",11.8,0.7,2.434693e+01
 exfor14,Mn55/V52,cross_section,mb,,1.48e+07,"EXFOR 20030-003-0, (N,A), E.Frevert 1965",13.8,2.07,2.434693e+01
 exfor14,Mn55/V52,cross_section,mb,,1.48e+07,"EXFOR 20283-009-0, (N,A), I.Kumabe 1958",39.4,8,2.434693e+01
-exfor14,Mn55/V52,cross_section,mb,,1.4e+07,"EXFOR 20887-007-0, (N,A), M.Bormann 1965",32.6,1.7,2.332544e+01
+exfor14,Mn55/V52,cross_section,mb,,1.4e+07,"EXFOR 20887-007-0, (N,A), M.Bormann 1965",32.6,1.7,2.332545e+01
 exfor14,Mn55/V52,cross_section,mb,,1.5e+07,"EXFOR 20887-007-0, (N,A), M.Bormann 1965",35.4,2.6,2.439344e+01
 exfor14,Mn55/V52,cross_section,mb,,1.47e+07,"EXFOR 21345-003-0, (N,A), B.Minetti 1967",27,2,2.425624e+01
 exfor14,Mn55/V52,cross_section,mb,,1.47e+07,"EXFOR 21893-003-0, (N,A), R.Vaenskae 1980",25,4,2.425624e+01
@@ -6442,21 +6442,21 @@ exfor14,Mn55/V52,cross_section,mb,,1.45e+07,"EXFOR 31039-007-0, (N,A), E.Weigold
 exfor14,Mn55/V52,cross_section,mb,,1.48e+07,"EXFOR 31316-015-0, (N,A), C.S.Khurana 1965",57,7,2.434693e+01
 exfor14,Mn55/V52,cross_section,mb,,1.45e+07,"EXFOR 31469-006-0, (N,A), A.Peil 1965",25,3,2.406274e+01
 exfor14,Mn55/V52,cross_section,mb,,1.46e+07,"EXFOR 31496-007-0, (N,A), A.Grallert 1993",22,1.6,2.415949e+01
-exfor14,Mn55/V52,cross_section,mb,,1.41e+07,"EXFOR 32701-002-0, (N,A), Yanbin Zhang 2012",21.3,0.7,2.351904e+01
+exfor14,Mn55/V52,cross_section,mb,,1.41e+07,"EXFOR 32701-002-0, (N,A), Yanbin Zhang 2012",21.3,0.7,2.351905e+01
 exfor14,Mn55/V52,cross_section,mb,,1.47e+07,"EXFOR 32701-002-0, (N,A), Yanbin Zhang 2012",23.8,0.8,2.425624e+01
-exfor14,Mn55/V52,cross_section,mb,,1.4e+07,"EXFOR 33075-002-0, (N,A), O.N.Kaul 1962",89,8.9,2.332544e+01
+exfor14,Mn55/V52,cross_section,mb,,1.4e+07,"EXFOR 33075-002-0, (N,A), O.N.Kaul 1962",89,8.9,2.332545e+01
 exfor14,Mn55/V52,cross_section,mb,,1.454e+07,"EXFOR 33151-007-0, (N,A), I.Pasha 2020",27.6,2.8,2.406274e+01
-exfor14,Mn55/V52,cross_section,mb,,1.366e+07,"EXFOR 41240-011-0, (N,A), A.A.Filatenkov 1999",20.9,0.9,2.263586e+01
+exfor14,Mn55/V52,cross_section,mb,,1.366e+07,"EXFOR 41240-011-0, (N,A), A.A.Filatenkov 1999",20.9,0.9,2.263587e+01
 exfor14,Mn55/V52,cross_section,mb,,1.388e+07,"EXFOR 41240-011-0, (N,A), A.A.Filatenkov 1999",22.6,1,2.313186e+01
-exfor14,Mn55/V52,cross_section,mb,,1.404e+07,"EXFOR 41240-011-0, (N,A), A.A.Filatenkov 1999",22.7,1,2.351904e+01
+exfor14,Mn55/V52,cross_section,mb,,1.404e+07,"EXFOR 41240-011-0, (N,A), A.A.Filatenkov 1999",22.7,1,2.351905e+01
 exfor14,Mn55/V52,cross_section,mb,,1.426e+07,"EXFOR 41240-011-0, (N,A), A.A.Filatenkov 1999",22.9,1,2.379689e+01
 exfor14,Mn55/V52,cross_section,mb,,1.444e+07,"EXFOR 41240-011-0, (N,A), A.A.Filatenkov 1999",23.3,0.9,2.406274e+01
 exfor14,Mn55/V52,cross_section,mb,,1.463e+07,"EXFOR 41240-011-0, (N,A), A.A.Filatenkov 1999",23.5,0.9,2.425624e+01
 exfor14,Mn55/V52,cross_section,mb,,1.481e+07,"EXFOR 41240-011-0, (N,A), A.A.Filatenkov 1999",22.8,1,2.443763e+01
 exfor14,Mn55/V52,cross_section,mb,,1.47e+07,"EXFOR 41306-003-0, (N,A), G.P.Dolya 1977",36.9,5.2,2.425624e+01
-exfor14,Mn55/V52,cross_section,mb,,1.366e+07,"EXFOR 41614-016-0, (N,A), A.A.Filatenkov 2016",21,0.8778,2.263586e+01
+exfor14,Mn55/V52,cross_section,mb,,1.366e+07,"EXFOR 41614-016-0, (N,A), A.A.Filatenkov 2016",21,0.8778,2.263587e+01
 exfor14,Mn55/V52,cross_section,mb,,1.388e+07,"EXFOR 41614-016-0, (N,A), A.A.Filatenkov 2016",22.8,0.98268,2.313186e+01
-exfor14,Mn55/V52,cross_section,mb,,1.404e+07,"EXFOR 41614-016-0, (N,A), A.A.Filatenkov 2016",22.7,0.97156,2.351904e+01
+exfor14,Mn55/V52,cross_section,mb,,1.404e+07,"EXFOR 41614-016-0, (N,A), A.A.Filatenkov 2016",22.7,0.97156,2.351905e+01
 exfor14,Mn55/V52,cross_section,mb,,1.426e+07,"EXFOR 41614-016-0, (N,A), A.A.Filatenkov 2016",22.9,0.96867,2.379689e+01
 exfor14,Mn55/V52,cross_section,mb,,1.444e+07,"EXFOR 41614-016-0, (N,A), A.A.Filatenkov 2016",23.5,0.8695,2.406274e+01
 exfor14,Mn55/V52,cross_section,mb,,1.463e+07,"EXFOR 41614-016-0, (N,A), A.A.Filatenkov 2016",23.7,0.86742,2.425624e+01
@@ -6752,7 +6752,7 @@ exfor14,Mo92/Mo91m,cross_section,mb,,1.426e+07,"EXFOR 41614-068-0, (N,2N), A.A.F
 exfor14,Mo92/Mo91m,cross_section,mb,,1.444e+07,"EXFOR 41614-068-0, (N,2N), A.A.Filatenkov 2016",16.3,2.2983,1.413906e+01
 exfor14,Mo92/Mo91m,cross_section,mb,,1.464e+07,"EXFOR 41614-068-0, (N,2N), A.A.Filatenkov 2016",22.6,2.9606,1.847864e+01
 exfor14,Mo92/Mo91m,cross_section,mb,,1.481e+07,"EXFOR 41614-068-0, (N,2N), A.A.Filatenkov 2016",26.8,3.35,2.287816e+01
-exfor14,Mo92/Mo93m,cross_section,mb,,1.47e+07,"EXFOR 41327-003-0, (N,G), Yu.P.Gangrskii 1971",0.12,0.03,1.170100e-02
+exfor14,Mo92/Mo93m,cross_section,mb,,1.47e+07,"EXFOR 41327-003-0, (N,G), Yu.P.Gangrskii 1971",0.12,0.03,1.170090e-02
 exfor14,Mo92/Nb90,cross_section,mb,,1.46e+07,"EXFOR 10764-006-0, (N,T), T.W.Woo 1978",0.073,0.008,9.701191e-06
 exfor14,Mo92/Nb90,cross_section,mb,,1.46e+07,"EXFOR 20522-011-0, (N,T), S.M.Qaim 1973",0.05,0.023,9.701191e-06
 exfor14,Mo92/Nb90,cross_section,mb,,1.47e+07,"EXFOR 32515-012-0, (N,T), Xiangzhong Kong 1998",0.072,0.015,1.508530e-05
@@ -9845,8 +9845,8 @@ exfor14,Pt198/Pt197m,cross_section,mb,,1.35e+07,"EXFOR 31622-003-0, (N,2N), Junh
 exfor14,Pt198/Pt197m,cross_section,mb,,1.41e+07,"EXFOR 31622-003-0, (N,2N), Junhua Luo 2005",1055,39,1.231237e+03
 exfor14,Pt198/Pt197m,cross_section,mb,,1.46e+07,"EXFOR 31622-003-0, (N,2N), Junhua Luo 2005",1042,39,1.265895e+03
 exfor14,Pt198/Pt199,cross_section,mb,,1.5e+07,"EXFOR 30282-003-0, (N,G), I.Uray 1973",12,2,1.011048e+00
-exfor14,Pt198/Pt199g,cross_section,mb,,1.46e+07,"EXFOR 20670-017-0, (N,G), O.Schwerer 1976",0.6,0.4,6.566978e-01
-exfor14,Pt198/Pt199m,cross_section,mb,,1.5e+07,"EXFOR 30282-002-0, (N,G), I.Uray 1973",0.9,0.4,4.181906e-01
+exfor14,Pt198/Pt199g,cross_section,mb,,1.46e+07,"EXFOR 20670-017-0, (N,G), O.Schwerer 1976",0.6,0.4,6.566976e-01
+exfor14,Pt198/Pt199m,cross_section,mb,,1.5e+07,"EXFOR 30282-002-0, (N,G), I.Uray 1973",0.9,0.4,4.181907e-01
 exfor14,Rb85/Br82,cross_section,mb,,1.456e+07,"EXFOR 20797-003-0, (N,A), M.Bormann 1972",8.45,0.74,7.628191e+00
 exfor14,Rb85/Br82,cross_section,mb,,1.351e+07,"EXFOR 20898-013-0, (N,A), M.Bormann 1966",6.5,0.7,5.462371e+00
 exfor14,Rb85/Br82,cross_section,mb,,1.41e+07,"EXFOR 20898-013-0, (N,A), M.Bormann 1966",7,0.5,6.708812e+00
@@ -10230,15 +10230,15 @@ exfor14,Re187/Re186m,cross_section,mb,,1.49e+07,"EXFOR 22324-002-0, (N,2N), Y.Ik
 exfor14,Re187/Re186m,cross_section,mb,,1.48e+07,"EXFOR 22658-016-0, (N,2N), Y.Ikeda 1996",135,65,7.087567e+02
 exfor14,Re187/Re186m,cross_section,mb,,1.477e+07,"EXFOR 31406-006-0, (N,2N), Lu Hanlin 1991",521,125,7.066495e+02
 exfor14,Re187/Re188g,cross_section,mb,,1.46e+07,"EXFOR 20718-016-0, (N,G), M.Wagner 1980",2,0.02,7.059856e-01
-exfor14,Re187/Re188g,cross_section,mb,,1.35e+07,"EXFOR 32817-003-0, (N,G), Yueli Song 2021",69,6,8.638090e-01
-exfor14,Re187/Re188g,cross_section,mb,,1.41e+07,"EXFOR 32817-003-0, (N,G), Yueli Song 2021",68,5,7.813730e-01
-exfor14,Re187/Re188g,cross_section,mb,,1.44e+07,"EXFOR 32817-003-0, (N,G), Yueli Song 2021",67,5,7.409107e-01
+exfor14,Re187/Re188g,cross_section,mb,,1.35e+07,"EXFOR 32817-003-0, (N,G), Yueli Song 2021",69,6,8.638089e-01
+exfor14,Re187/Re188g,cross_section,mb,,1.41e+07,"EXFOR 32817-003-0, (N,G), Yueli Song 2021",68,5,7.813729e-01
+exfor14,Re187/Re188g,cross_section,mb,,1.44e+07,"EXFOR 32817-003-0, (N,G), Yueli Song 2021",67,5,7.409106e-01
 exfor14,Re187/Re188g,cross_section,mb,,1.48e+07,"EXFOR 32817-003-0, (N,G), Yueli Song 2021",66,5,6.635547e-01
 exfor14,Re187/Re188m,cross_section,mb,,1.46e+07,"EXFOR 20718-015-0, (N,G), M.Wagner 1980",0.264,0.00264,1.002296e-01
-exfor14,Re187/Re188m,cross_section,mb,,1.35e+07,"EXFOR 32817-002-0, (N,G), Yueli Song 2021",4,0.31,1.186630e-01
-exfor14,Re187/Re188m,cross_section,mb,,1.41e+07,"EXFOR 32817-002-0, (N,G), Yueli Song 2021",4.63,0.38,1.089010e-01
+exfor14,Re187/Re188m,cross_section,mb,,1.35e+07,"EXFOR 32817-002-0, (N,G), Yueli Song 2021",4,0.31,1.186631e-01
+exfor14,Re187/Re188m,cross_section,mb,,1.41e+07,"EXFOR 32817-002-0, (N,G), Yueli Song 2021",4.63,0.38,1.089011e-01
 exfor14,Re187/Re188m,cross_section,mb,,1.44e+07,"EXFOR 32817-002-0, (N,G), Yueli Song 2021",4.31,0.35,1.038326e-01
-exfor14,Re187/Re188m,cross_section,mb,,1.48e+07,"EXFOR 32817-002-0, (N,G), Yueli Song 2021",1.86,0.15,9.631797e-02
+exfor14,Re187/Re188m,cross_section,mb,,1.48e+07,"EXFOR 32817-002-0, (N,G), Yueli Song 2021",1.86,0.15,9.631803e-02
 exfor14,Re187/Ta184,cross_section,mb,,1.45e+07,"EXFOR 21440-026-0, (N,A), R.F.Coleman 1959",0.94,0.141,5.734240e-01
 exfor14,Re187/Ta184,cross_section,mb,,1.447e+07,"EXFOR 22637-083-0, (N,A), C.Konno 1993",0.445,0.064,5.734240e-01
 exfor14,Re187/Ta184,cross_section,mb,,1.47e+07,"EXFOR 22637-083-0, (N,A), C.Konno 1993",0.558,0.097,6.350950e-01
@@ -10370,7 +10370,7 @@ exfor14,Rh103/Rh104,cross_section,mb,,1.41e+07,"EXFOR 30067-021-0, (N,G), J.Csik
 exfor14,Rh103/Rh104,cross_section,mb,,1.43e+07,"EXFOR 30067-021-0, (N,G), J.Csikai 1967",13.8,0.7,1.016450e+00
 exfor14,Rh103/Rh104,cross_section,mb,,1.45e+07,"EXFOR 30067-021-0, (N,G), J.Csikai 1967",13.3,0.7,1.005478e+00
 exfor14,Rh103/Rh104,cross_section,mb,,1.5e+07,"EXFOR 30067-021-0, (N,G), J.Csikai 1967",12.9,0.6,9.318702e-01
-exfor14,Rh103/Rh104m,cross_section,mb,,1.47e+07,"EXFOR 20673-025-0, (N,G), M.Valkonen 1976",2,0.5,5.743930e-01
+exfor14,Rh103/Rh104m,cross_section,mb,,1.47e+07,"EXFOR 20673-025-0, (N,G), M.Valkonen 1976",2,0.5,5.743936e-01
 exfor14,Rh103/Ru103,cross_section,mb,,1.44e+07,"EXFOR 10145-011-0, (N,P), W.D.Lu 1970",16.9,1.5,1.774081e+01
 exfor14,Rh103/Ru103,cross_section,mb,,1.368e+07,"EXFOR 41424-034-0, (N,P), A.A.Filatenkov 2001",20.8,0.9,1.712484e+01
 exfor14,Rh103/Ru103,cross_section,mb,,1.388e+07,"EXFOR 41424-034-0, (N,P), A.A.Filatenkov 2001",20.9,0.8,1.732078e+01
@@ -10733,7 +10733,7 @@ exfor14,Sb123/Sb122m,cross_section,mb,,1.41e+07,"EXFOR 32780-002-0, (N,2N), Junh
 exfor14,Sb123/Sb122m,cross_section,mb,,1.48e+07,"EXFOR 32780-002-0, (N,2N), Junhua Luo 2018.0",571,85,3.738083e+02
 exfor14,Sb123/Sb122m,cross_section,mb,,1.48e+07,"EXFOR 32780-002-0, (N,2N), Junhua Luo 2018.0",611,90,3.738083e+02
 exfor14,Sb123/Sb124,cross_section,mb,,1.47e+07,"EXFOR 30067-013-0, (N,G), J.Csikai 1967",15,3,7.407290e-01
-exfor14,Sb123/Sb124g,cross_section,mb,,1.46e+07,"EXFOR 20718-009-0, (N,G), M.Wagner 1980",2,0.02,3.133118e-01
+exfor14,Sb123/Sb124g,cross_section,mb,,1.46e+07,"EXFOR 20718-009-0, (N,G), M.Wagner 1980",2,0.02,3.133119e-01
 exfor14,Sb123/Sn123,cross_section,mb,,1.48e+07,"EXFOR 13025-007-0, (N,P), T.Mavaddat 1974.0",19.7,6.3,9.643478e+00
 exfor14,Sb123/Sn123,cross_section,mb,,1.48e+07,"EXFOR 40029-007-3, (N,P), V.N.Levkovskii 1971.0",4.6,1.5,9.643478e+00
 exfor14,Sb123/Sn123g,cross_section,mb,,1.48e+07,"EXFOR 40029-007-2, (N,P), V.N.Levkovskii 1971.0",2.8,0.9,6.472354e+00
@@ -12413,7 +12413,7 @@ exfor14,Ta181/Ta180g,cross_section,mb,,1.469e+07,"EXFOR 41614-179-0, (N,2N), A.A
 exfor14,Ta181/Ta180g,cross_section,mb,,1.486e+07,"EXFOR 41614-179-0, (N,2N), A.A.Filatenkov 2016",1190,209.44,1.246601e+03
 exfor14,Ta181/Ta182,cross_section,mb,,1.41e+07,"EXFOR 30532-048-0, (N,G), M.Budnar 1979.0",1.13,0.17,1.068970e+00
 exfor14,Ta181/Ta182,cross_section,mb,,1.45e+07,"EXFOR 31429-002-0, (N,G), Chr.Necheva 1994",1,0.2,5.946030e-01
-exfor14,Ta181/Ta182g,cross_section,mb,,1.46e+07,"EXFOR 20718-014-0, (N,G), M.Wagner 1980",1.45,0.0145,3.883954e-01
+exfor14,Ta181/Ta182g,cross_section,mb,,1.46e+07,"EXFOR 20718-014-0, (N,G), M.Wagner 1980",1.45,0.0145,3.883955e-01
 exfor14,Ta181/Ta182n,cross_section,mb,,1.46e+07,"EXFOR 20718-013-0, (N,G), M.Wagner 1980",0.111,0.00111,0.000000e+00
 exfor14,Ta181/Ta182n,cross_section,mb,,1.45e+07,"EXFOR 31429-003-0, (N,G), Chr.Necheva 1994",0.01,0.003,0.000000e+00
 exfor14,Tb159/Eu155,cross_section,mb,,1.46e+07,"EXFOR 32219-010-0, (N,N+A), N.Dzysiuk 2010",0.04,0.02,5.094703e-02
@@ -12828,9 +12828,9 @@ exfor14,Te130/Te129m,cross_section,mb,,1.428e+07,"EXFOR 41614-150-0, (N,2N), A.A
 exfor14,Te130/Te129m,cross_section,mb,,1.446e+07,"EXFOR 41614-150-0, (N,2N), A.A.Filatenkov 2016",1069,46.181,1.008843e+03
 exfor14,Te130/Te129m,cross_section,mb,,1.467e+07,"EXFOR 41614-150-0, (N,2N), A.A.Filatenkov 2016",1097,45.087,1.021395e+03
 exfor14,Te130/Te129m,cross_section,mb,,1.483e+07,"EXFOR 41614-150-0, (N,2N), A.A.Filatenkov 2016",1132,51.506,1.033731e+03
-exfor14,Te130/Te131g,cross_section,mb,,1.48e+07,"EXFOR 14583-004-0, (N,G), W.Tornow 2017",2.29,0.17,3.611201e-01
-exfor14,Te130/Te131g,cross_section,mb,,1.46e+07,"EXFOR 20670-010-0, (N,G), O.Schwerer 1976",0.58,0.12,3.791000e-01
-exfor14,Te130/Te131m,cross_section,mb,,1.48e+07,"EXFOR 14583-005-0, (N,G), W.Tornow 2017",0.89,0.07,9.296637e-01
+exfor14,Te130/Te131g,cross_section,mb,,1.48e+07,"EXFOR 14583-004-0, (N,G), W.Tornow 2017",2.29,0.17,3.611202e-01
+exfor14,Te130/Te131g,cross_section,mb,,1.46e+07,"EXFOR 20670-010-0, (N,G), O.Schwerer 1976",0.58,0.12,3.791002e-01
+exfor14,Te130/Te131m,cross_section,mb,,1.48e+07,"EXFOR 14583-005-0, (N,G), W.Tornow 2017",0.89,0.07,9.296636e-01
 exfor14,Ti46/H1,cross_section,mb,,1.5e+07,"EXFOR 10634-023-0, (N,X), S.M.Grimes 1977",669,90,4.993372e+02
 exfor14,Ti46/He4,cross_section,mb,,1.5e+07,"EXFOR 10634-025-0, (N,X), S.M.Grimes 1977",98,18,6.632612e+01
 exfor14,Ti46/Sc44g,cross_section,mb,,1.46e+07,"EXFOR 10764-003-0, (N,T), T.W.Woo 1978",0.091,0.028,3.066135e-07
@@ -14021,16 +14021,16 @@ exfor14,Y89/Y89m,cross_section,mb,,1.48e+07,"EXFOR 30156-004-0, (N,INL), E.Rurar
 exfor14,Y89/Y90,cross_section,mb,,1.406e+07,"EXFOR 20530-005-0, (N,G), F.Rigaud 1970",1.02,0.28,1.084575e+00
 exfor14,Y89/Y90,cross_section,mb,,1.47e+07,"EXFOR 30067-011-0, (N,G), J.Csikai 1967",1.4,0.3,1.016336e+00
 exfor14,Y89/Y90,cross_section,mb,,1.41e+07,"EXFOR 30532-034-0, (N,G), M.Budnar 1979",1.49,0.21,1.084575e+00
-exfor14,Y89/Y90g,cross_section,mb,,1.47e+07,"EXFOR 11590-036-0, (N,G), E.T.Bramlitt 1963",1.8,0.6,7.377100e-01
-exfor14,Y89/Y90m,cross_section,mb,,1.47e+07,"EXFOR 11590-035-0, (N,G), E.T.Bramlitt 1963",1.1,0.6,2.786260e-01
-exfor14,Y89/Y90m,cross_section,mb,,1.48e+07,"EXFOR 11882-006-0, (N,G), H.A.Grench 1967",0.5,0.07,2.779252e-01
-exfor14,Y89/Y90m,cross_section,mb,,1.46e+07,"EXFOR 20670-009-0, (N,G), O.Schwerer 1976",0.4,0.06,2.790070e-01
-exfor14,Y89/Y90m,cross_section,mb,,1.47e+07,"EXFOR 21004-007-0, (N,G), G.Magnusson 1980",0.39,0.04,2.786260e-01
+exfor14,Y89/Y90g,cross_section,mb,,1.47e+07,"EXFOR 11590-036-0, (N,G), E.T.Bramlitt 1963",1.8,0.6,7.377097e-01
+exfor14,Y89/Y90m,cross_section,mb,,1.47e+07,"EXFOR 11590-035-0, (N,G), E.T.Bramlitt 1963",1.1,0.6,2.786263e-01
+exfor14,Y89/Y90m,cross_section,mb,,1.48e+07,"EXFOR 11882-006-0, (N,G), H.A.Grench 1967",0.5,0.07,2.779253e-01
+exfor14,Y89/Y90m,cross_section,mb,,1.46e+07,"EXFOR 20670-009-0, (N,G), O.Schwerer 1976",0.4,0.06,2.790073e-01
+exfor14,Y89/Y90m,cross_section,mb,,1.47e+07,"EXFOR 21004-007-0, (N,G), G.Magnusson 1980",0.39,0.04,2.786263e-01
 exfor14,Y89/Y90m,cross_section,mb,,1.35e+07,"EXFOR 32678-002-0, (N,G), Fengqun Zhou 2010",0.39,0.02,2.727433e-01
-exfor14,Y89/Y90m,cross_section,mb,,1.41e+07,"EXFOR 32678-002-0, (N,G), Fengqun Zhou 2010",0.43,0.02,2.770050e-01
-exfor14,Y89/Y90m,cross_section,mb,,1.46e+07,"EXFOR 32678-002-0, (N,G), Fengqun Zhou 2010",0.38,0.02,2.790070e-01
-exfor14,Y89/Y90m,cross_section,mb,,1.454e+07,"EXFOR 33137-004-0, (N,G), I.Pasha 2019",0.54,0.06,2.793880e-01
-exfor14,Y89/Y90m,cross_section,mb,,1.477e+07,"EXFOR 33196-010-0, (N,G), T.S.Ganesapandy 2023",0.44,0.040146,2.786260e-01
+exfor14,Y89/Y90m,cross_section,mb,,1.41e+07,"EXFOR 32678-002-0, (N,G), Fengqun Zhou 2010",0.43,0.02,2.770053e-01
+exfor14,Y89/Y90m,cross_section,mb,,1.46e+07,"EXFOR 32678-002-0, (N,G), Fengqun Zhou 2010",0.38,0.02,2.790073e-01
+exfor14,Y89/Y90m,cross_section,mb,,1.454e+07,"EXFOR 33137-004-0, (N,G), I.Pasha 2019",0.54,0.06,2.793883e-01
+exfor14,Y89/Y90m,cross_section,mb,,1.477e+07,"EXFOR 33196-010-0, (N,G), T.S.Ganesapandy 2023",0.44,0.040146,2.786263e-01
 exfor14,Yb168/Yb167,cross_section,mb,,1.48e+07,"EXFOR 10431-060-0, (N,2N), A.Bari 1972",1873,201,1.855239e+03
 exfor14,Yb168/Yb167,cross_section,mb,,1.47e+07,"EXFOR 20541-051-0, (N,2N), S.M.Qaim 1974",1913,217,1.853295e+03
 exfor14,Yb168/Yb167,cross_section,mb,,1.42e+07,"EXFOR 30491-008-0, (N,2N), N.Lakshmana Das 1974",1948,195,1.839595e+03
