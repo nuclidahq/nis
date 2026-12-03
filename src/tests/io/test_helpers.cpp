@@ -1,12 +1,15 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <iostream>
 #include <map>
 
 #include <Eigen/Core>
 
 #include "nis/nuclides.hpp"
+#include "nis/model.hpp"
 #include "nis/util.hpp"
+#include "nis/zai.hpp"
 #include "nis/io/helpers.hpp"
 
 using namespace nis;
@@ -111,4 +114,45 @@ TEST_CASE( "Input with one dt", "[input]" ) {
     REQUIRE( model.steps.size() == 1 );
     REQUIRE_FALSE( model.steps[0].flux.has_value() );
     REQUIRE( model.spectrum == nullptr );
+}
+
+// compute_steps keeps the inventory as a vector between the steps (clean_between_steps).
+// That gives the same result as the map of names only if the name of each nuclide gives its ZAI again.
+TEST_CASE( "The name of each nuclide gives its ZAI and its index again", "[inventory_from_vector]" ) {
+    for(int i=0; i<data::MAX_SIZE; ++i){
+        const int z = data::ALL_ZAIS[i];
+        const std::string name = zai::get_name_from(z);
+        REQUIRE( !name.empty() );
+        REQUIRE( zai::get_from_name(name) == z );
+        REQUIRE( data::ZAI_MAP.at(z) == i );
+    }
+}
+
+TEST_CASE( "clean_between_steps is the same as the inventory and back", "[clean_between_steps]" ) {
+    Eigen::VectorX<double> vec = Eigen::VectorX<double>::Zero(data::ZAI_SIZE);
+    for(int i=0; i<vec.size(); ++i){
+        switch(i % 5){
+            case 0: vec(i) = 1.5e10 + i; break;
+            case 1: vec(i) = -1e-3*i; break;
+            case 2: vec(i) = 0.0; break;
+            case 3: vec(i) = std::nan(""); break;
+            default: vec(i) = 1e-30*i; break;
+        }
+    }
+    vec(data::SINK_INDEX) = 7.0;
+
+    const Eigen::VectorX<double> expected = helpers::vector_from_inventory<double>(helpers::inventory_from_vector<double>(vec));
+    const Eigen::VectorX<double> cleaned = helpers::clean_between_steps<double>(vec);
+    REQUIRE( cleaned.size() == expected.size() );
+    for(int i=0; i<vec.size(); ++i){
+        REQUIRE( cleaned(i) == expected(i) );
+    }
+    REQUIRE( cleaned(data::SINK_INDEX) == 0.0 );
+}
+
+TEST_CASE( "filter_nuclides keeps the type", "[filter_nuclides]" ) {
+    const core::ModelResult<float> result{{{"H1", 1.0f}, {"He4", 0.1f}}};
+    const core::ModelResult<float> filtered = core::filter_nuclides<float>(result, 0.5f);
+    REQUIRE( filtered.nuclides.size() == 1 );
+    REQUIRE( filtered.nuclides.at("H1") == 1.0f );
 }

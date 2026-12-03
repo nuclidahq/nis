@@ -21,6 +21,9 @@ TEST_CASE( "Expand the rtype from endf", "[expand_rtypes]" ) {
     REQUIRE( expand_rtypes(11.2) == std::vector<int>{} );
     // 30 is not mapped
     REQUIRE( expand_rtypes(30) == std::vector<int>{} );
+    // 4.1*1e6 is 4099999.9999999995 in double, it must round (not truncate) to 4100000
+    REQUIRE( expand_rtypes(4.1) == std::vector<int>{4, 1} );
+    REQUIRE( expand_rtypes(4.14) == std::vector<int>{4, 1, 4} );
 }
 
 

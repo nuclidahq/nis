@@ -17,6 +17,7 @@ from .fissionheattests import *
 from .nucleardatatests import *
 from .stepstests import *
 from .nisprogramtests import *
+from .minidatatests import *
 
 
 def main():

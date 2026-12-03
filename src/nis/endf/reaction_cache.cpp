@@ -135,7 +135,7 @@ namespace nis {
                 const auto grid = _read<std::uint32_t>(in);
                 const auto first = _read<std::uint64_t>(in);
                 const auto count = _read<std::uint64_t>(in);
-                if((grid >= grids.size()) || (first + count > grids[grid].size())){
+                if((grid >= grids.size()) || (first > grids[grid].size()) || (count > grids[grid].size() - first)){
                     throw std::runtime_error("The reaction cache '" + filename + "' is not valid");
                 }
                 xs.energies = grids[grid];

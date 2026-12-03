@@ -313,7 +313,7 @@ namespace nis {
             1182950
         };
 
-        const std::map<int, std::string> Z_ELEMENT_MAP = {
+        inline const std::map<int, std::string> Z_ELEMENT_MAP = {
             {1,  "H"},
             {2,  "He"},
             {3,  "Li"},
@@ -434,7 +434,7 @@ namespace nis {
             {118,"Og"},
         };
 
-        const std::map<int, int> ZAI_MAP = util::make_map_index_lookup(ALL_ZAIS);
+        inline const std::map<int, int> ZAI_MAP = util::make_map_index_lookup(ALL_ZAIS);
     }
 }
 

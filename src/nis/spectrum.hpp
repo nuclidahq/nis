@@ -19,7 +19,7 @@ namespace nis {
                 assert(lower <= upper);
             }
 
-            bool operator==(const Edge& rhs){
+            bool operator==(const Edge& rhs) const {
                 return (_lower == rhs.lower()) && (_upper == rhs.upper());
             };
 
@@ -42,33 +42,17 @@ namespace nis {
                 T _upper;
         };
 
-        // this needs to be benchmarked, but the implementation looks heavy for what it's doing.
-        // TODO: remove construction of Edges and try and optimize this function, if time permits
+        // The overlap of two edges, and the overlap edge. Two edges that only touch
+        // (or an edge of zero width) have no overlap. With no overlap, the edge is the gap
+        // between the two edges (upper of the first, lower of the second).
         template <typename T>
         std::tuple<bool, Edge<T>> get_overlap(const Edge<T>& edge1, const Edge<T>& edge2){
-            const bool IS_LOWER = true;
-            const bool IS_UPPER = false;
-            std::vector<std::tuple<T, bool>> points = {
-                std::make_pair(edge1.lower(), IS_LOWER),
-                std::make_pair(edge1.upper(), IS_UPPER),
-                std::make_pair(edge2.lower(), IS_LOWER),
-                std::make_pair(edge2.upper(), IS_UPPER),
-            };
-
-            std::sort(points.begin(), points.end(), [](std::tuple<T, bool>& a, std::tuple<T, bool>& b)
-            {
-                // ascending
-                return std::get<0>(a) < std::get<0>(b);
-            });
-
-            // the second item must be a lower point and the third item must be an upper point
-            // for overlap
-            const T lowerp = std::get<0>(points[1]);
-            const T upperp = std::get<0>(points[2]);
-            const bool overlap = (std::get<1>(points[1]) == IS_LOWER) && (std::get<1>(points[2]) == IS_UPPER) && (lowerp != upperp);
-            const Edge overlap_edge = Edge(lowerp, upperp);
-
-            return std::make_pair(overlap, overlap_edge);
+            const T lo = std::max(edge1.lower(), edge2.lower());
+            const T hi = std::min(edge1.upper(), edge2.upper());
+            if(lo < hi){
+                return std::make_tuple(true, Edge<T>(lo, hi));
+            }
+            return std::make_tuple(false, Edge<T>(hi, lo));
         }
 
         template<typename T=double>

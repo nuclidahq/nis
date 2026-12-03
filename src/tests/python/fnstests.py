@@ -1,8 +1,9 @@
 """
 FNS decay heat regression test: runs all the FNS cases in benchmarks/fns with pynis and compares with
 
-    - benchmarks/fns/results/nis_reference.csv, the NIS results when the reference was made. Any change to
-      the results fails the test. If the change is intended, make the reference again (see the README):
+    - benchmarks/fns/results/nis_reference.csv, the NIS results when the reference was made. A change larger
+      than REACTION_DATA_REL_TOL (testdata.py, it allows for the processing of the reaction data) fails the
+      test. If the change is intended, make the reference again (see the README):
 
         uv run python scripts/bench.py run fns --decay-data data/jeff311.dec \\
             --reaction-data data/jeff4.reac --output benchmarks/fns/results/nis_reference.csv
@@ -19,15 +20,15 @@ import unittest
 
 import pytest
 
-from .testdata import FNS_DIR, FNS_REFERENCE, JEFF311_DECAY, JEFF4_REACTION, has_data
+from .testdata import FNS_DIR, FNS_REFERENCE, JEFF311_DECAY, JEFF4_REACTION, REACTION_DATA_REL_TOL, has_data
 
 from nisbench import load_benchmark
 from nisbench.engines import NuclearData, reaction_cache, run
 from nisbench.results import case_rows
 from nisbench.stats import fraction_within, geometric_mean
 
-# the results on another machine or compiler are not the same to the last digit
-REFERENCE_REL_TOL = 1e-4
+# the reaction data is made on each machine, so allow the processing noise (see testdata.py)
+REFERENCE_REL_TOL = REACTION_DATA_REL_TOL
 
 # the fraction of cases with a mean NIS C/E within 20 % and 50 % (the last numbers, minus a margin)
 MIN_CASES_WITHIN_20 = 0.58

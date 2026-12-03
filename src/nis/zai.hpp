@@ -14,7 +14,7 @@ namespace nis {
         const int ALPHA = 20040;
         const int PROTON = 10010;
         // would be better to make at compile time
-        const std::map<int, unsigned char> META_STABLE_MAP = {
+        inline const std::map<int, unsigned char> META_STABLE_MAP = {
             {0, ' '},
             {1, 'm'},
             {2, 'n'},

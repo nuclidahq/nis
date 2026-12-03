@@ -7,8 +7,8 @@ The cross_section quantity of the benchmark format, and the IRDFF-II converter (
     - the engine: the cross section of a case is the same as the collapsed cross sections of the reactions of the
       target that make the product (needs data/jeff4.reac and data/jeff311.dec, processing/process.py bootstrap)
     - the IRDFF-II benchmark: the case files, and a regression test that runs all the cases with pynis and compares
-      with benchmarks/irdff2/results/nis_reference.csv. If a change of the results is intended, make the reference
-      again:
+      with benchmarks/irdff2/results/nis_reference.csv (to REACTION_DATA_REL_TOL, see testdata.py). If a change of
+      the results is intended, make the reference again:
 
         uv run python scripts/bench.py run irdff2 --decay-data data/jeff311.dec \\
             --reaction-data data/jeff4.reac --output benchmarks/irdff2/results/nis_reference.csv
@@ -22,7 +22,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from .testdata import BENCHMARKS_DIR, JEFF311_DECAY, JEFF4_REACTION, has_data
+from .testdata import BENCHMARKS_DIR, JEFF311_DECAY, JEFF4_REACTION, REACTION_DATA_REL_TOL, has_data
 
 from nisbench import FormatError, format, load_benchmark, results
 from nisbench.convert import irdff2
@@ -252,8 +252,8 @@ def engines_cache() -> Path:
 IRDFF2_DIR = BENCHMARKS_DIR / "irdff2"
 IRDFF2_REFERENCE = IRDFF2_DIR / "results" / "nis_reference.csv"
 
-# the results on another machine or compiler are not the same to the last digit
-REFERENCE_REL_TOL = 1e-6
+# the reaction data is made on each machine, so allow the processing noise (see testdata.py)
+REFERENCE_REL_TOL = REACTION_DATA_REL_TOL
 
 
 class Irdff2CasesTests(unittest.TestCase):

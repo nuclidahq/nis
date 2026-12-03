@@ -26,10 +26,9 @@ namespace nis{
                 Eigen::VectorX<T> vec = Eigen::VectorX<T>::Zero(data::ZAI_SIZE);
 
                 for (auto it = inventory.begin(); it != inventory.end(); ++it) {
-                    const int nuclide_zai = zai::get_from_name(it->first);
-                    if(data::ZAI_MAP.count(nuclide_zai) == 1){
-                        const auto zai_index = data::ZAI_MAP.at(nuclide_zai);
-                        vec(zai_index) = it->second;
+                    const auto found = data::ZAI_MAP.find(zai::get_from_name(it->first));
+                    if(found != data::ZAI_MAP.end()){
+                        vec(found->second) = it->second;
                     }
                 }
 
@@ -41,21 +40,35 @@ namespace nis{
             std::map<std::string, T> inventory_from_vector(const Eigen::VectorX<T>& vec, const T& threshold=T()){
                 assert(data::ZAI_SIZE == vec.size());
                 std::map<std::string, T> inv;
-                // this might be slow, better to do this once in one place
-                // or at compile time - how?
-                const auto reversed = util::invert_map<int, int>(data::ZAI_MAP);
 
                 const int vec_size = vec.size();
                 for(int i=0; i<vec_size;++i){
-                    int zai = (reversed.count(i) == 0) ? -1 : reversed.at(i);
-                    std::string nuclide_name = zai::get_name_from(zai);
                     const auto val = vec(i);
-                    if(val > threshold){
-                        inv.insert(std::make_pair(nuclide_name, val));
+                    if(!(val > threshold)){
+                        continue;
                     }
+                    // the index of a nuclide is its position in ALL_ZAIS, the sink (and any other index) has no ZAI
+                    const int zai = (i < data::MAX_SIZE) ? data::ALL_ZAIS[i] : -1;
+                    inv.insert(std::make_pair(zai::get_name_from(zai), val));
                 }
 
                 return inv;
+            }
+
+            // The inventory of the next step, from the result of a step. It gives the same vector as
+            // vector_from_inventory(inventory_from_vector(vec)), without the maps and the names:
+            // only the values above zero are kept, and the sink is set to zero (it has no name).
+            // This needs the name of each nuclide to give its ZAI again (a test checks this).
+            template<typename T>
+            Eigen::VectorX<T> clean_between_steps(const Eigen::VectorX<T>& vec){
+                assert(data::ZAI_SIZE == vec.size());
+                Eigen::VectorX<T> next = Eigen::VectorX<T>::Zero(vec.size());
+                for(int i=0; i<data::MAX_SIZE; ++i){
+                    if(vec(i) > T()){
+                        next(i) = vec(i);
+                    }
+                }
+                return next;
             }
 
             template<typename T, template <typename> class Container>

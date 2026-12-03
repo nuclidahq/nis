@@ -158,19 +158,22 @@ namespace nis {
             }
 
             std::vector<core::ModelResult<T>> results;
-            core::BasicModel<T> step_model;
-            step_model.nuclides = model.nuclides;
+            // the inventory stays a vector between the steps, it is only made a map for the results
+            Eigen::VectorX<T> n = io::helpers::vector_from_inventory<T>(model.nuclides);
             for(const auto& step: time_steps(model)){
                 const T scale = flux_scale(step, spectrum_total);
-                step_model.dt = step.dt;
+                Eigen::VectorX<T> nt;
                 if(has_reactions && (scale > T(0))){
                     const Eigen::SparseMatrix<T> mat = decay_mat + reaction_mat * scale;
-                    results.push_back(compute_inventory<T>(step_model, mat, solver));
+                    nt = solve_reachable<T>(mat, n, step.dt, solver);
                 }
                 else{
-                    results.push_back(compute_inventory<T>(step_model, decay_mat, solver));
+                    nt = solve_reachable<T>(decay_mat, n, step.dt, solver);
                 }
-                step_model.nuclides = results.back().nuclides;
+                core::ModelResult<T> result;
+                result.nuclides = io::helpers::inventory_from_vector<T>(nt);
+                results.push_back(std::move(result));
+                n = io::helpers::clean_between_steps<T>(nt);
             }
             return results;
         }

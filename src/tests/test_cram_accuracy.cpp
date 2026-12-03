@@ -9,6 +9,7 @@
 #include <limits>
 #include <numeric>
 #include <random>
+#include <stdexcept>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -368,4 +369,18 @@ TEST_CASE( "CRAM48 with no time or no decay gives the atoms at the start" ) {
         REQUIRE( close(no_time(i), n0(i), 1e-13, 1e-30) );
         REQUIRE( close(stable(i), n0(i), 1e-13, 1e-30) );
     }
+}
+
+TEST_CASE( "CRAM48 throws if the LU decomposition fails (a rate that is not finite)" ) {
+    // before, the solver printed a message and gave a wrong result
+    for(const double bad: {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}){
+        const auto mat = make_matrix(3, {{0, 0, -bad}, {0, 1, bad}, {1, 1, -1e-3}, {1, 2, 1e-3}});
+        const Eigen::VectorXd n0 = Eigen::VectorXd::Constant(3, 1e20);
+        REQUIRE_THROWS_AS( core::cram48::solve<double>(mat, n0, 1.0), std::runtime_error );
+    }
+
+    // and the error gets to the caller of compute_steps
+    const auto mat = make_matrix(3, {{0, 0, -std::numeric_limits<double>::quiet_NaN()}});
+    const Eigen::VectorXd n0 = Eigen::VectorXd::Constant(3, 1e20);
+    REQUIRE_THROWS_AS( solver::solve_reachable<double>(mat, n0, 1.0, cram), std::runtime_error );
 }

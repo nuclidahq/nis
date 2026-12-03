@@ -63,7 +63,7 @@ namespace nis {
         // An inelastic level that breaks up is read as the reaction of its products (see breakup_reaction_mt).
         // A reaction with no heavy residual, e.g. C12 (n,n3a), gives the last secondary as the residual.
         // The residual state comes from MF=10 when the data has it, else it is the ground state.
-        const std::map<int, ReactionChange> REACTION_MAP = {
+        inline const std::map<int, ReactionChange> REACTION_MAP = {
             {16,  {0,  -1, {}}},                                  // (n,2n)
             {17,  {0,  -2, {}}},                                  // (n,3n)
             {22,  {-2, -4, {zai::ALPHA}}},                        // (n,na)
