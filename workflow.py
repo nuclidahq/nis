@@ -24,6 +24,7 @@ The results are in results/: <benchmark>-<reactions>+<decay>.csv for each run, a
 quantity). A run is done again only when its data changes.
 
 A reaction data file of an older version of the processing is made again (hours). --allow-old uses it as it is.
+--reprocess processes all the nuclides again (hours), and --force does the benchmark runs again.
 """
 
 import argparse
@@ -124,7 +125,11 @@ def _process(*arguments) -> list:
 
 
 def _run_options(args) -> list:
-    return ["-j", args.jobs, "--progress", args.progress] + (["--allow-old"] if args.allow_old else [])
+    options = ["-j", args.jobs, "--progress", args.progress]
+    options += ["--allow-old"] if args.allow_old else []
+    options += ["--force"] if args.reprocess else []
+    options += ["--work-dir", Path(args.work_dir).resolve()] if args.work_dir else []
+    return options
 
 
 def add_tools(plan: Plan) -> None:
@@ -291,6 +296,11 @@ def _add_options(p) -> None:
     p.add_argument("--allow-old", action="store_true",
                    help="use a reaction data file of an older version of the processing as it is")
     p.add_argument("--force", action="store_true", help="do the benchmark runs again, also if they are up to date")
+    p.add_argument("--reprocess", action="store_true",
+                   help="process all the nuclides of the reaction libraries (--reactions) again (NJOY and PREPRO: "
+                        "hours), also if the reaction data files are up to date")
+    p.add_argument("--work-dir", type=Path, default=None,
+                   help="the folder for the temporary files of the processing (default /dev/shm if there is one)")
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1,
                    help="cores (default: the number of cores)")
     p.add_argument("--progress", choices=ui.PROGRESS_MODES, default="auto",

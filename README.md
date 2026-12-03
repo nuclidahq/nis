@@ -144,7 +144,8 @@ python3 workflow.py compare --benchmark all --reactions jeff4    # results/<benc
 ```
 
 Each run is in `results/<benchmark>-<reactions>+<decay>.csv`, with the label `<reactions>+<decay>`, so the runs
-can not be mixed up. A run is done again only when its data changes (`--force`: all again). Other commands:
+can not be mixed up. A run is done again only when its data changes (`--force`: all again). `--reprocess`
+processes all the nuclides of the reaction libraries again (hours), and then does the runs again. Other commands:
 `test-data` (the files that the tests need), `test` (the C++ and the Python tests), `clean` (delete the results).
 `-j 8` sets the number of cores.
 

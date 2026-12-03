@@ -120,8 +120,12 @@ def _start_njoy(tools: Tools, material: Material, source: Path, work: Path, temp
     deck = decks.njoy(material.mat, temperature)
     (folder / "input").write_text(deck)
     log = open(folder / "stdout", "wb")
+    # One rustjoy thread: the run has many nuclides at the same time, and with the rustjoy default (a thread for
+    # each core) -j N gives about N x N threads. Set NJOY_THREADS to change it (the output does not change).
+    env = {**os.environ, "NJOY_THREADS": os.environ.get("NJOY_THREADS", "1")}
     with open(folder / "input") as stdin:
-        process = subprocess.Popen([str(tools.njoy)], cwd=folder, stdin=stdin, stdout=log, stderr=subprocess.STDOUT)
+        process = subprocess.Popen([str(tools.njoy)], cwd=folder, stdin=stdin, stdout=log, stderr=subprocess.STDOUT,
+                                   env=env)
     return process, log, time.perf_counter()
 
 

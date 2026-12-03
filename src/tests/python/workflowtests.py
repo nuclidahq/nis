@@ -139,6 +139,19 @@ class WorkflowTests(unittest.TestCase):
         # the fission benchmark needs the fission yields
         self.assertIn("data/jeff4.nfy", names)
 
+    def test_reprocess(self) -> None:
+        def options(*argv):
+            parser = workflow.argparse.ArgumentParser()
+            workflow._add_options(parser)
+            return [str(o) for o in workflow._run_options(parser.parse_args(list(argv)))]
+        self.assertNotIn("--force", options())
+        self.assertNotIn("--work-dir", options())
+        self.assertIn("--force", options("--reprocess"))
+        # --force of workflow.py does the benchmark runs again, not the processing
+        self.assertNotIn("--force", options("--force"))
+        given = options("--work-dir", "scratch")
+        self.assertEqual(Path(given[given.index("--work-dir") + 1]), Path("scratch").resolve())
+
     def test_up_to_date(self) -> None:
         folder = Path(tempfile.mkdtemp())
         data, target = folder / "data.reac", folder / "run.csv"

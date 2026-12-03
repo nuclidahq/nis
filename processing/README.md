@@ -97,8 +97,10 @@ The program checks that the output has the material and the 1102 group total cro
   PREPRO reads and writes many scratch files. Give another place with `--work-dir`.
 - **rustjoy for NJOY.** rustjoy gives the same tapes as NJOY2016, byte for byte, and it is faster. For the
   41 neutron files of the NJOY2016 tests, the NJOY deck of step 1 gives the same PENDF tape with both programs,
-  and takes 130 s with rustjoy and 273 s with NJOY2016 (one file at a time, 4 cores). Set `NJOY_THREADS` to
-  choose the number of threads of rustjoy (default: the number of cores; the output does not change).
+  and takes 130 s with rustjoy and 273 s with NJOY2016 (one file at a time, 4 cores).
+- **One rustjoy thread.** The processing runs rustjoy with `NJOY_THREADS=1`, because `-j` nuclides run at the same
+  time: with the rustjoy default (a thread for each core), `-j 10` gives about 100 threads on 10 cores. Set
+  `NJOY_THREADS` to change it (the output does not change).
 - **No extra NJOY tapes.** The NJOY deck does not write ASCII copies of the RECONR and UNRESR tapes (the
   UKAEA deck has two MODER steps for them). Nothing reads them, and NJOY is about 20% faster.
 - **PREPRO with -O2.** `tools` compiles PREPRO with `-O2` (the PREPRO makefile uses `-O0`). This is about 2 times
