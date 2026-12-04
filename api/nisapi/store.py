@@ -54,6 +54,14 @@ runs = sa.Table(
     sa.Column("error", sa.Text, nullable=True),
 )
 
+# one row for each new run, for the limit of runs in 24 hours: a deleted run is still counted
+run_log = sa.Table(
+    "run_log", metadata,
+    sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("user_id", sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, index=True),
+)
+
 SUMMARY = [runs.c.id, runs.c.name, runs.c.library, runs.c.status, runs.c.created_at,
            runs.c.started_at, runs.c.finished_at, runs.c.error]
 TOKEN_FIELDS = [tokens.c.id, tokens.c.kind, tokens.c.name, tokens.c.created_at, tokens.c.expires_at,
@@ -120,12 +128,20 @@ class Store:
             return _utc(conn.execute(sa.select(users).where(users.c.id == user_id)).mappings().first())
 
     def add_token(self, user_id: int, token: str, kind: str, name: Optional[str] = None,
-                  lifetime: Optional[timedelta] = None) -> dict:
+                  lifetime: Optional[timedelta] = None, keep_sessions: int = 20) -> dict:
+        """Add a token. For a session, the expired sessions of the user and the oldest ones over keep_sessions go."""
         token_id = uuid.uuid4().hex
         with self.engine.begin() as conn:
             conn.execute(tokens.insert().values(id=token_id, user_id=user_id, kind=kind, name=name,
                                                 token_hash=token_hash(token), created_at=now(),
                                                 expires_at=now() + lifetime if lifetime else None))
+            if kind == "session":
+                conn.execute(tokens.delete().where(tokens.c.user_id == user_id, tokens.c.expires_at <= now()))
+                old = list(conn.execute(sa.select(tokens.c.id).where(tokens.c.user_id == user_id,
+                                                                     tokens.c.kind == "session")
+                                        .order_by(tokens.c.created_at.desc()).offset(keep_sessions)).scalars())
+                if old:
+                    conn.execute(tokens.delete().where(tokens.c.id.in_(old)))
             return _utc(conn.execute(sa.select(*TOKEN_FIELDS).where(tokens.c.id == token_id)).mappings().first())
 
     def user_for_token(self, token: str) -> Optional[dict]:
@@ -153,6 +169,11 @@ class Store:
                                 .order_by(tokens.c.created_at.desc())).mappings().all()
         return [_utc(r) for r in rows]
 
+    def count_keys(self, user_id: int) -> int:
+        with self.engine.connect() as conn:
+            return conn.execute(sa.select(sa.func.count()).select_from(tokens).where(
+                tokens.c.user_id == user_id, tokens.c.kind == "key")).scalar_one()
+
     def delete_key(self, user_id: int, key_id: str) -> bool:
         with self.engine.begin() as conn:
             return conn.execute(tokens.delete().where(tokens.c.id == key_id, tokens.c.user_id == user_id,
@@ -165,6 +186,10 @@ class Store:
         with self.engine.begin() as conn:
             conn.execute(runs.insert().values(id=run_id, owner_id=owner_id, name=name, library=library,
                                               status="queued", created_at=now(), input=input))
+            conn.execute(run_log.insert().values(user_id=owner_id, created_at=now()))
+            # the log is only for the last 24 hours
+            conn.execute(run_log.delete().where(run_log.c.user_id == owner_id,
+                                                run_log.c.created_at < now() - timedelta(days=2)))
         return run_id
 
     def get(self, run_id: str, owner_id: Optional[int] = None) -> Optional[dict]:
@@ -185,27 +210,38 @@ class Store:
         with self.engine.begin() as conn:
             return conn.execute(runs.delete().where(runs.c.id == run_id, runs.c.owner_id == owner_id)).rowcount > 0
 
-    def counts(self, owner_id: int) -> tuple[int, int]:
-        """The active (queued or running) runs of a user, and the runs of the user in the last 24 hours."""
+    def counts(self, owner_id: int) -> tuple[int, int, int]:
+        """The active (queued or running) runs of a user, the new runs of the user in the last 24 hours (also the
+        deleted ones), and all the stored runs of the user."""
         with self.engine.connect() as conn:
             active = conn.execute(sa.select(sa.func.count()).select_from(runs).where(
                 runs.c.owner_id == owner_id, runs.c.status.in_(ACTIVE))).scalar_one()
-            day = conn.execute(sa.select(sa.func.count()).select_from(runs).where(
-                runs.c.owner_id == owner_id, runs.c.created_at >= now() - timedelta(days=1))).scalar_one()
-        return active, day
+            day = conn.execute(sa.select(sa.func.count()).select_from(run_log).where(
+                run_log.c.user_id == owner_id, run_log.c.created_at >= now() - timedelta(days=1))).scalar_one()
+            stored = conn.execute(sa.select(sa.func.count()).select_from(runs).where(
+                runs.c.owner_id == owner_id)).scalar_one()
+        return active, day, stored
 
     # ---- the queue and the workers ----
 
-    def unfinished(self) -> list[str]:
-        """The queued and running runs, the oldest first: after a restart they are run again."""
+    def queued(self) -> list[str]:
+        """The queued runs, the oldest first: after a restart they go in the queue again."""
         with self.engine.connect() as conn:
-            return list(conn.execute(sa.select(runs.c.id).where(runs.c.status.in_(ACTIVE))
+            return list(conn.execute(sa.select(runs.c.id).where(runs.c.status == "queued")
                                      .order_by(runs.c.created_at, runs.c.id)).scalars())
 
-    def requeue(self, run_id: str):
+    def fail_running(self, error: str) -> int:
+        """After a restart: the runs that were running fail (they are not run again: a run that stopped the server
+        would stop it again at each start)."""
         with self.engine.begin() as conn:
-            conn.execute(runs.update().where(runs.c.id == run_id)
-                         .values(status="queued", started_at=None, finished_at=None, result=None, error=None))
+            return conn.execute(runs.update().where(runs.c.status == "running")
+                                .values(status="failed", finished_at=now(), error=error)).rowcount
+
+    def requeue(self, run_id: str):
+        """A running run goes back in the queue (its worker stopped because of another run)."""
+        with self.engine.begin() as conn:
+            conn.execute(runs.update().where(runs.c.id == run_id, runs.c.status == "running")
+                         .values(status="queued", started_at=None))
 
     def start(self, run_id: str) -> Optional[dict]:
         """Set a queued run to running, and give its input. None if it is not queued (e.g. deleted)."""

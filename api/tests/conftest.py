@@ -37,7 +37,8 @@ def settings(tmp_path, reaction_data=True, **changes) -> Settings:
                  reaction_data=MINI / "reactions.reac" if reaction_data else None,
                  fission_yields=None, sf_yields=None,
                  database_url=f"sqlite:///{tmp_path / 'runs.db'}", workers=1,
-                 github_client_id="client-id", github_client_secret="client-secret")
+                 github_client_id="client-id", github_client_secret="client-secret",
+                 public_url="http://testserver")
     return dataclasses.replace(s, **changes)
 
 

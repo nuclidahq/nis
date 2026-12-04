@@ -160,9 +160,33 @@ all the output, line by line. `NO_COLOR=1` stops the colours.
 data of one library. Process the data first (see "Nuclear data" below), then build one image for each library:
 
 ```bash
-python3 docker/build_image.py --reactions jeff4 --decay jeff4          # image nis:jeff4+jeff4
-python3 docker/build_image.py --reactions tendl2025 --decay jeff4      # image nis:tendl2025+jeff4
+python3 docker/build_image.py --reactions jeff4 --decay jeff4          # image nis:jeff4-jeff4
+python3 docker/build_image.py --reactions tendl2025 --decay jeff4      # image nis:tendl2025-jeff4
 python3 docker/build_image.py --decay jeff311                          # decay only, image nis:decay-jeff311
+```
+
+The tag is `nis:<reactions>-<decay>`, because a Docker tag can not have a `+`. The label of the data in
+`library.json` (and in `GET /v1/library`) is `<reactions>+<decay>`, the same as the labels of the benchmark
+results. Give another tag with `--tag`, e.g. `--tag ghcr.io/<user>/nis:jeff4-jeff4`: the script stops before the
+build if the tag is not valid for Docker.
+
+**Build for a VM with another CPU.** Docker builds the image for the CPU of the machine that builds it. A Mac with
+Apple Silicon (M1 or later) makes a `linux/arm64` image, and on a VM with an Intel or AMD CPU (`linux/amd64`) it
+stops with `exec format error`. Then give the platform of the VM:
+
+```bash
+python3 docker/build_image.py --reactions jeff4 --decay jeff4 --platform linux/amd64
+```
+
+On a Mac, Docker then emulates the amd64 CPU (QEMU or Rosetta), so the build takes longer. A build on an amd64
+machine (e.g. a GitHub Actions runner) is faster. Do not build the image on a small VM: the C++ build and the
+reaction cache need more memory than the server.
+
+Then move the image to the VM, with a registry or with a file:
+
+```bash
+docker tag nis:jeff4-jeff4 ghcr.io/<user>/nis:jeff4-jeff4 && docker push ghcr.io/<user>/nis:jeff4-jeff4
+docker save nis:jeff4-jeff4 | gzip | ssh <vm> 'gunzip | docker load'      # or with no registry
 ```
 
 The build turns the reaction data into the binary cache with the `nis_cache` of the same build, so the cache
@@ -171,15 +195,15 @@ and the environment variables `NIS_DECAY_DATA`, `NIS_REACTION_DATA`, `NIS_FISSIO
 `NIS_SPONTANEOUS_YIELDS` give the files (`library.json` gives the names of the libraries):
 
 ```bash
-docker run --rm -v $PWD/examples:/in:ro nis:jeff4+jeff4 \
+docker run --rm -v $PWD/examples:/in:ro nis:jeff4-jeff4 \
     sh -c 'nis --decay-data $NIS_DECAY_DATA --reaction-data $NIS_REACTION_DATA --input /in/activate.inp'
 ```
 
 ## HTTP API
 
 The image starts the HTTP API ([api/](api)) on port 8000. Each server has the data of one library. The runs are in
-a queue: worker processes read the data one time and then do the runs. The runs and their results are in a database
-(SQLite in the volume `/var/lib/nis`, or PostgreSQL with `NIS_DATABASE_URL`).
+a queue: worker processes read the data when the server starts, and then do the runs. The runs and their results
+are in a database (SQLite in the volume `/var/lib/nis`, or PostgreSQL with `NIS_DATABASE_URL`).
 
 **Users.** The users log in with GitHub. Each user sees, runs and deletes only their own runs. The API keeps no
 passwords and no GitHub tokens: after the login it gives the browser a session cookie, and a user can make API keys
@@ -187,29 +211,62 @@ for scripts. Only the SHA-256 of each session and key is in the database.
 
 1. Make a GitHub OAuth app (GitHub, Settings, Developer settings, OAuth Apps). The callback URL is
    `<public URL>/auth/github/callback`, for example `https://nis.example.com/auth/github/callback`.
-2. Start the server with the client ID and the client secret of the app:
+2. Start the server with the client ID and the client secret of the app, and the public URL:
 
 ```bash
-docker run -d -p 8000:8000 -v nisruns:/var/lib/nis \
+docker run -d --name nis --restart unless-stopped --memory 3500m \
+    -p 127.0.0.1:8000:8000 -v nisruns:/var/lib/nis \
     -e NIS_GITHUB_CLIENT_ID=... -e NIS_GITHUB_CLIENT_SECRET=... \
-    -e NIS_PUBLIC_URL=https://nis.example.com -e NIS_ALLOWED_USERS=alice,bob \
-    -e NIS_WORKERS=4 nis:jeff4+jeff4
+    -e NIS_PUBLIC_URL=https://nis.example.com -e NIS_ALLOWED_USERS=12345678,alice \
+    -e NIS_WORKERS=1 nis:jeff4-jeff4
 ```
+
+3. Put a reverse proxy with HTTPS in front of it. The server gives plain HTTP: with no HTTPS, the cookies and the
+   API keys are sent as clear text. With [Caddy](https://caddyserver.com) on the VM, the file `/etc/caddy/Caddyfile`
+   is only this (Caddy gets the certificate itself), and you can also limit the request size there:
+
+```
+nis.example.com {
+    request_body {
+        max_size 2MB
+    }
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+`-p 127.0.0.1:8000:8000` makes the server available only to the proxy on the VM. Use a Docker volume (`nisruns`)
+for the database. A folder of the VM is also possible, but the user of the server (uid 1001) must own it.
+
+**Memory.** Each worker has the nuclear data in memory. For JEFF-4.0 that is about 1 GB for each worker (an
+estimate: measure it with `docker stats` after the first run). On a VM with 4 GB, use `NIS_WORKERS=1`, or 2 after you
+measure. `--memory` limits the memory of the container, so that the rest of the VM continues if the server uses too
+much. If a worker stops (no memory, or a run longer than `NIS_RUN_TIMEOUT`), its run fails, the other running runs
+are run one more time, and the server makes new workers. `GET /health` gives `starting` while the workers read the
+data, then `ok`, or the status 503 with the reason if the workers can not start (the runs then fail with the
+reason).
 
 | Variable | What | Default |
 |---|---|---|
 | `NIS_GITHUB_CLIENT_ID`, `NIS_GITHUB_CLIENT_SECRET` | the GitHub OAuth app (without them, only API keys work) | |
-| `NIS_PUBLIC_URL` | the URL that the users see. Give it behind a proxy with HTTPS: the cookies are then only for HTTPS | from the request |
-| `NIS_ALLOWED_USERS` | the GitHub logins that can log in, with commas | all GitHub users |
-| `NIS_MAX_ACTIVE_RUNS` | the most queued and running runs of a user at the same time (0: no limit) | 4 |
-| `NIS_MAX_RUNS_PER_DAY` | the most new runs of a user in 24 hours (0: no limit) | 500 |
-| `NIS_SESSION_DAYS` | the time of a session after the login | 30 |
+| `NIS_PUBLIC_URL` | the URL that the users see. Necessary for the GitHub login. With `https://`, the cookies are only for HTTPS | |
+| `NIS_ALLOWED_USERS` | the GitHub user ids or logins that can use the server, with commas. A user id is better: a login can change, and another person can then take it. The id of a login is at `https://api.github.com/users/<login>` | all GitHub users |
 | `NIS_WORKERS` | the number of runs at the same time (each worker has the data in memory) | 1 |
+| `NIS_MAX_ACTIVE_RUNS` | the most queued and running runs of a user at the same time | 4 |
+| `NIS_MAX_RUNS_PER_DAY` | the most new runs of a user in 24 hours (also the deleted ones) | 100 |
+| `NIS_MAX_STORED_RUNS` | the most runs of a user in the database | 1000 |
+| `NIS_MAX_KEYS` | the most API keys of a user | 50 |
+| `NIS_RUN_TIMEOUT` | the longest time of a run in s: a longer run is stopped | 600 |
+| `NIS_MAX_RESULT_VALUES` | the most nuclide values in the result of a run, in all the steps (250000 is about 6 MB) | 250000 |
+| `NIS_SESSION_DAYS` | the time of a session after the login | 30 |
 | `NIS_DATABASE_URL` | the database | SQLite in `/var/lib/nis` |
+
+For the limits, 0 is no limit. The allow list is checked for each request, so a user that you remove from the list
+can not use the server, also with a session or an API key from before. A request body is at most 2 MB.
 
 In a browser, go to `/auth/github/login`. After the login, the browser goes to the documentation of the API
 (`/docs`), where you can try each endpoint. For a script, make an API key (`POST /v1/keys`) and give it in the
-header `Authorization: Bearer <key>`. Over the limits, `POST /v1/runs` gives the status 429.
+header `Authorization: Bearer <key>`. Over the limits of active runs or runs in a day, `POST /v1/runs` gives the
+status 429; with too many stored runs or keys, 409.
 
 | Endpoint | What |
 |---|---|
@@ -235,12 +292,17 @@ The input of a run (the flux of a step in n/m^2/s, the spectrum in n/cm^2/s per 
 ```
 
 The result gives for each step the time, the flux, the nuclides over `threshold` atoms, the activity (Bq) and the
-decay heat (W). Run the API with no Docker, and its tests (with the small data of the tests and a fake GitHub):
+decay heat (W). After a restart of the server, the queued runs are run, and the runs that were running fail (submit
+them again).
+
+Run the API with no Docker, and its tests (with the small data of the tests and a fake GitHub). The binary cache
+`data/jeff4.nisreac` is made with `nis_cache` (see "Example" below), and for a login on your machine the callback
+URL of the GitHub app is `http://localhost:8000/auth/github/callback`:
 
 ```bash
 uv sync --group api
 NIS_DATA_DIR=data NIS_DECAY_DATA=data/jeff311.dec NIS_REACTION_DATA=data/jeff4.nisreac \
-    NIS_GITHUB_CLIENT_ID=... NIS_GITHUB_CLIENT_SECRET=... \
+    NIS_GITHUB_CLIENT_ID=... NIS_GITHUB_CLIENT_SECRET=... NIS_PUBLIC_URL=http://localhost:8000 \
     uv run --group api uvicorn --factory nisapi.app:create_app
 uv run --group api pytest api/tests
 ```

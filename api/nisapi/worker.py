@@ -4,6 +4,8 @@ A run in a separate process does not stop the API, and if NIS stops the process 
 """
 
 import logging
+import os
+import signal
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -11,7 +13,7 @@ from typing import Optional
 import pynis
 
 from .config import Settings
-from .schemas import RunInput
+from .schemas import MAX_NAME_LENGTH, RunInput
 from .store import Store
 
 log = logging.getLogger("nisapi.worker")
@@ -34,11 +36,14 @@ def canonical_nuclides(nuclides: dict) -> dict:
         _ALL_ZAIS = frozenset(pynis.data.ALL_ZAIS())
     out, unknown = {}, []
     for name, atoms in nuclides.items():
-        zai = pynis.zai.get_from_name(name) if name.strip() else -1
+        try:
+            zai = pynis.zai.get_from_name(name) if name.strip() and len(name) <= MAX_NAME_LENGTH else -1
+        except Exception:  # e.g. a number that is too large for the C++ code
+            zai = -1
         canonical = pynis.zai.get_name_from(zai) if zai in _ALL_ZAIS else None
         # get_from_name reads some wrong names as another nuclide (e.g. Co-60), so the name must come back the same
         if canonical is None or canonical.lower() != name.strip().lower():
-            unknown.append(name)
+            unknown.append(name[:MAX_NAME_LENGTH])
             continue
         if canonical in out:
             raise InputError(f"{canonical} is in the nuclides two times")
@@ -77,7 +82,7 @@ def load_data(settings: Settings) -> NisData:
 
 # ---- the calculation ----
 
-def calculate(data: NisData, run: RunInput) -> dict:
+def calculate(data: NisData, run: RunInput, max_values: int = 0) -> dict:
     """The result of a run (a dict of RunResult), the same as the nis program gives."""
     start = time.perf_counter()
     model = core.BasicModel()
@@ -95,6 +100,12 @@ def calculate(data: NisData, run: RunInput) -> dict:
         spectrum_total = sum(run.spectrum.values)
 
     results = core.compute_steps(model, data.decay_mat, reaction_mat, spectrum_total if reaction_mat is not None else None)
+
+    # a result that is too large for the database and the answers of the API
+    values = sum(sum(1 for v in r.nuclides.values() if v >= run.threshold) for r in results)
+    if max_values and values > max_values:
+        raise InputError(f"the result is too large ({values} nuclide values in all the steps, the limit is "
+                         f"{max_values}): give a larger threshold or fewer steps")
 
     steps, t = [], 0.0
     for i, (step, result) in enumerate(zip(run.steps, results), start=1):
@@ -119,27 +130,64 @@ def calculate(data: NisData, run: RunInput) -> dict:
 
 _data: Optional[NisData] = None
 _store: Optional[Store] = None
+_error: Optional[str] = None
+_timeout: float = 0.0
+_max_values: int = 0
 
 
 def init(settings: Settings):
-    """The initializer of a worker process: read the data one time."""
-    global _data, _store
+    """The initializer of a worker process: read the data one time.
+
+    An error does not stop the process (the pool would start a new process again and again): the runs then fail
+    with the error, and ping gives it to the API (for /health).
+    """
+    global _data, _store, _error, _timeout, _max_values
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    _store = Store(settings.database_url)
-    _data = load_data(settings)
+    # the workers do not need the secret of the login (spawn gives the environment of the API process)
+    os.environ.pop("NIS_GITHUB_CLIENT_SECRET", None)
+    _timeout = settings.run_timeout
+    _max_values = settings.max_result_values
+    try:
+        _store = Store(settings.database_url)
+        _data = load_data(settings)
+    except Exception as e:
+        log.exception("the worker can not start")
+        _error = f"the server can not read the nuclear data: {type(e).__name__}: {e}"
+
+
+def ping() -> bool:
+    """For the API: the worker started and has the data."""
+    if _error:
+        raise RuntimeError(_error)
+    return True
 
 
 def execute(run_id: str):
-    """Do one queued run, and write its result or its error to the database."""
+    """Do one queued run, and write its result or its error to the database.
+
+    A run longer than the timeout: SIGALRM stops the process (the calculation is in C++, so a Python exception can
+    not stop it). The API then sees that the worker stopped, and the run fails.
+    """
+    if _store is None:
+        raise RuntimeError(_error)
     run = _store.start(run_id)
     if run is None:
         return  # deleted, or done by another worker
+    if _error:
+        _store.finish(run_id, error=_error)
+        return
     try:
-        result = calculate(_data, RunInput.model_validate(run))
+        if _timeout > 0:
+            signal.signal(signal.SIGALRM, signal.SIG_DFL)
+            signal.setitimer(signal.ITIMER_REAL, _timeout)
+        try:
+            result = calculate(_data, RunInput.model_validate(run), _max_values)
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
     except InputError as e:
         _store.finish(run_id, error=str(e))
-    except Exception as e:  # an error of NIS: keep the worker
+    except Exception:  # an error of NIS: keep the worker, and do not give the details to the user
         log.exception("run %s failed", run_id)
-        _store.finish(run_id, error=f"internal error: {type(e).__name__}: {e}")
+        _store.finish(run_id, error="internal error in the calculation (the details are in the log of the server)")
     else:
         _store.finish(run_id, result=result)

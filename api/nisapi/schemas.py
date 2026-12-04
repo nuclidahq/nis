@@ -9,6 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 MAX_NUCLIDES = 5000
 MAX_STEPS = 1000
 MAX_GROUPS = 5000
+MAX_NAME_LENGTH = 20
+# the largest request body in bytes
+MAX_BODY = 2_000_000
 
 Status = Literal["queued", "running", "done", "failed"]
 
@@ -138,9 +141,11 @@ class User(BaseModel):
     avatar_url: Optional[str]
     created_at: datetime
     max_active_runs: int = Field(description="the most queued and running runs at the same time (0: no limit)")
-    max_runs_per_day: int = Field(description="the most new runs in 24 hours (0: no limit)")
+    max_runs_per_day: int = Field(description="the most new runs in 24 hours, also the deleted ones (0: no limit)")
+    max_stored_runs: int = Field(description="the most runs in the database (0: no limit)")
     active_runs: int
     runs_last_day: int
+    stored_runs: int
 
 
 class KeyCreate(BaseModel):

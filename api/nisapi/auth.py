@@ -51,7 +51,7 @@ def token_of(request: Request, credentials: Optional[HTTPAuthorizationCredential
 
 def _safe_next(path: Optional[str]) -> str:
     """Only a path of this server (no open redirect to another site)."""
-    if not path or not path.startswith("/") or path.startswith("//") or "\\" in path:
+    if not isinstance(path, str) or not path.startswith("/") or path.startswith("//") or "\\" in path:
         return "/docs"
     return path
 
@@ -61,13 +61,14 @@ def make_router(settings: Settings, store: Store, transport: Optional[httpx.Asyn
     router = APIRouter(prefix="/auth", tags=["login"])
 
     def base_url(request: Request) -> str:
+        # NIS_PUBLIC_URL (needed for the login), not the Host header of the request
         return (settings.public_url or str(request.base_url)).rstrip("/")
 
     def secure(request: Request) -> bool:
         return base_url(request).startswith("https://")
 
     def configured():
-        if not (settings.github_client_id and settings.github_client_secret):
+        if not settings.login_configured:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
                                 "the GitHub login is not configured (NIS_GITHUB_CLIENT_ID, NIS_GITHUB_CLIENT_SECRET)")
 
@@ -90,32 +91,22 @@ def make_router(settings: Settings, store: Store, transport: Optional[httpx.Asyn
         try:
             saved = json.loads(request.cookies.get(STATE_COOKIE, ""))
         except ValueError:
+            saved = None
+        if not isinstance(saved, dict):
             saved = {}
         if error:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"GitHub login: {error}")
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"GitHub login: {error[:100]}")
         if not code or not state or not secrets.compare_digest(state, str(saved.get("state", ""))):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "the login is not valid or too old: log in again")
 
-        async with httpx.AsyncClient(transport=transport, timeout=15) as client:
-            r = await client.post(GITHUB_TOKEN, headers={"Accept": "application/json"},
-                                  data={"client_id": settings.github_client_id,
-                                        "client_secret": settings.github_client_secret, "code": code,
-                                        "redirect_uri": f"{base_url(request)}/auth/github/callback"})
-            access = r.json().get("access_token") if r.status_code == 200 else None
-            if not access:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, "GitHub did not accept the login: log in again")
-            r = await client.get(GITHUB_USER, headers={"Authorization": f"Bearer {access}",
-                                                       "Accept": "application/vnd.github+json",
-                                                       "User-Agent": "nis-api"})
-            if r.status_code != 200:
-                raise HTTPException(status.HTTP_502_BAD_GATEWAY, "GitHub did not give the user")
-            gh = r.json()
+        gh = await _github_user(code, base_url(request))
         # the GitHub token is not kept: the API uses it only to know the user
 
-        if settings.allowed_users and gh["login"].lower() not in settings.allowed_users:
+        if not settings.allowed(gh["id"], gh["login"]):
             raise HTTPException(status.HTTP_403_FORBIDDEN, f"the GitHub user {gh['login']} can not use this server")
 
-        user = store.github_user(gh["id"], gh["login"], gh.get("name"), gh.get("avatar_url"))
+        text = lambda v: v[:200] if isinstance(v, str) else None  # noqa: E731
+        user = store.github_user(gh["id"], gh["login"][:100], text(gh.get("name")), text(gh.get("avatar_url")))
         token = new_token()
         lifetime = timedelta(days=settings.session_days)
         store.add_token(user["id"], token, "session", lifetime=lifetime)
@@ -124,6 +115,30 @@ def make_router(settings: Settings, store: Store, transport: Optional[httpx.Asyn
                             secure=secure(request), samesite="lax")
         response.delete_cookie(STATE_COOKIE, path="/auth")
         return response
+
+    async def _github_user(code: str, base: str) -> dict:
+        """The GitHub user of the code that GitHub gave to the callback."""
+        bad = HTTPException(status.HTTP_400_BAD_REQUEST, "GitHub did not accept the login: log in again")
+        try:
+            async with httpx.AsyncClient(transport=transport, timeout=15) as client:
+                r = await client.post(GITHUB_TOKEN, headers={"Accept": "application/json"},
+                                      data={"client_id": settings.github_client_id,
+                                            "client_secret": settings.github_client_secret, "code": code,
+                                            "redirect_uri": f"{base}/auth/github/callback"})
+                body = r.json() if r.status_code == 200 else {}
+                access = body.get("access_token") if isinstance(body, dict) else None
+                if not isinstance(access, str) or not access:
+                    raise bad
+                r = await client.get(GITHUB_USER, headers={"Authorization": f"Bearer {access}",
+                                                           "Accept": "application/vnd.github+json",
+                                                           "User-Agent": "nis-api"})
+                gh = r.json() if r.status_code == 200 else None
+        except (httpx.HTTPError, ValueError):
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "no answer from GitHub: log in again")
+        if (not isinstance(gh, dict) or not isinstance(gh.get("id"), int)
+                or not isinstance(gh.get("login"), str) or not gh["login"]):
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "GitHub did not give the user")
+        return gh
 
     @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="End the session of this browser")
     def logout(request: Request):

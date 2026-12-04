@@ -10,6 +10,8 @@ The interactive documentation is at /docs.
 """
 
 import logging
+import os
+import threading
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Optional
@@ -18,15 +20,59 @@ import httpx
 import pynis
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, Security, status
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 
 from . import __version__, auth, config
 from .runner import Runner
-from .schemas import Key, KeyCreate, KeyCreated, Library, Run, RunCreate, RunInput, RunList, Status, User
+from .schemas import MAX_BODY, Key, KeyCreate, KeyCreated, Library, Run, RunCreate, RunInput, RunList, Status, User
 from .store import Store
 from .worker import InputError, canonical_nuclides
 
 NOT_FOUND = "no run with this id"
+SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
+class BodyLimit:
+    """Stop a request with a body larger than MAX_BODY (also a body with no Content-Length) with the status 413."""
+
+    def __init__(self, app, limit: int = MAX_BODY):
+        self.app, self.limit = app, limit
+
+    def _too_large(self):
+        return JSONResponse({"detail": f"the request body is larger than {self.limit} bytes"}, status_code=413)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        length = dict(scope.get("headers") or []).get(b"content-length")
+        if length is not None and (not length.isdigit() or int(length) > self.limit):
+            return await self._too_large()(scope, receive, send)
+        received, stopped = 0, False
+
+        async def limited_receive():
+            nonlocal received, stopped
+            if stopped:
+                return {"type": "http.disconnect"}
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.limit:
+                    # answer now, and tell the app that the client is gone
+                    stopped = True
+                    await self._too_large()(scope, receive, send)
+                    return {"type": "http.disconnect"}
+            return message
+
+        async def guarded_send(message):
+            if not stopped:  # after the 413, the app does not answer
+                await send(message)
+
+        try:
+            await self.app(scope, limited_receive, guarded_send)
+        except Exception:
+            if not stopped:
+                raise
 
 
 def _check(settings: config.Settings, run: RunInput) -> RunInput:
@@ -47,12 +93,18 @@ def create_app(settings: Optional[config.Settings] = None,
     settings = settings or config.load()
     if settings.decay_data is None:
         raise RuntimeError(f"no decay data in {settings.data_dir}: set NIS_DATA_DIR or NIS_DECAY_DATA")
+    if settings.login_configured and not settings.public_url:
+        raise RuntimeError("set NIS_PUBLIC_URL (e.g. https://nis.example.com) for the GitHub login")
+    # the worker processes get the environment of this process: they do not need the secret of the login
+    os.environ.pop("NIS_GITHUB_CLIENT_SECRET", None)
     store = Store(settings.database_url)
+    # the limits of a user are checked and the run is added in one step (else many requests at the same time pass)
+    new_run_lock = threading.Lock()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-        if not (settings.github_client_id and settings.github_client_secret):
+        if not settings.login_configured:
             logging.getLogger("nisapi").warning("the GitHub login is not configured: only API keys work")
         runner = Runner(settings, store)
         runner.start()
@@ -66,6 +118,7 @@ def create_app(settings: Optional[config.Settings] = None,
     app = FastAPI(title="NIS API", version=__version__, lifespan=lifespan,
                   description="Nuclear inventory runs with NIS. Each server has the data of one library "
                               "(GET /v1/library). Log in at /auth/github/login, or give an API key.")
+    app.add_middleware(BodyLimit)
     app.include_router(auth.make_router(settings, store, github_transport))
 
     def current_user(request: Request,
@@ -74,11 +127,24 @@ def create_app(settings: Optional[config.Settings] = None,
         user = store.user_for_token(token) if token else None
         if user is None:
             raise auth._unauthorized() if not token else auth._unauthorized("the session or the key is not valid")
+        # the allow list can change after the login: check it for each request
+        if not settings.allowed(user["github_id"], user["login"]):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"the GitHub user {user['login']} can not use this server")
+        # the browser (cookie): a change must come from a page of this server (CSRF, also from another subdomain)
+        if credentials is None and request.method not in SAFE_METHODS:
+            origin = request.headers.get("origin")
+            expected = settings.public_url or str(request.base_url).rstrip("/")
+            if origin is not None and origin.rstrip("/") != expected:
+                raise HTTPException(status.HTTP_403_FORBIDDEN, "the request comes from another site")
         return user
 
     @app.get("/health", tags=["server"])
     def health(request: Request):
-        return {"status": "ok", "pending": request.app.state.runner.pending}
+        """ok, starting (the workers read the data) or error (503: the workers can not start)."""
+        runner = request.app.state.runner
+        if runner.error:
+            return JSONResponse({"status": "error", "error": runner.error}, status_code=503)
+        return {"status": "ok" if runner.ready else "starting", "pending": runner.pending}
 
     @app.get("/v1/library", response_model=Library, tags=["server"])
     def library():
@@ -93,14 +159,18 @@ def create_app(settings: Optional[config.Settings] = None,
 
     @app.get("/v1/me", response_model=User, tags=["user"])
     def me(user: dict = Depends(current_user)):
-        active, day = store.counts(user["id"])
+        active, day, stored = store.counts(user["id"])
         return User(**{k: user[k] for k in ("id", "login", "name", "avatar_url", "created_at")},
                     max_active_runs=settings.max_active_runs, max_runs_per_day=settings.max_runs_per_day,
-                    active_runs=active, runs_last_day=day)
+                    max_stored_runs=settings.max_stored_runs, active_runs=active, runs_last_day=day,
+                    stored_runs=stored)
 
     @app.post("/v1/keys", response_model=KeyCreated, status_code=status.HTTP_201_CREATED, tags=["user"])
     def create_key(body: KeyCreate, user: dict = Depends(current_user)):
         """Make an API key for scripts. The answer has the key: the API does not show it again."""
+        if settings.max_keys and store.count_keys(user["id"]) >= settings.max_keys:
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                f"you have {settings.max_keys} API keys, the limit: delete a key first")
         token = auth.new_token()
         lifetime = timedelta(days=body.expires_in_days) if body.expires_in_days else None
         key = store.add_token(user["id"], token, "key", name=body.name, lifetime=lifetime)
@@ -122,16 +192,22 @@ def create_app(settings: Optional[config.Settings] = None,
     def create_run(body: RunCreate, request: Request, response: Response, user: dict = Depends(current_user)):
         """Queue a run. The answer is at once, with the status queued: get the run again for the result."""
         run = _check(settings, body.input)
-        active, day = store.counts(user["id"])
-        if settings.max_active_runs and active >= settings.max_active_runs:
-            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
-                                f"you have {active} queued or running runs, the limit is {settings.max_active_runs}: "
-                                f"wait until one is finished", headers={"Retry-After": "10"})
-        if settings.max_runs_per_day and day >= settings.max_runs_per_day:
-            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
-                                f"you have {day} runs in the last 24 hours, the limit is {settings.max_runs_per_day}",
-                                headers={"Retry-After": "3600"})
-        run_id = store.create(user["id"], run.model_dump(mode="json"), library=settings.label, name=body.name)
+        with new_run_lock:
+            active, day, stored = store.counts(user["id"])
+            if settings.max_active_runs and active >= settings.max_active_runs:
+                raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                                    f"you have {active} queued or running runs, the limit is "
+                                    f"{settings.max_active_runs}: wait until one is finished",
+                                    headers={"Retry-After": "10"})
+            if settings.max_runs_per_day and day >= settings.max_runs_per_day:
+                raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                                    f"you have {day} new runs in the last 24 hours, the limit is "
+                                    f"{settings.max_runs_per_day}", headers={"Retry-After": "3600"})
+            if settings.max_stored_runs and stored >= settings.max_stored_runs:
+                raise HTTPException(status.HTTP_409_CONFLICT,
+                                    f"you have {stored} runs, the limit is {settings.max_stored_runs}: "
+                                    f"delete old runs first")
+            run_id = store.create(user["id"], run.model_dump(mode="json"), library=settings.label, name=body.name)
         request.app.state.runner.submit(run_id)
         response.headers["Location"] = f"/v1/runs/{run_id}"
         return store.get(run_id, user["id"])

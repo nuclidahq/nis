@@ -14,7 +14,7 @@
 #
 # Build with docker/build_image.py, or by hand:
 #
-#     docker build -f docker/Dockerfile --build-context nisdata=<folder> -t nis:<label> .
+#     docker build -f docker/Dockerfile --build-context nisdata=<folder> -t nis:<reactions>-<decay> .
 
 ARG UBUNTU_VERSION=24.04
 
@@ -49,11 +49,11 @@ RUN cmake -S . -B build/tools -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DBUI
     && cmake --build build/tools -j "$(nproc)"
 
 # pynis (pyproject.toml builds only the python module), with numpy and scipy, into /opt/venv
-RUN /opt/uv/bin/uv pip install --python /opt/venv/bin/python .
+RUN /opt/uv/bin/uv pip install --compile-bytecode --python /opt/venv/bin/python .
 
 # the HTTP API
 COPY api api
-RUN /opt/uv/bin/uv pip install --python /opt/venv/bin/python ./api
+RUN /opt/uv/bin/uv pip install --compile-bytecode --python /opt/venv/bin/python ./api
 
 # ---- data: the reaction cache, made with the nis_cache of this build ----
 FROM build AS data

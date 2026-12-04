@@ -19,7 +19,7 @@ from conftest import INPUT, check_expected, fake_github, login, settings, wait
 def test_library(client):
     lib = client.get("/v1/library").json()
     assert lib["has_reaction_data"] and not lib["has_fission_yields"]
-    assert client.get("/health").json()["status"] == "ok"
+    assert client.get("/health").json()["status"] in ("ok", "starting")
 
 
 def test_run(client):
@@ -62,6 +62,8 @@ def test_names_are_canonical(client):
     ({"input": {**INPUT, "nuclides": {"Xx99": 1}}}, "unknown nuclides: Xx99"),
     ({"input": {**INPUT, "nuclides": {"Co-60": 1}}}, "unknown nuclides: Co-60"),
     ({"input": {**INPUT, "nuclides": {"Co60": 1, "co60": 2}}}, "two times"),
+    ({"input": {**INPUT, "nuclides": {"9" * 20: 1}}}, "unknown nuclides"),
+    ({"input": {**INPUT, "nuclides": {"Co" + "9" * 30: 1}}}, "unknown nuclides"),
     ({}, "Field required"),
     ({"input": INPUT, "deck": "dt 10"}, "Extra inputs are not permitted"),
     ({"input": {**INPUT, "steps": []}}, "at least 1"),
@@ -126,8 +128,8 @@ def test_worker_killed(client):
     assert client.app.state.runner._pool is not pool
 
 
-def test_queued_runs_after_restart(tmp_path):
-    """A run that is queued (or running) when the API stops is run when it starts again."""
+def test_runs_after_restart(tmp_path):
+    """After a restart: a queued run is run, a running run fails (it could be the cause of the stop)."""
     s = settings(tmp_path)
     store = Store(s.database_url)
     alice = store.github_user(1001, "alice", None, None)  # the alice of the fake GitHub
@@ -137,7 +139,66 @@ def test_queued_runs_after_restart(tmp_path):
     store.dispose()
     with TestClient(create_app(s, fake_github())) as client:
         login(client, "code-alice")
-        for run_id in (queued, running):
-            run = wait(client, run_id)
-            assert run["status"] == "done", run["error"]
-            check_expected(run["result"]["steps"][0])
+        run = wait(client, queued)
+        assert run["status"] == "done", run["error"]
+        check_expected(run["result"]["steps"][0])
+        run = client.get(f"/v1/runs/{running}").json()
+        assert run["status"] == "failed" and "stopped during the run" in run["error"]
+
+
+def test_health_ready(client):
+    """The workers start with the API (not at the first run), then /health is ok."""
+    end = time.monotonic() + 60
+    while client.get("/health").json()["status"] != "ok":
+        assert time.monotonic() < end
+        time.sleep(0.1)
+
+
+def test_bad_data(tmp_path):
+    """Workers that can not read the data: the runs fail with the reason, and /health gives 503."""
+    bad = tmp_path / "bad.dec"
+    bad.write_text("not ENDF\n")
+    with TestClient(create_app(settings(tmp_path, decay_data=bad), fake_github())) as client:
+        login(client)
+        r = client.post("/v1/runs", json={"input": INPUT})
+        assert r.status_code == 202
+        run = wait(client, r.json()["id"], timeout=60)
+        assert run["status"] == "failed" and "can not read the nuclear data" in run["error"]
+        health = client.get("/health")
+        assert health.status_code == 503 and "nuclear data" in health.json()["error"]
+
+
+def test_timeout(tmp_path):
+    """A run longer than the timeout is stopped, and the next runs work."""
+    with TestClient(create_app(settings(tmp_path, run_timeout=0.002), fake_github())) as client:
+        login(client)
+        long = {"input": {**INPUT, "steps": [{"dt": 3600}] * 1000, "threshold": 1e15}}
+        run = wait(client, client.post("/v1/runs", json=long).json()["id"])
+        assert run["status"] == "failed" and "took more than 0.002 s" in run["error"]
+    with TestClient(create_app(settings(tmp_path, run_timeout=60), fake_github())) as client:
+        login(client)
+        run = wait(client, client.post("/v1/runs", json={"input": INPUT}).json()["id"])
+        assert run["status"] == "done", run["error"]
+
+
+def test_result_too_large(tmp_path):
+    with TestClient(create_app(settings(tmp_path, max_result_values=1000), fake_github())) as client:
+        login(client)
+        body = {"input": {**INPUT, "steps": [{"dt": 3600}] * 1000, "threshold": 0}}
+        run = wait(client, client.post("/v1/runs", json=body).json()["id"])
+        assert run["status"] == "failed" and "the result is too large" in run["error"]
+        run = wait(client, client.post("/v1/runs", json={"input": INPUT}).json()["id"])
+        assert run["status"] == "done"
+
+
+def test_body_limit(client):
+    big = b'{"input": {"nuclides": {"Co59": 1}, "steps": [{"dt": 1}], "pad": "' + b"x" * 3_000_000 + b'"}}'
+    r = client.post("/v1/runs", content=big, headers={"Content-Type": "application/json"})
+    assert r.status_code == 413
+
+    def chunks():  # no Content-Length
+        yield big[:1_500_000]
+        yield big[1_500_000:]
+    r = client.post("/v1/runs", content=chunks(), headers={"Content-Type": "application/json"})
+    assert r.status_code == 413
+    assert client.post("/v1/runs", json={"input": INPUT}).status_code == 202
