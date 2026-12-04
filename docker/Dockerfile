@@ -51,6 +51,10 @@ RUN cmake -S . -B build/tools -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DBUI
 # pynis (pyproject.toml builds only the python module), with numpy and scipy, into /opt/venv
 RUN /opt/uv/bin/uv pip install --python /opt/venv/bin/python .
 
+# the HTTP API
+COPY api api
+RUN /opt/uv/bin/uv pip install --python /opt/venv/bin/python ./api
+
 # ---- data: the reaction cache, made with the nis_cache of this build ----
 FROM build AS data
 
@@ -68,7 +72,8 @@ RUN set -eu; mkdir -p /data; \
 # ---- runtime: python, pynis, the programs and the data ----
 FROM ubuntu:${UBUNTU_VERSION} AS runtime
 
-RUN useradd --create-home --uid 1001 nis
+RUN useradd --create-home --uid 1001 nis \
+    && mkdir -p /var/lib/nis && chown nis:nis /var/lib/nis
 
 # the data before the code: the data layer is the large one, and it does not change when only the code changes
 COPY --from=data /data /opt/nis/data
@@ -83,10 +88,18 @@ ENV PATH=/opt/venv/bin:$PATH \
     NIS_REACTION_DATA=/opt/nis/data/reactions.nisreac \
     NIS_FISSION_YIELDS=/opt/nis/data/yields.nfy \
     NIS_SPONTANEOUS_YIELDS=/opt/nis/data/yields.sfy \
+    NIS_DATABASE_URL=sqlite:////var/lib/nis/runs.db \
+    NIS_WORKERS=1 \
     PYTHONUNBUFFERED=1
 
 USER nis
 WORKDIR /home/nis
 
-# for now the image has no web service: it runs nis or python. The API will be the default command.
-CMD ["python", "-c", "import json, pynis; print(json.load(open('/opt/nis/data/library.json')))"]
+# the database of runs (SQLite): keep it in a volume
+VOLUME /var/lib/nis
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+
+# the HTTP API: one uvicorn process (the queue of runs is in it), NIS_WORKERS calculations at the same time
+CMD ["uvicorn", "--factory", "nisapi.app:create_app", "--host", "0.0.0.0", "--port", "8000"]

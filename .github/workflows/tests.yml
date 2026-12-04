@@ -76,6 +76,9 @@ jobs:
       - name: Python tests (fast)
         run: uv run pytest -v -m "not slow" src/tests/python/testsuite.py
 
+      - name: HTTP API tests
+        run: uv run --group api pytest -v api/tests
+
   processing:
     name: Data processing (NJOY and PREPRO)
     runs-on: ubuntu-latest

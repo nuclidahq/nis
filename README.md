@@ -175,6 +175,76 @@ docker run --rm -v $PWD/examples:/in:ro nis:jeff4+jeff4 \
     sh -c 'nis --decay-data $NIS_DECAY_DATA --reaction-data $NIS_REACTION_DATA --input /in/activate.inp'
 ```
 
+## HTTP API
+
+The image starts the HTTP API ([api/](api)) on port 8000. Each server has the data of one library. The runs are in
+a queue: worker processes read the data one time and then do the runs. The runs and their results are in a database
+(SQLite in the volume `/var/lib/nis`, or PostgreSQL with `NIS_DATABASE_URL`).
+
+**Users.** The users log in with GitHub. Each user sees, runs and deletes only their own runs. The API keeps no
+passwords and no GitHub tokens: after the login it gives the browser a session cookie, and a user can make API keys
+for scripts. Only the SHA-256 of each session and key is in the database.
+
+1. Make a GitHub OAuth app (GitHub, Settings, Developer settings, OAuth Apps). The callback URL is
+   `<public URL>/auth/github/callback`, for example `https://nis.example.com/auth/github/callback`.
+2. Start the server with the client ID and the client secret of the app:
+
+```bash
+docker run -d -p 8000:8000 -v nisruns:/var/lib/nis \
+    -e NIS_GITHUB_CLIENT_ID=... -e NIS_GITHUB_CLIENT_SECRET=... \
+    -e NIS_PUBLIC_URL=https://nis.example.com -e NIS_ALLOWED_USERS=alice,bob \
+    -e NIS_WORKERS=4 nis:jeff4+jeff4
+```
+
+| Variable | What | Default |
+|---|---|---|
+| `NIS_GITHUB_CLIENT_ID`, `NIS_GITHUB_CLIENT_SECRET` | the GitHub OAuth app (without them, only API keys work) | |
+| `NIS_PUBLIC_URL` | the URL that the users see. Give it behind a proxy with HTTPS: the cookies are then only for HTTPS | from the request |
+| `NIS_ALLOWED_USERS` | the GitHub logins that can log in, with commas | all GitHub users |
+| `NIS_MAX_ACTIVE_RUNS` | the most queued and running runs of a user at the same time (0: no limit) | 4 |
+| `NIS_MAX_RUNS_PER_DAY` | the most new runs of a user in 24 hours (0: no limit) | 500 |
+| `NIS_SESSION_DAYS` | the time of a session after the login | 30 |
+| `NIS_WORKERS` | the number of runs at the same time (each worker has the data in memory) | 1 |
+| `NIS_DATABASE_URL` | the database | SQLite in `/var/lib/nis` |
+
+In a browser, go to `/auth/github/login`. After the login, the browser goes to the documentation of the API
+(`/docs`), where you can try each endpoint. For a script, make an API key (`POST /v1/keys`) and give it in the
+header `Authorization: Bearer <key>`. Over the limits, `POST /v1/runs` gives the status 429.
+
+| Endpoint | What |
+|---|---|
+| `GET /auth/github/login` | log in with GitHub (`?next=/path`: where to go after the login) |
+| `POST /auth/logout` | end the session of the browser |
+| `GET /v1/me` | the user, the limits and the runs in use |
+| `POST /v1/keys`, `GET /v1/keys`, `DELETE /v1/keys/{id}` | the API keys of the user (`{"name": ..., "expires_in_days": ...}`) |
+| `POST /v1/runs` | queue a run: `{"name": ..., "input": {...}}` |
+| `GET /v1/runs/{id}` | the run: status (`queued`, `running`, `done`, `failed`), input, result or error |
+| `GET /v1/runs` | the runs of the user, the newest first (`limit`, `offset`, `status`) |
+| `DELETE /v1/runs/{id}` | delete a run (not when it is running) |
+| `GET /v1/library` | the libraries of this server (no login) |
+| `GET /health` | for the health check (no login) |
+
+The input of a run (the flux of a step in n/m^2/s, the spectrum in n/cm^2/s per group, the group bounds in eV):
+
+```json
+{"name": "Co59, 1 hour",
+ "input": {"nuclides": {"Co59": 1e24},
+           "steps": [{"dt": 3600, "flux": 1e17}, {"dt": 86400, "flux": 0}],
+           "spectrum": {"energies": [0, 10, 20], "values": [5e15, 1e15]},
+           "threshold": 1e10}}
+```
+
+The result gives for each step the time, the flux, the nuclides over `threshold` atoms, the activity (Bq) and the
+decay heat (W). Run the API with no Docker, and its tests (with the small data of the tests and a fake GitHub):
+
+```bash
+uv sync --group api
+NIS_DATA_DIR=data NIS_DECAY_DATA=data/jeff311.dec NIS_REACTION_DATA=data/jeff4.nisreac \
+    NIS_GITHUB_CLIENT_ID=... NIS_GITHUB_CLIENT_SECRET=... \
+    uv run --group api uvicorn --factory nisapi.app:create_app
+uv run --group api pytest api/tests
+```
+
 ## Nuclear data
 
 The nuclear data is not in git. [processing/process.py](processing/process.py) downloads it from the
