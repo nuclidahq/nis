@@ -154,6 +154,27 @@ processing of a library, a progress bar for all the nuclides and a line for each
 its time). At the end, a summary. `--progress plain` (and any output that is not a terminal, for example CI) gives
 all the output, line by line. `NO_COLOR=1` stops the colours.
 
+## Docker image
+
+[docker/Dockerfile](docker/Dockerfile) makes an image with `pynis`, the `nis` and `nis_cache` programs, and the
+data of one library. Process the data first (see "Nuclear data" below), then build one image for each library:
+
+```bash
+python3 docker/build_image.py --reactions jeff4 --decay jeff4          # image nis:jeff4+jeff4
+python3 docker/build_image.py --reactions tendl2025 --decay jeff4      # image nis:tendl2025+jeff4
+python3 docker/build_image.py --decay jeff311                          # decay only, image nis:decay-jeff311
+```
+
+The build turns the reaction data into the binary cache with the `nis_cache` of the same build, so the cache
+version is always correct. The image does not process data (no NJOY or PREPRO). The data is in `/opt/nis/data`,
+and the environment variables `NIS_DECAY_DATA`, `NIS_REACTION_DATA`, `NIS_FISSION_YIELDS` and
+`NIS_SPONTANEOUS_YIELDS` give the files (`library.json` gives the names of the libraries):
+
+```bash
+docker run --rm -v $PWD/examples:/in:ro nis:jeff4+jeff4 \
+    sh -c 'nis --decay-data $NIS_DECAY_DATA --reaction-data $NIS_REACTION_DATA --input /in/activate.inp'
+```
+
 ## Nuclear data
 
 The nuclear data is not in git. [processing/process.py](processing/process.py) downloads it from the

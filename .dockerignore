@@ -1,0 +1,9 @@
+# The build needs only the C++ and Python sources. The data goes in through the "nisdata" context.
+*
+!CMakeLists.txt
+!pyproject.toml
+!.VERSION
+!README.md
+!src
+!docker/setup_local_deps.sh
+**/__pycache__
