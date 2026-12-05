@@ -20,9 +20,13 @@ set_target_properties(${NIS_PY_NAME}
                       LIBRARY_OUTPUT_DIRECTORY ${PY_OUTPUT_DIR}
                       ARCHIVE_OUTPUT_DIRECTORY ${PY_OUTPUT_DIR}
                       RUNTIME_OUTPUT_DIRECTORY ${PY_OUTPUT_DIR}
-                      INTERPROCEDURAL_OPTIMIZATION ON
                       CXX_VISIBILITY_PRESET "hidden"
                       CUDA_VISIBILITY_PRESET "hidden")
+
+# link time optimisation, not on Windows: clang-cl needs lld for it
+if(NOT MSVC)
+    set_target_properties(${NIS_PY_NAME} PROPERTIES INTERPROCEDURAL_OPTIMIZATION ON)
+endif()
 
 # a pip or uv build (scikit-build-core) puts the module at the top of the wheel
 if(SKBUILD)

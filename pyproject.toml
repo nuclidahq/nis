@@ -61,6 +61,10 @@ test-command = "python -c \"import pynis; print(pynis.__file__)\""
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
 
+[tool.cibuildwheel.windows.environment]
+# clang-cl, because MSVC does not compile ENDFtk
+SKBUILD_CMAKE_ARGS = "-T;ClangCL"
+
 [tool.cibuildwheel.macos.environment]
 # std::optional and std::variant need macOS 10.14 or later
 MACOSX_DEPLOYMENT_TARGET = "11.0"

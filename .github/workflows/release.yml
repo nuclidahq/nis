@@ -75,11 +75,12 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
           cmake --build build -j 4
 
-      # the C++ runtime is linked in (/MT), so the programs need no Visual C++ redistributable
+      # clang-cl (-T ClangCL), because MSVC does not compile ENDFtk. The C++ runtime is linked in (/MT),
+      # so the programs need no Visual C++ redistributable
       - name: Build (Windows)
         if: runner.os == 'Windows'
         run: |
-          cmake -S . -B build -A x64 -DBUILD_TESTS=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake -S . -B build -A x64 -T ClangCL -DBUILD_TESTS=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           cmake --build build --config Release -j 4
 
       - name: Package
@@ -126,6 +127,9 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: bash docker/setup_local_deps.sh
+
+      # cibuildwheel uses uv (build-frontend in pyproject.toml)
+      - uses: astral-sh/setup-uv@v6
 
       # the Python versions and the platforms are in pyproject.toml, [tool.cibuildwheel]
       - uses: pypa/cibuildwheel@v4.3.5
