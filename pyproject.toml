@@ -68,3 +68,5 @@ SKBUILD_CMAKE_ARGS = "-T;ClangCL"
 [tool.cibuildwheel.macos.environment]
 # std::optional and std::variant need macOS 10.14 or later
 MACOSX_DEPLOYMENT_TARGET = "11.0"
+# ENDFtk needs much memory to compile: more jobs than cores make the macOS runners swap
+CMAKE_BUILD_PARALLEL_LEVEL = "3"

@@ -12,6 +12,10 @@ git clone https://gitlab.com/libeigen/eigen.git
 git clone https://github.com/njoy/ENDFtk.git
 cd ENDFtk
 git checkout v1.1.0
+# Windows: make the MF7 index ranges from pointers. The code uses std::array iterators, which are
+# plain pointers with GCC and Clang but a different type for each array size with the MSVC library.
+perl -pi -e 's/make_subrange\(indices\.begin\(\), indices\.end\(\)\)/make_subrange(indices.data(), indices.data() + indices.size())/' \
+    src/ENDFtk/section/7/4/ScatteringLawConstants.hpp
 cd ..
 
 # ENDFtk deps
