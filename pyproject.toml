@@ -16,8 +16,6 @@ plot = ["matplotlib"]
 
 [dependency-groups]
 dev = ["pytest", "matplotlib", "mpmath"]
-# the HTTP API (api/) and its tests: uv sync --group api
-api = ["nisapi[test]"]
 
 [tool.scikit-build]
 minimum-version = "build-system.requires"
@@ -40,7 +38,6 @@ regex = "(?P<value>\\d+\\.\\d+\\.\\d+)"
 markers = ["slow: long tests (the FNS benchmark and the nis program), skip them with -m 'not slow'"]
 
 [tool.uv]
-sources = { nisapi = { path = "api", editable = true } }
 # build pynis again when the C++ code changes, not only when the version changes
 cache-keys = [
     { file = "pyproject.toml" },
