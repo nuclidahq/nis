@@ -47,3 +47,20 @@ cache-keys = [
     { file = "src/**/*.cpp" },
     { file = "src/**/*.hpp" },
 ]
+
+# Wheels for a release (.github/workflows/release.yml). The C++ dependencies must be in
+# dependencies/ before the build: bash docker/setup_local_deps.sh
+[tool.cibuildwheel]
+# the latest CPython versions only
+build = ["cp312-*", "cp313-*", "cp314-*", "cp315-*"]
+skip = ["*-musllinux_*", "*-win32", "*_i686"]
+build-frontend = "build[uv]"
+test-command = "python -c \"import pynis; print(pynis.__file__)\""
+
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux_2_28"
+manylinux-aarch64-image = "manylinux_2_28"
+
+[tool.cibuildwheel.macos.environment]
+# std::optional and std::variant need macOS 10.14 or later
+MACOSX_DEPLOYMENT_TARGET = "11.0"

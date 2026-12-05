@@ -1,0 +1,165 @@
+# Builds the nis programs and the pynis wheels for Linux, Windows and macOS.
+# Push a tag (for example v1.0.0) to make a GitHub release with them. The tag must match .VERSION.
+# Run it by hand (workflow_dispatch) to check the builds without a release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag must match .VERSION
+        id: version
+        run: |
+          version=$(tr -d '[:space:]' < .VERSION)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match .VERSION ($version). Use the tag v$version."
+            exit 1
+          fi
+
+  cli:
+    name: CLI (${{ matrix.platform }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, platform: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, platform: linux-aarch64 }
+          - { os: windows-latest, platform: windows-x86_64 }
+          - { os: macos-latest, platform: macos-arm64 }
+          - { os: macos-15-intel, platform: macos-x86_64 }
+    env:
+      NAME: nis-${{ needs.version.outputs.version }}-${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the dependencies
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: dependencies
+          key: deps-${{ runner.os }}-${{ hashFiles('docker/setup_local_deps.sh') }}
+
+      - name: Get the dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bash docker/setup_local_deps.sh
+
+      # in a manylinux container (glibc 2.28), so the programs run on most Linux systems
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/io" -w /io "quay.io/pypa/manylinux_2_28_$(uname -m)" bash -c '
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF \
+              -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" &&
+            cmake --build build -j 4'
+          sudo chown -R "$(id -u):$(id -g)" build
+
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          cmake --build build -j 4
+
+      # the C++ runtime is linked in (/MT), so the programs need no Visual C++ redistributable
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cmake -S . -B build -A x64 -DBUILD_TESTS=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake --build build --config Release -j 4
+
+      - name: Package
+        run: |
+          mkdir "$NAME"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cp build/bin/Release/{nis,nis_cache,input_writer}.exe "$NAME/"
+          else
+            cp -L build/bin/{nis,nis_cache,input_writer} "$NAME/"
+          fi
+          cp README.md "$NAME/"
+          "$NAME/nis" --help
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            7z a "$NAME.zip" "$NAME"
+          else
+            tar -czf "$NAME.tar.gz" "$NAME"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.platform }}
+          path: ${{ env.NAME }}.*
+          if-no-files-found: error
+
+  wheels:
+    name: Wheels (${{ matrix.os }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the dependencies
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: dependencies
+          key: deps-${{ runner.os }}-${{ hashFiles('docker/setup_local_deps.sh') }}
+
+      - name: Get the dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: bash docker/setup_local_deps.sh
+
+      # the Python versions and the platforms are in pyproject.toml, [tool.cibuildwheel]
+      - uses: pypa/cibuildwheel@v4.3.5
+        with:
+          output-dir: wheelhouse
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    if: github.ref_type == 'tag'
+    needs: [version, cli, wheels]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "NIS ${{ needs.version.outputs.version }}" \
+            --generate-notes

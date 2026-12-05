@@ -456,6 +456,25 @@ and on each pull request:
 CI does not make the reaction data (it takes hours), so the tests that need it are skipped there.
 Run them on your machine before you push a change to the physics.
 
+### Releases
+
+[.github/workflows/release.yml](.github/workflows/release.yml) makes a GitHub release when you push a tag `vX.Y.Z`.
+The tag must match `.VERSION`. The release has:
+
+- the programs `nis`, `nis_cache` and `input_writer`, for Linux (x86_64, aarch64), Windows (x86_64)
+  and macOS (arm64, x86_64),
+- the `pynis` wheels for CPython 3.12 to 3.15 on the same platforms (see `[tool.cibuildwheel]` in `pyproject.toml`),
+- `SHA256SUMS.txt`.
+
+To make a release, change `.VERSION`, merge to `main`, then tag `main`:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+To check the builds without a release, run the workflow by hand (Actions, release, Run workflow).
+
 ## Benchmarks
 
 All the benchmarks are in [benchmarks/](benchmarks), in one standard format for all types of benchmark
