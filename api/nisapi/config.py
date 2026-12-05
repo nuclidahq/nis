@@ -27,12 +27,16 @@ class Settings:
     github_client_secret: str = ""
     # the URL of the API as the users see it (e.g. https://nis.example.com): needed for the GitHub login
     public_url: Optional[str] = None
-    # the GitHub logins or GitHub user ids (numbers) that can use the server (none: all GitHub users).
+    # the GitHub logins or GitHub user ids (numbers) that can always use the server (e.g. the administrator).
     # An id is better: a login can change, and another person can then take the old login.
     allowed_users: frozenset = frozenset()
-    # the limits of each user (0: no limit)
+    # True: only the users in allowed_users and the invited users (python -m nisapi.admin invite) can log in.
+    # False with no allowed_users: all GitHub users can log in.
+    invite_only: bool = True
+    # the limits of each user (0: no limit). The month is the calendar month in UTC.
     max_active_runs: int = 4
     max_runs_per_day: int = 100
+    max_runs_per_month: int = 1000
     max_stored_runs: int = 1000
     max_keys: int = 50
     session_days: int = 30
@@ -53,9 +57,14 @@ class Settings:
     def login_configured(self) -> bool:
         return bool(self.github_client_id and self.github_client_secret)
 
+    @property
+    def open(self) -> bool:
+        """All GitHub users can use the server (no invites)."""
+        return not self.invite_only and not self.allowed_users
+
     def allowed(self, github_id: int, login: str) -> bool:
-        """If the GitHub user can use the server."""
-        return not self.allowed_users or str(github_id) in self.allowed_users or login.lower() in self.allowed_users
+        """If the GitHub user is in allowed_users (the invites in the database are not in this check)."""
+        return str(github_id) in self.allowed_users or login.lower() in self.allowed_users
 
     @property
     def label(self) -> str:
@@ -77,8 +86,10 @@ def load() -> Settings:
         public_url=(os.environ.get("NIS_PUBLIC_URL") or "").rstrip("/") or None,
         allowed_users=frozenset(u.strip().lower() for u in os.environ.get("NIS_ALLOWED_USERS", "").split(",")
                                 if u.strip()),
+        invite_only=os.environ.get("NIS_INVITE_ONLY", "true").strip().lower() not in ("0", "false", "no", "off"),
         max_active_runs=int(os.environ.get("NIS_MAX_ACTIVE_RUNS", "4")),
         max_runs_per_day=int(os.environ.get("NIS_MAX_RUNS_PER_DAY", "100")),
+        max_runs_per_month=int(os.environ.get("NIS_MAX_RUNS_PER_MONTH", "1000")),
         max_stored_runs=int(os.environ.get("NIS_MAX_STORED_RUNS", "1000")),
         max_keys=int(os.environ.get("NIS_MAX_KEYS", "50")),
         session_days=int(os.environ.get("NIS_SESSION_DAYS", "30")),

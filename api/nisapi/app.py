@@ -20,13 +20,13 @@ import httpx
 import pynis
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, Security, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials
 
 from . import __version__, auth, config
 from .runner import Runner
 from .schemas import MAX_BODY, Key, KeyCreate, KeyCreated, Library, Run, RunCreate, RunInput, RunList, Status, User
-from .store import Store
+from .store import Store, next_month_start, now
 from .worker import InputError, canonical_nuclides
 
 NOT_FOUND = "no run with this id"
@@ -127,9 +127,9 @@ def create_app(settings: Optional[config.Settings] = None,
         user = store.user_for_token(token) if token else None
         if user is None:
             raise auth._unauthorized() if not token else auth._unauthorized("the session or the key is not valid")
-        # the allow list can change after the login: check it for each request
-        if not settings.allowed(user["github_id"], user["login"]):
-            raise HTTPException(status.HTTP_403_FORBIDDEN, f"the GitHub user {user['login']} can not use this server")
+        # the allow list and the invites can change after the login: check them for each request
+        if not auth.may_use(settings, store, user["github_id"], user["login"]):
+            raise auth.forbidden(user["login"])
         # the browser (cookie): a change must come from a page of this server (CSRF, also from another subdomain)
         if credentials is None and request.method not in SAFE_METHODS:
             origin = request.headers.get("origin")
@@ -137,6 +137,10 @@ def create_app(settings: Optional[config.Settings] = None,
             if origin is not None and origin.rstrip("/") != expected:
                 raise HTTPException(status.HTTP_403_FORBIDDEN, "the request comes from another site")
         return user
+
+    @app.get("/", include_in_schema=False)
+    def root():
+        return RedirectResponse("/docs")
 
     @app.get("/health", tags=["server"])
     def health(request: Request):
@@ -159,10 +163,11 @@ def create_app(settings: Optional[config.Settings] = None,
 
     @app.get("/v1/me", response_model=User, tags=["user"])
     def me(user: dict = Depends(current_user)):
-        active, day, stored = store.counts(user["id"])
+        active, day, month, stored = store.counts(user["id"])
         return User(**{k: user[k] for k in ("id", "login", "name", "avatar_url", "created_at")},
                     max_active_runs=settings.max_active_runs, max_runs_per_day=settings.max_runs_per_day,
-                    max_stored_runs=settings.max_stored_runs, active_runs=active, runs_last_day=day,
+                    max_runs_per_month=settings.max_runs_per_month, max_stored_runs=settings.max_stored_runs,
+                    active_runs=active, runs_last_day=day, runs_this_month=month, month_ends_at=next_month_start(),
                     stored_runs=stored)
 
     @app.post("/v1/keys", response_model=KeyCreated, status_code=status.HTTP_201_CREATED, tags=["user"])
@@ -193,7 +198,7 @@ def create_app(settings: Optional[config.Settings] = None,
         """Queue a run. The answer is at once, with the status queued: get the run again for the result."""
         run = _check(settings, body.input)
         with new_run_lock:
-            active, day, stored = store.counts(user["id"])
+            active, day, month, stored = store.counts(user["id"])
             if settings.max_active_runs and active >= settings.max_active_runs:
                 raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
                                     f"you have {active} queued or running runs, the limit is "
@@ -203,6 +208,13 @@ def create_app(settings: Optional[config.Settings] = None,
                 raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
                                     f"you have {day} new runs in the last 24 hours, the limit is "
                                     f"{settings.max_runs_per_day}", headers={"Retry-After": "3600"})
+            if settings.max_runs_per_month and month >= settings.max_runs_per_month:
+                reset = next_month_start()
+                raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                                    f"you have {month} new runs this month, the limit is "
+                                    f"{settings.max_runs_per_month}: the count starts again at "
+                                    f"{reset.isoformat()}",
+                                    headers={"Retry-After": str(max(1, int((reset - now()).total_seconds())))})
             if settings.max_stored_runs and stored >= settings.max_stored_runs:
                 raise HTTPException(status.HTTP_409_CONFLICT,
                                     f"you have {stored} runs, the limit is {settings.max_stored_runs}: "

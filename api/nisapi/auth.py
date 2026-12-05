@@ -49,6 +49,16 @@ def token_of(request: Request, credentials: Optional[HTTPAuthorizationCredential
     return request.cookies.get(SESSION_COOKIE)
 
 
+def may_use(settings: Settings, store: Store, github_id: int, login: str) -> bool:
+    """If the GitHub user can use the server: all users (no invites), the allow list, or an invite."""
+    return settings.open or settings.allowed(github_id, login) or store.invited(github_id, login)
+
+
+def forbidden(login: str) -> HTTPException:
+    return HTTPException(status.HTTP_403_FORBIDDEN,
+                         f"the GitHub user {login} has no invite to this server: ask the administrator")
+
+
 def _safe_next(path: Optional[str]) -> str:
     """Only a path of this server (no open redirect to another site)."""
     if not isinstance(path, str) or not path.startswith("/") or path.startswith("//") or "\\" in path:
@@ -102,8 +112,9 @@ def make_router(settings: Settings, store: Store, transport: Optional[httpx.Asyn
         gh = await _github_user(code, base_url(request))
         # the GitHub token is not kept: the API uses it only to know the user
 
-        if not settings.allowed(gh["id"], gh["login"]):
-            raise HTTPException(status.HTTP_403_FORBIDDEN, f"the GitHub user {gh['login']} can not use this server")
+        if not may_use(settings, store, gh["id"], gh["login"]):
+            raise forbidden(gh["login"])
+        store.use_invite(gh["id"], gh["login"])
 
         text = lambda v: v[:200] if isinstance(v, str) else None  # noqa: E731
         user = store.github_user(gh["id"], gh["login"][:100], text(gh.get("name")), text(gh.get("avatar_url")))

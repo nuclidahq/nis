@@ -54,7 +54,19 @@ runs = sa.Table(
     sa.Column("error", sa.Text, nullable=True),
 )
 
-# one row for each new run, for the limit of runs in 24 hours: a deleted run is still counted
+# the invited GitHub users (python -m nisapi.admin invite). An invite by login gets the GitHub id at the first
+# login: after that only the id is checked (a login can change, and another person can then take it).
+invites = sa.Table(
+    "invites", metadata,
+    sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("login", sa.String(100), nullable=True, index=True),  # lowercase
+    sa.Column("github_id", sa.BigInteger, nullable=True, unique=True),
+    sa.Column("note", sa.String(200), nullable=True),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("used_at", sa.DateTime(timezone=True), nullable=True),
+)
+
+# one row for each new run, for the limits of runs in a day and in a month: a deleted run is still counted
 run_log = sa.Table(
     "run_log", metadata,
     sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
@@ -71,6 +83,17 @@ ACTIVE = ("queued", "running")
 
 def now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def month_start(t: Optional[datetime] = None) -> datetime:
+    """The start of the calendar month (UTC) of t."""
+    t = t or now()
+    return t.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def next_month_start(t: Optional[datetime] = None) -> datetime:
+    start = month_start(t)
+    return start.replace(year=start.year + 1, month=1) if start.month == 12 else start.replace(month=start.month + 1)
 
 
 def token_hash(token: str) -> str:
@@ -179,6 +202,101 @@ class Store:
             return conn.execute(tokens.delete().where(tokens.c.id == key_id, tokens.c.user_id == user_id,
                                                       tokens.c.kind == "key")).rowcount > 0
 
+    # ---- invites ----
+
+    def invite(self, login: Optional[str] = None, github_id: Optional[int] = None,
+               note: Optional[str] = None) -> dict:
+        """Invite a GitHub user by login or by id. An invite that is already there is given back."""
+        if (login is None) == (github_id is None):
+            raise ValueError("give a login or a GitHub id")
+        login = login.strip().lower() if login else None
+        with self.engine.begin() as conn:
+            if github_id is not None:
+                where = invites.c.github_id == github_id
+            else:
+                # the invite of this login, or the invite of the user that has this login now
+                user_id = conn.execute(sa.select(users.c.github_id).where(sa.func.lower(users.c.login) == login)
+                                       ).scalar()
+                where = (sa.and_(invites.c.login == login, invites.c.github_id.is_(None)) if user_id is None
+                         else invites.c.github_id == user_id)
+                github_id = user_id
+            row = conn.execute(sa.select(invites).where(where)).mappings().first()
+            if row is None:
+                invite_id = conn.execute(invites.insert().values(login=login, github_id=github_id, note=note,
+                                                                 created_at=now())).inserted_primary_key[0]
+                row = conn.execute(sa.select(invites).where(invites.c.id == invite_id)).mappings().first()
+            return _utc(row)
+
+    def invited(self, github_id: int, login: str) -> bool:
+        """If the GitHub user has an invite (by id, or by login if the invite is not used yet)."""
+        with self.engine.connect() as conn:
+            return conn.execute(sa.select(invites.c.id).where(sa.or_(
+                invites.c.github_id == github_id,
+                sa.and_(invites.c.github_id.is_(None), invites.c.login == login.lower()))).limit(1)
+            ).first() is not None
+
+    def use_invite(self, github_id: int, login: str):
+        """At the login: an invite by login gets the GitHub id of the user."""
+        unused = sa.and_(invites.c.github_id.is_(None), invites.c.login == login.lower())
+        with self.engine.begin() as conn:
+            if conn.execute(sa.select(invites.c.id).where(invites.c.github_id == github_id)).first() is None:
+                first = conn.execute(sa.select(sa.func.min(invites.c.id)).where(unused)).scalar()
+                if first is not None:
+                    conn.execute(invites.update().where(invites.c.id == first)
+                                 .values(github_id=github_id, used_at=now()))
+            # the other invites of the login are not needed (the id is unique)
+            conn.execute(invites.delete().where(unused))
+            conn.execute(invites.update().where(invites.c.github_id == github_id, invites.c.used_at.is_(None))
+                         .values(used_at=now()))
+
+    def invites(self) -> list[dict]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(sa.select(invites, users.c.login.label("user_login"))
+                                .join(users, users.c.github_id == invites.c.github_id, isouter=True)
+                                .order_by(invites.c.created_at)).mappings().all()
+        return [_utc(r) for r in rows]
+
+    def revoke(self, login: Optional[str] = None, github_id: Optional[int] = None) -> int:
+        """Delete the invite of a GitHub user (by login or id), and the sessions and keys of the user.
+        The runs stay (delete_user deletes them). The number of deleted invites."""
+        login = login.strip().lower() if login else None
+        with self.engine.begin() as conn:
+            if github_id is None and login is not None:
+                github_id = conn.execute(sa.select(users.c.github_id).where(sa.func.lower(users.c.login) == login)
+                                         ).scalar()
+            where = [invites.c.github_id == github_id] if github_id is not None else []
+            if login is not None:
+                where.append(sa.and_(invites.c.github_id.is_(None), invites.c.login == login))
+            count = conn.execute(invites.delete().where(sa.or_(*where))).rowcount if where else 0
+            if github_id is not None:
+                user_id = conn.execute(sa.select(users.c.id).where(users.c.github_id == github_id)).scalar()
+                if user_id is not None:
+                    conn.execute(tokens.delete().where(tokens.c.user_id == user_id))
+            return count
+
+    def users(self) -> list[dict]:
+        """All the users, with their runs this month and their stored runs."""
+        month = (sa.select(sa.func.count()).select_from(run_log)
+                 .where(run_log.c.user_id == users.c.id, run_log.c.created_at >= month_start())
+                 .scalar_subquery())
+        stored = sa.select(sa.func.count()).select_from(runs).where(runs.c.owner_id == users.c.id).scalar_subquery()
+        with self.engine.connect() as conn:
+            rows = conn.execute(sa.select(users, month.label("runs_this_month"), stored.label("stored_runs"))
+                                .order_by(users.c.created_at)).mappings().all()
+        return [_utc(r) for r in rows]
+
+    def delete_user(self, login: str) -> bool:
+        """Delete a user, with the runs, the sessions and the keys of the user (the invite stays)."""
+        with self.engine.begin() as conn:
+            user_id = conn.execute(sa.select(users.c.id).where(sa.func.lower(users.c.login) == login.lower())
+                                   ).scalar()
+            if user_id is None:
+                return False
+            for table, column in ((runs, runs.c.owner_id), (tokens, tokens.c.user_id), (run_log, run_log.c.user_id)):
+                conn.execute(table.delete().where(column == user_id))
+            conn.execute(users.delete().where(users.c.id == user_id))
+            return True
+
     # ---- runs (the API: always for one user) ----
 
     def create(self, owner_id: int, input: dict, library: str, name: Optional[str] = None) -> str:
@@ -187,9 +305,9 @@ class Store:
             conn.execute(runs.insert().values(id=run_id, owner_id=owner_id, name=name, library=library,
                                               status="queued", created_at=now(), input=input))
             conn.execute(run_log.insert().values(user_id=owner_id, created_at=now()))
-            # the log is only for the last 24 hours
+            # the log is only for this month and the last 24 hours
             conn.execute(run_log.delete().where(run_log.c.user_id == owner_id,
-                                                run_log.c.created_at < now() - timedelta(days=2)))
+                                                run_log.c.created_at < month_start() - timedelta(days=2)))
         return run_id
 
     def get(self, run_id: str, owner_id: Optional[int] = None) -> Optional[dict]:
@@ -210,17 +328,19 @@ class Store:
         with self.engine.begin() as conn:
             return conn.execute(runs.delete().where(runs.c.id == run_id, runs.c.owner_id == owner_id)).rowcount > 0
 
-    def counts(self, owner_id: int) -> tuple[int, int, int]:
-        """The active (queued or running) runs of a user, the new runs of the user in the last 24 hours (also the
-        deleted ones), and all the stored runs of the user."""
+    def counts(self, owner_id: int) -> tuple[int, int, int, int]:
+        """The active (queued or running) runs of a user, the new runs of the user in the last 24 hours and in this
+        month (also the deleted ones), and all the stored runs of the user."""
         with self.engine.connect() as conn:
             active = conn.execute(sa.select(sa.func.count()).select_from(runs).where(
                 runs.c.owner_id == owner_id, runs.c.status.in_(ACTIVE))).scalar_one()
             day = conn.execute(sa.select(sa.func.count()).select_from(run_log).where(
                 run_log.c.user_id == owner_id, run_log.c.created_at >= now() - timedelta(days=1))).scalar_one()
+            month = conn.execute(sa.select(sa.func.count()).select_from(run_log).where(
+                run_log.c.user_id == owner_id, run_log.c.created_at >= month_start())).scalar_one()
             stored = conn.execute(sa.select(sa.func.count()).select_from(runs).where(
                 runs.c.owner_id == owner_id)).scalar_one()
-        return active, day, stored
+        return active, day, month, stored
 
     # ---- the queue and the workers ----
 

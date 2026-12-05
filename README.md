@@ -214,15 +214,15 @@ for scripts. Only the SHA-256 of each session and key is in the database.
 2. Start the server with the client ID and the client secret of the app, and the public URL:
 
 ```bash
-docker run -d --name nis --restart unless-stopped --memory 3500m \
+docker run -d --name nis --restart unless-stopped --memory 3g \
     -p 127.0.0.1:8000:8000 -v nisruns:/var/lib/nis \
     -e NIS_GITHUB_CLIENT_ID=... -e NIS_GITHUB_CLIENT_SECRET=... \
-    -e NIS_PUBLIC_URL=https://nis.example.com -e NIS_ALLOWED_USERS=12345678,alice \
+    -e NIS_PUBLIC_URL=https://nis.example.com -e NIS_ALLOWED_USERS=12345678 \
     -e NIS_WORKERS=1 nis:jeff4-jeff4
 ```
 
 3. Put a reverse proxy with HTTPS in front of it. The server gives plain HTTP: with no HTTPS, the cookies and the
-   API keys are sent as clear text. With [Caddy](https://caddyserver.com) on the VM, the file `/etc/caddy/Caddyfile`
+   API keys are sent as clear text. With [Caddy](https://caddyserver.com) on the same machine, the file `/etc/caddy/Caddyfile`
    is only this (Caddy gets the certificate itself), and you can also limit the request size there:
 
 ```
@@ -234,13 +234,13 @@ nis.example.com {
 }
 ```
 
-`-p 127.0.0.1:8000:8000` makes the server available only to the proxy on the VM. Use a Docker volume (`nisruns`)
-for the database. A folder of the VM is also possible, but the user of the server (uid 1001) must own it.
+`-p 127.0.0.1:8000:8000` makes the server available only to the proxy on the machine. Use a Docker volume (`nisruns`)
+for the database. A folder of the machine is also possible, but the user of the server (uid 1001) must own it.
 
 **Memory.** Each worker has the nuclear data in memory. For JEFF-4.0 that is about 1 GB for each worker (an
-estimate: measure it with `docker stats` after the first run). On a VM with 4 GB, use `NIS_WORKERS=1`, or 2 after you
-measure. `--memory` limits the memory of the container, so that the rest of the VM continues if the server uses too
-much. If a worker stops (no memory, or a run longer than `NIS_RUN_TIMEOUT`), its run fails, the other running runs
+estimate: measure it with `docker stats` after the first run). Set `NIS_WORKERS` so that the workers use less memory
+than the machine has. `--memory` limits the memory of the container, so that the rest of the machine continues if the
+server uses too much. If a worker stops (no memory, or a run longer than `NIS_RUN_TIMEOUT`), its run fails, the other running runs
 are run one more time, and the server makes new workers. `GET /health` gives `starting` while the workers read the
 data, then `ok`, or the status 503 with the reason if the workers can not start (the runs then fail with the
 reason).
@@ -249,10 +249,12 @@ reason).
 |---|---|---|
 | `NIS_GITHUB_CLIENT_ID`, `NIS_GITHUB_CLIENT_SECRET` | the GitHub OAuth app (without them, only API keys work) | |
 | `NIS_PUBLIC_URL` | the URL that the users see. Necessary for the GitHub login. With `https://`, the cookies are only for HTTPS | |
-| `NIS_ALLOWED_USERS` | the GitHub user ids or logins that can use the server, with commas. A user id is better: a login can change, and another person can then take it. The id of a login is at `https://api.github.com/users/<login>` | all GitHub users |
+| `NIS_INVITE_ONLY` | only the users in `NIS_ALLOWED_USERS` and the invited users can log in. With `false` and no `NIS_ALLOWED_USERS`, all GitHub users can log in | `true` |
+| `NIS_ALLOWED_USERS` | the GitHub user ids or logins that can always use the server (e.g. you), with commas. A user id is better: a login can change, and another person can then take it. The id of a login is at `https://api.github.com/users/<login>` | |
 | `NIS_WORKERS` | the number of runs at the same time (each worker has the data in memory) | 1 |
 | `NIS_MAX_ACTIVE_RUNS` | the most queued and running runs of a user at the same time | 4 |
 | `NIS_MAX_RUNS_PER_DAY` | the most new runs of a user in 24 hours (also the deleted ones) | 100 |
+| `NIS_MAX_RUNS_PER_MONTH` | the most new runs of a user in the calendar month, UTC (also the deleted ones) | 1000 |
 | `NIS_MAX_STORED_RUNS` | the most runs of a user in the database | 1000 |
 | `NIS_MAX_KEYS` | the most API keys of a user | 50 |
 | `NIS_RUN_TIMEOUT` | the longest time of a run in s: a longer run is stopped | 600 |
@@ -260,12 +262,13 @@ reason).
 | `NIS_SESSION_DAYS` | the time of a session after the login | 30 |
 | `NIS_DATABASE_URL` | the database | SQLite in `/var/lib/nis` |
 
-For the limits, 0 is no limit. The allow list is checked for each request, so a user that you remove from the list
-can not use the server, also with a session or an API key from before. A request body is at most 2 MB.
+For the limits, 0 is no limit. Invite a user with `python -m nisapi.admin invite <login>` in the container
+(`python -m nisapi.admin --help` gives all the administration commands: invites, users and backups). The allow list and the invites are checked for each request, so a user that
+you remove can not use the server, also with a session or an API key from before. A request body is at most 2 MB.
 
 In a browser, go to `/auth/github/login`. After the login, the browser goes to the documentation of the API
 (`/docs`), where you can try each endpoint. For a script, make an API key (`POST /v1/keys`) and give it in the
-header `Authorization: Bearer <key>`. Over the limits of active runs or runs in a day, `POST /v1/runs` gives the
+header `Authorization: Bearer <key>`. Over the limits of active runs, runs in a day or runs in a month, `POST /v1/runs` gives the
 status 429; with too many stored runs or keys, 409.
 
 | Endpoint | What |

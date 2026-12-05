@@ -219,7 +219,7 @@ def test_expired_session(anon, tmp_path):
 
 
 def test_limits(tmp_path):
-    s = settings(tmp_path, max_active_runs=1, max_runs_per_day=4, max_stored_runs=2)
+    s = settings(tmp_path, max_active_runs=1, max_runs_per_day=4, max_stored_runs=2, max_runs_per_month=0)
     with TestClient(create_app(s, fake_github())) as c:
         login(c)
         alice = c.get("/v1/me").json()

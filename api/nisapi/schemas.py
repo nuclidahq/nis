@@ -142,9 +142,13 @@ class User(BaseModel):
     created_at: datetime
     max_active_runs: int = Field(description="the most queued and running runs at the same time (0: no limit)")
     max_runs_per_day: int = Field(description="the most new runs in 24 hours, also the deleted ones (0: no limit)")
+    max_runs_per_month: int = Field(description="the most new runs in the calendar month (UTC), also the deleted "
+                                                "ones (0: no limit)")
     max_stored_runs: int = Field(description="the most runs in the database (0: no limit)")
     active_runs: int
     runs_last_day: int
+    runs_this_month: int
+    month_ends_at: datetime = Field(description="the time (UTC) when the count of the month starts again")
     stored_runs: int
 
 
