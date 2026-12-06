@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .pipeline import PREPRO_CODES, Tools
 
-RUSTJOY_REPO = "https://github.com/thomasms/rustjoy"
+RUSTJOY_REPO = "https://github.com/nuclidahq/rustjoy"
 NJOY_REPO = "https://github.com/njoy/NJOY2016"
 PREPRO_REPO = "https://github.com/IAEA-NDS/PREPRO"
 # the PREPRO files that each code needs with its own source

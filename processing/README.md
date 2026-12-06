@@ -5,7 +5,7 @@ Get the nuclear data for NIS. The data is not in git: `process.py` downloads it 
 - **Decay data and fission yields:** downloaded from the NEA data bank and the NNDC, and joined into one ENDF tape
   for each library (`data/<library>.dec`, `.nfy`, `.sfy`).
 - **Reaction data:** made from the raw ENDF neutron files of a library (JEFF-4.0, TENDL), with
-  [rustjoy](https://github.com/thomasms/rustjoy) (a Rust port of [NJOY2016](https://github.com/njoy/NJOY2016))
+  [rustjoy](https://github.com/nuclidahq/rustjoy) (a Rust port of [NJOY2016](https://github.com/njoy/NJOY2016))
   and [PREPRO](https://github.com/IAEA-NDS/PREPRO).
   The result is one file of 1102 group cross sections (INT=1), `data/<library>.reac`, and the NIS cache of it (`.nisreac`).
 
