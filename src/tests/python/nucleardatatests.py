@@ -134,7 +134,27 @@ class ReactionDataTest(unittest.TestCase):
         self.assertEqual(xs.final_state, core.ALL_STATES)
         self.assertEqual(xs.product_za, 0)
         xs.values = np.array([2.0, 2.0])
-        self.assertEqual(xs.values, [2.0, 2.0])
+        self.assertEqual(list(xs.values), [2.0, 2.0])
+
+    def test_cross_section_arrays(self):
+        """energies and values are numpy arrays, copies of the data"""
+        xs = core.CrossSection(FE56, 102, [1.0, 10.0, 100.0], [1.0, 2.0, 2.0])
+        for array in (xs.energies, xs.values):
+            self.assertIsInstance(array, np.ndarray)
+            self.assertEqual(array.dtype, np.float64)
+            self.assertEqual(array.ndim, 1)
+        np.testing.assert_array_equal(xs.energies, [1.0, 10.0, 100.0])
+        # a copy: a change to the array does not change the data
+        values = xs.values
+        values[0] = 5.0
+        self.assertEqual(xs.values[0], 1.0)
+        # set from a list, a tuple or an array of another type; the size can change
+        xs.values = (3, 4)
+        np.testing.assert_array_equal(xs.values, [3.0, 4.0])
+        xs.energies = np.array([1, 2, 3, 4], dtype=np.int32)
+        np.testing.assert_array_equal(xs.energies, [1.0, 2.0, 3.0, 4.0])
+        with self.assertRaises(ValueError):
+            xs.values = np.ones((2, 2))
 
     def test_reaction_matrix(self):
         mat = core.reaction_mat(self.fe56_data(), self.flux).toarray()
