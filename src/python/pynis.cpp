@@ -14,6 +14,7 @@
 #include <Eigen/Sparse>
 
 #include <pybind11/functional.h>
+#include <pybind11/numpy.h>
 #include <pybind11/stl.h>
 #include <pybind11/stl_bind.h>
 #include <pybind11/pybind11.h>
@@ -37,6 +38,23 @@ namespace py = pybind11;
 using namespace nis;
 
 namespace {
+
+    // A 1-D array of float64 in python, for the big lists of numbers (e.g. the 1102 groups of a cross section).
+    // A copy: one memory copy, not a python float for each item (a list of 1102 floats takes ~30x longer).
+    // A copy, not a view of the C++ data: a view would be invalid after the vector changes size.
+    using Array = py::array_t<double, py::array::c_style | py::array::forcecast>;
+
+    Array _to_array(const std::vector<double>& values){
+        return Array(static_cast<py::ssize_t>(values.size()), values.data());
+    }
+
+    // any sequence of numbers (a list, a tuple, a numpy array) to the vector
+    std::vector<double> _from_array(const Array& values){
+        if(values.ndim() != 1){
+            throw py::value_error("a 1-D sequence of numbers is needed, not " + std::to_string(values.ndim()) + "-D");
+        }
+        return std::vector<double>(values.data(), values.data() + values.size());
+    }
 
     std::string _repr_mode(const data::DecayMode& mode){
         std::ostringstream os;
@@ -133,7 +151,8 @@ namespace {
             "energies are the group bounds in eV, values are in barns, values[g] is the group from energies[g] to "
             "energies[g+1], so the last value is not used. final_state is ALL_STATES for the total of the reaction, "
             "else the isomeric state of the residual. "
-            "Note: energies and values are copied to python, so set them as a whole: xs.values = new_values.")
+            "Note: energies and values are numpy arrays (float64) that are copies of the data, so set them as a "
+            "whole: xs.values = new_values. Each read makes a new copy: in a loop, read them once into a variable.")
             .def(py::init([](int parent_zai, int mt_number, const std::vector<double>& energies,
                              const std::vector<double>& values, int final_state, int product_za){
                     return data::CrossSection{parent_zai, mt_number, energies, values, final_state, product_za};
@@ -141,8 +160,14 @@ namespace {
                  py::arg("final_state") = data::ALL_STATES, py::arg("product_za") = 0)
             .def_readwrite("parent_zai", &data::CrossSection::parent_zai)
             .def_readwrite("mt_number", &data::CrossSection::mt_number)
-            .def_readwrite("energies", &data::CrossSection::energies)
-            .def_readwrite("values", &data::CrossSection::values)
+            .def_property("energies",
+                [](const data::CrossSection& xs){ return _to_array(xs.energies); },
+                [](data::CrossSection& xs, const Array& energies){ xs.energies = _from_array(energies); },
+                "the group bounds (eV), a numpy array (a copy)")
+            .def_property("values",
+                [](const data::CrossSection& xs){ return _to_array(xs.values); },
+                [](data::CrossSection& xs, const Array& values){ xs.values = _from_array(values); },
+                "the values of the groups (barns), a numpy array (a copy)")
             .def_readwrite("final_state", &data::CrossSection::final_state)
             .def_readwrite("product_za", &data::CrossSection::product_za)
             .def("__repr__", [](const data::CrossSection& xs){

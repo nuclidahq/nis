@@ -353,8 +353,10 @@ Notes:
 
 - `decay_data[zai]`, `reaction_data[i]`, `reaction_data.find(...)` and `yields[zai]` give the item in the data, not a copy,
   so a change to them changes the data. Do not keep them after you add items to `reaction_data`.
-- List fields (`CrossSection.energies` and `values`, `FissionYields.energies` and `yields`) are copies in Python.
-  Set them as a whole (`xs.values = new_values`), not one item at a time. `DecayNuclide.modes` is not a copy.
+- `CrossSection.energies` and `values` are NumPy arrays (`float64`), and `FissionYields.energies` and `yields` are
+  lists. All four are copies in Python: set them as a whole (`xs.values = new_values`), not one item at a time.
+  Each read makes a new copy, so in a loop read them once into a variable (`energies = xs.energies`).
+  `DecayNuclide.modes` is not a copy.
 - `DecayMode.rtyp` uses the ENDF decay numbers: 0 gamma, 1 beta-, 2 beta+/EC, 3 IT, 4 alpha, 5 neutron,
   6 spontaneous fission, 7 proton, 10 unknown (to the sink). 1.5 is beta- then neutron emission.
 - A half-life of infinity (or 0) is stable. `DecayNuclide.decay_constant` can be read and set too.
