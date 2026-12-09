@@ -10,6 +10,9 @@ set(NIS_CPP_SOURCES
     endf/reaction.cpp
     endf/reaction_cache.cpp
     solver.cpp
+    uncertainty/linear.cpp
+    uncertainty/montecarlo.cpp
+    uncertainty/parameters.cpp
     zai.cpp
 )
 
@@ -22,3 +25,7 @@ set_target_properties(${NIS_LIB_NAME}
     LIBRARY_OUTPUT_DIRECTORY ${NIS_BUILD_DIR}/lib
     ARCHIVE_OUTPUT_DIRECTORY ${NIS_BUILD_DIR}/lib
 )
+
+# the uncertainty propagation uses std::thread
+find_package(Threads REQUIRED)
+target_link_libraries(${NIS_LIB_NAME} PUBLIC Threads::Threads)

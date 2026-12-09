@@ -98,7 +98,7 @@ def cmd_decks(args) -> int:
 
 
 def cmd_run(args) -> int:
-    from nisbench.engines import NuclearData, reaction_cache, run
+    from nisbench.engines import NuclearData, Uncertainty, reaction_cache, run
     from nisbench.results import calculation_names, case_rows, nis_column, write_results
     column = nis_column(args.label)
     benchmarks = load_benchmarks(args.benchmarks, args.root, args.cases)
@@ -114,9 +114,15 @@ def cmd_run(args) -> int:
     data = NuclearData(decay=args.decay_data, reaction=reaction, fission_yields=args.fission_yields,
                        sf_yields=args.sf_yields)
 
+    uncertainty = None
+    if args.uncertainty:
+        uncertainty = Uncertainty(method=args.uncertainty, samples=args.samples, seed=args.seed,
+                                  flux=args.flux_uncertainty, default_reaction=args.default_reaction_uncertainty,
+                                  reaction_file=args.reaction_uncertainty)
+
     start = time.time()
     rows = []
-    for case, results in zip(cases, run(cases, data, args.engine, args.nis, args.jobs)):
+    for case, results in zip(cases, run(cases, data, args.engine, args.nis, args.jobs, uncertainty)):
         case_result = case_rows(case, results, column)
         rows += case_result
         if args.verbose:
@@ -239,6 +245,17 @@ def main() -> int:
                         "so stats and plot show runs with different labels next to each other")
     p.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="number of cases to run at the same time")
     p.add_argument("-v", "--verbose", action="store_true", help="the mean C/E of each case")
+    p.add_argument("--uncertainty", choices=("linear", "monte-carlo"), default=None,
+                   help="also the uncertainty of the decay heat and the activity from the nuclear data: the column "
+                        "'nis uncertainty' (one standard deviation). Not yet for the fission pulses and cross sections")
+    p.add_argument("--samples", type=int, default=500, help="the samples of --uncertainty monte-carlo")
+    p.add_argument("--seed", type=int, default=1, help="the seed of --uncertainty monte-carlo")
+    p.add_argument("--flux-uncertainty", type=float, default=0.0,
+                   help="the relative standard deviation of the flux, i.e. 0.05 for 5 %%")
+    p.add_argument("--reaction-uncertainty", type=Path, default=None,
+                   help="a CSV file of reaction uncertainties: target,mt,relative_uncertainty[,product]")
+    p.add_argument("--default-reaction-uncertainty", type=float, default=0.0,
+                   help="the relative standard deviation of each reaction that is not in --reaction-uncertainty")
     p.set_defaults(func=cmd_run)
 
     p = commands.add_parser("stats", help="C/E statistics of results files")

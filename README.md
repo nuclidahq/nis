@@ -387,6 +387,111 @@ uv run python examples/python/tritium_decay.py
 ```
 
 
+### Uncertainties
+
+NIS gives the uncertainty of each result (the atoms of each nuclide, the activity and the decay heat) from the
+uncertainties of the nuclear data. It uses these uncertainties:
+
+| Data | From | Note |
+|---|---|---|
+| half-lives | the decay data (ENDF MF=8 MT=457) | |
+| branching ratios | the decay data | the ratios of a nuclide keep their sum |
+| average decay energies | the decay data | only for the decay heat |
+| independent fission yields | the yield files (MF=8 MT=454), neutron induced and spontaneous | the yields of a set keep their sum |
+| reaction rates | covariances that you give (see below) | collapsed with the spectrum |
+| flux | a relative uncertainty that you give | the same for all the irradiation steps |
+
+NIS uses only the data of the nuclides that atoms can get to. Each parameter is a relative change of one value of
+the data. Parameters with a covariance are correlated. All the other parameters are independent.
+
+There are two methods. Use both, because each one shows something that the other does not:
+
+- **linear**: first order (the sandwich rule). The derivatives are the exact derivatives of the CRAM48 solution of
+  each step: each derivative uses the LU factorisations of the nominal solve again, so all the derivatives together
+  cost a few solves. The tests compare them with a 60 digit matrix exponential (agreement to about 1e-10). This
+  method also gives the **budget**: the parameters that give the most variance.
+- **monte-carlo**: lognormal sampling, with the covariances of the data. The mean of each parameter is its
+  nominal value, and the values stay positive. The default is Latin hypercube sampling. You can also give your own
+  samples, for example from a scrambled Sobol sequence. This method is correct also for large uncertainties (for
+  example TENDL reactions over 30 %). It gives the mean, the 2.5 and 97.5 percentiles, and the standard error of the
+  standard deviation, so you can see if there are enough samples.
+
+If the two methods do not agree, the result is not linear in the data. Then use the Monte Carlo result.
+
+With the `nis` program, `-u linear` or `-u monte-carlo` adds the standard deviation after each value.
+`--budget 10` gives the 10 parameters that give the most variance of the activity and of the decay heat:
+
+```bash
+./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i benchmarks/fns/Co/2000exp_5min.inp \
+    -u linear --reaction-uncertainty reactions.csv --flux-uncertainty 0.02 --budget 10
+./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i benchmarks/fns/Co/2000exp_5min.inp \
+    -u monte-carlo --samples 1000 --reaction-uncertainty reactions.csv --flux-uncertainty 0.02
+```
+
+```
+activity
+    total 71710.2 3733.87
+
+decay_heat
+    total 2.84009e-08 1.51924e-09
+    ...
+
+activity_budget
+    0.850094 Co59 (n,a)
+    0.147538 neutron flux
+    0.00120648 Co59 (n,2n)
+```
+
+**Reaction uncertainties.** At the moment the reaction data has no covariances, because the processing (rustjoy)
+has no ERRORR yet. Give them in one of these ways:
+
+- the program: `--reaction-uncertainty reactions.csv`, one reaction on each line, `target,mt,relative_uncertainty`
+  (for MT=4 and MT=5, also the product, for example `Fe56,5,0.2,Mn54`), and `--default-reaction-uncertainty 0.1`
+  for all the other reactions
+- Python: `ReactionCovariance`, a relative covariance matrix in energy groups, for one reaction or between two
+  reactions of a nuclide. This is the format of ERRORR (MF=33, MF=40). NIS collapses it with the spectrum and the
+  cross section, so the covariance groups can be coarser than the 1102 groups of the cross sections.
+
+In Python (`pynis.uncertainty`):
+
+```python
+import pynis as nis
+core, unc = nis.core, nis.uncertainty
+co59 = nis.zai.get_from_name("Co59")
+
+covariances = [
+    unc.relative_uncertainty(unc.ReactionKey(co59, 102), 0.05),                 # (n,g): 5 % at all energies
+    unc.ReactionCovariance(unc.ReactionKey(co59, 16), unc.ReactionKey(co59, 16),  # (n,2n) in 2 groups (eV)
+                           [1e6, 1.4e7, 2e7], [[0.04**2, 0.5*0.04*0.08], [0.5*0.04*0.08, 0.08**2]]),
+]
+options = unc.Options()
+options.flux_uncertainty = 0.02
+options.threshold = 1e10                          # the nuclides in the results
+options.budget_nuclides = ["Co60"]                # also the budget of Co60
+
+result = unc.propagate_linear(model, decay_data, reaction_data, fission_yields, sf_yields, covariances, options)
+step = result.steps[-1]
+print(step.heat.value, step.heat.std, step.nuclides["Co60"].relative_std)
+for c in step.heat_budget:
+    print(f"{c.fraction:.1%} {c.name}")
+
+options.samples = 1024
+samples = unc.sobol_normal_samples(1024, len(result.parameters), seed=1)    # or no samples: Latin hypercube
+mc = unc.propagate_monte_carlo(model, decay_data, reaction_data, fission_yields, sf_yields, covariances, options,
+                               normal_samples=samples)
+print(mc.steps[-1].heat)     # value, std, mean, lower and upper (95 %), std_error
+```
+
+`unc.uncertain_parameters(...)` gives the parameters (name, kind, relative uncertainty and correlation block).
+`Options` can switch off each type of data (`half_lives`, `branching_ratios`, `decay_energies`,
+`fission_yields`, `reactions`). The data types have the uncertainties too, so you can change them:
+`DecayNuclide.half_life_uncertainty`, `DecayMode.branching_ratio_uncertainty`, `FissionYields.uncertainties`
+(all are absolute standard deviations).
+
+Not yet included: the uncertainty of the initial inventory (so of the fission pulses of the fission decay heat
+benchmark), the uncertainty of the shape of the spectrum, and the covariances of the decay data between nuclides
+(ENDF has none).
+
 ## Tests
 
 ### C++ tests
@@ -396,7 +501,8 @@ uv run python examples/python/tritium_decay.py
 ```
 
 They need no nuclear data. They test the solver, the steps of an input (irradiation and cooling), the input
-reader (also all the benchmark decks in `benchmarks/`), ENDF reading, the reaction matrix, fission yields and the reaction cache.
+reader (also all the benchmark decks in `benchmarks/`), ENDF reading, the reaction matrix, fission yields, the reaction
+cache and the uncertainty propagation.
 
 ### Python tests
 
@@ -431,6 +537,7 @@ The tests:
 | [exfor14tests.py](src/tests/python/exfor14tests.py) | cross sections at given energies (format, results file, engine: the value of the group), the rules of the EXFOR converter, the 1162 EXFOR cases load; regression against [nis_reference.csv](benchmarks/exfor14/results/nis_reference.csv) | the engine and regression tests: decay and reaction data |
 | [crosssectiontests.py](src/tests/python/crosssectiontests.py) | the `cross_section` quantity (with the fast decays, B10 -> Be8 -> 2 He4), the IRDFF-II converter, the 87 IRDFF-II cases load; regression against [nis_reference.csv](benchmarks/irdff2/results/nis_reference.csv) | the engine and regression tests: decay and reaction data |
 | [fissionheattests.py](src/tests/python/fissionheattests.py) | the fission decay heat benchmark: the 44 cases load, the reference has all of them; regression against [nis_reference.csv](benchmarks/fission_decay_heat/results/nis_reference.csv) and C/E limits | the regression: decay data and the yield files |
+| [uncertaintytests.py](src/tests/python/uncertaintytests.py) | the uncertainties: read from ENDF, linear against the exact answer and against a 60 digit matrix exponential (mpmath), correlated reactions and group covariances, Monte Carlo against the exact lognormal moments, the same derivatives in both methods for each type of parameter, both methods agree, the `nis` program and the benchmark engines | nothing (mpmath, the `nis` program for one test) |
 | [nisprogramtests.py](src/tests/python/nisprogramtests.py) (slow) | the `nis` program: 3 FNS decks give the same as the reference, decay only steps, errors for bad input | decay and reaction data, the `nis` program |
 
 "Decay data", "reaction data" and "the yield files" are the files in `data/` from
@@ -553,6 +660,20 @@ uv run python scripts/bench.py run fns --label TENDL-2025 \
     --decay-data data/jeff311.dec --reaction-data data/tendl2025.nisreac --output results_tendl2025.csv
 uv run python scripts/bench.py stats results_jeff4.csv results_tendl2025.csv
 uv run python scripts/bench.py plot results_jeff4.csv results_tendl2025.csv --summary fns_compare.png
+```
+
+**Uncertainties of NIS:** `run --uncertainty linear` (or `monte-carlo`) also gives the standard deviation of each
+decay heat and activity from the nuclear data (see [Uncertainties](#uncertainties)), in the column `nis uncertainty`.
+It takes the same options as the program: `--reaction-uncertainty`, `--default-reaction-uncertainty`,
+`--flux-uncertainty`, `--samples` and `--seed`. `stats` then gives how many points agree with the experiment within
+1 and 2 standard deviations of the difference, sqrt(u_nis^2 + u_exp^2) (about 68 % and 95 % if the uncertainties are
+right), and chi2/N (about 1). `plot` shows the uncertainty of NIS as a band. The fission pulses and the cross sections
+have no uncertainty yet.
+
+```bash
+uv run python scripts/bench.py run fns --decay-data data/jeff311.dec --reaction-data data/jeff4.reac \
+    --uncertainty linear --default-reaction-uncertainty 0.1 --output results_unc.csv
+uv run python scripts/bench.py stats results_unc.csv
 ```
 
 **Reaction cache:** `run` uses the reaction cache. If `--reaction-data` is an ENDF file, the cache is

@@ -199,6 +199,17 @@ def _case_plot(group: list, calculations: list, title: str, quantity: str, by_en
         ax.plot(x, values, color=colour, lw=2, ls="-" if i == 0 else "--", marker=marker, ms=3,
                 label=_label(code, nis_name), zorder=2)
         ce = [v / e if e > 0 else math.nan for v, e in zip(values, exp)]
+        # the uncertainty of NIS from the nuclear data (bench.py run --uncertainty), one standard deviation
+        sigma = [r.get(f"{code} uncertainty", math.nan) for r in group]
+        if any(s is not None and not math.isnan(s) for s in sigma):
+            sigma = [0.0 if s is None or math.isnan(s) else s for s in sigma]
+            if by_energy:
+                ax.errorbar(x, values, yerr=sigma, fmt="none", ecolor=colour, elinewidth=1, capsize=2, zorder=2)
+            else:
+                ax.fill_between(x, [max(v - s, v * 1e-3) for v, s in zip(values, sigma)],
+                                [v + s for v, s in zip(values, sigma)], color=colour, alpha=0.2, lw=0, zorder=1)
+                ax_ce.errorbar(x, ce, yerr=[c * s / v if v > 0 else 0 for c, s, v in zip(ce, sigma, values)],
+                               fmt="none", ecolor=colour, elinewidth=1, capsize=2, zorder=2)
         if by_energy:
             # the experiment uncertainty of each point, as an error bar of its C/E
             ax_ce.errorbar(x, ce, yerr=[c * r["uncertainty"] / r["experiment"] if r["experiment"] > 0 else 0

@@ -23,6 +23,8 @@
 #include "nis/endf/reaction.hpp"
 #include "nis/endf/reaction_cache.hpp"
 
+#include "nis/uncertainty/uncertainty.hpp"
+
 #include "nis/io/input.hpp"
 #include "nis/io/output.hpp"
 

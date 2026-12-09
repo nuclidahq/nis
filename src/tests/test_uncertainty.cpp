@@ -1,0 +1,100 @@
+// The uncertainty propagation (nis/uncertainty): the exact answer for one decay, Monte Carlo against the exact
+// lognormal moments, the inverse normal distribution, and the uncertainties of the ENDF decay data.
+// The Python tests (src/tests/python/uncertaintytests.py) compare the derivatives with a 60 digit matrix exponential.
+
+#include <cmath>
+#include <string>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include "nis/endf/decay.hpp"
+#include "nis/uncertainty/uncertainty.hpp"
+#include "nis/zai.hpp"
+
+using namespace nis;
+using Catch::Matchers::WithinRel;
+using Catch::Matchers::WithinAbs;
+
+namespace {
+    constexpr double HALF_LIFE = 3.888e8;
+
+    data::DecayData tritium(double relative_uncertainty){
+        data::DecayNuclide h3;
+        h3.half_life = HALF_LIFE;
+        h3.half_life_uncertainty = relative_uncertainty*HALF_LIFE;
+        h3.modes = {data::DecayMode{1.0, 1.0, 0}};
+        h3.light_particle = 5700.0;
+        return {{zai::get_from_name("H3"), h3}};
+    }
+
+    core::BasicModel<double> tritium_model(double dt){
+        core::BasicModel<double> model;
+        model.nuclides = {{"H3", 1e20}};
+        model.steps = {core::TimeStep<double>{dt, std::nullopt}};
+        return model;
+    }
+}
+
+TEST_CASE("linear: one decay is exact", "[uncertainty]"){
+    const data::DecayData decay = tritium(0.05);
+    const auto model = tritium_model(2*HALF_LIFE);
+    const uncertainty::NuclearData nuclear_data{&decay};
+    const auto result = uncertainty::propagate_linear(model, nuclear_data, uncertainty::Options());
+    REQUIRE(result.parameters.size() == 1);
+    REQUIRE(result.parameters[0].name == "H3 half-life");
+    const auto& h3 = result.steps.at(0).nuclides.at("H3");
+    // N = N0 exp(-ln2 t/T), dN/d(eps) = N ln2 t/T for T(1+eps)
+    REQUIRE_THAT(h3.value, WithinRel(0.25e20, 1e-12));
+    REQUIRE_THAT(h3.std, WithinRel(0.25e20*std::log(2.0)*2*0.05, 1e-10));
+    // A = ln2/T N: d ln A/d(eps) = -1 + ln2 t/T
+    const auto& activity = result.steps.at(0).activity;
+    REQUIRE_THAT(activity.std/activity.value, WithinRel((2*std::log(2.0) - 1)*0.05, 1e-10));
+    REQUIRE(result.steps.at(0).activity_budget.size() == 1);
+    REQUIRE_THAT(result.steps.at(0).activity_budget[0].fraction, WithinRel(1.0, 1e-12));
+}
+
+TEST_CASE("monte carlo: lognormal half-life", "[uncertainty]"){
+    const double relative = 0.2;
+    const data::DecayData decay = tritium(relative);
+    const auto model = tritium_model(4*HALF_LIFE);
+    const uncertainty::NuclearData nuclear_data{&decay};
+    uncertainty::Options options;
+    options.samples = 4000;
+    const auto result = uncertainty::propagate_monte_carlo(model, nuclear_data, options);
+    const auto& h3 = result.steps.at(0).nuclides.at("H3");
+    // the exact moments: N0 exp(-4 ln2/f), log f normal with variance s2 and mean -s2/2 (Gauss-Hermite)
+    const double s2 = std::log1p(relative*relative);
+    double m1 = 0.0, m2 = 0.0, weights = 0.0;
+    for(int i = -400; i <= 400; ++i){
+        const double z = i*0.02;
+        const double w = std::exp(-z*z/2);
+        const double n = 1e20*std::exp(-4*std::log(2.0)/std::exp(std::sqrt(s2)*z - s2/2));
+        m1 += w*n;
+        m2 += w*n*n;
+        weights += w;
+    }
+    m1 /= weights;
+    const double std = std::sqrt(m2/weights - m1*m1);
+    REQUIRE(std::abs(h3.std - std) < 4*h3.std_error);
+    REQUIRE(std::abs(h3.mean - m1) < 4*h3.std/std::sqrt(options.samples));
+    REQUIRE(h3.lower < h3.value);
+    REQUIRE(h3.upper > h3.value);
+}
+
+TEST_CASE("normal quantile", "[uncertainty]"){
+    REQUIRE_THAT(uncertainty::normal_quantile(0.5), WithinAbs(0.0, 1e-15));
+    REQUIRE_THAT(uncertainty::normal_quantile(0.975), WithinRel(1.959963984540054, 1e-14));
+    REQUIRE_THAT(uncertainty::normal_quantile(1e-10), WithinRel(-6.361340902404056, 1e-13));
+    REQUIRE_THAT(uncertainty::normal_quantile(1.0 - 1e-6), WithinRel(4.753424308822899, 1e-10));
+    REQUIRE_THROWS(uncertainty::normal_quantile(0.0));
+}
+
+TEST_CASE("decay data uncertainties from ENDF", "[uncertainty]"){
+    const auto decay = endf::read_decay_data_from_file(std::string(NIS_TEST_RESOURCES_DIR) + "/mini/decay.dec");
+    const auto& co60 = decay.at(zai::get_from_name("Co60"));
+    // JEFF-3.1.1: 1.66337e8 +- 3.15569e4 s
+    REQUIRE_THAT(co60.half_life_uncertainty, WithinRel(3.15569e4, 1e-12));
+    REQUIRE_THAT(co60.light_particle_uncertainty, WithinRel(242.251, 1e-12));
+    REQUIRE_THAT(co60.electromagnetic_uncertainty, WithinRel(352.186, 1e-12));
+}

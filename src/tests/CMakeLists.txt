@@ -18,6 +18,7 @@ set(CPP_UNIT_TESTS_SOURCES
   io/test_helpers.cpp
   test_reference_equivalence.cpp
   test_integration_mini.cpp
+  test_uncertainty.cpp
 )
 
 add_executable(${CPP_UNIT_TESTS_NAME} ${CPP_UNIT_TESTS_SOURCES})

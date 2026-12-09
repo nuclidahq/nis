@@ -1,0 +1,499 @@
+"""
+The uncertainty propagation (pynis.uncertainty). These need no downloads (hand made data, and the small data of
+src/tests/resources/mini), so they run in CI.
+
+- the uncertainties are read from ENDF
+- linear: the exact answer for one decay; the derivatives of each parameter against the derivative of the matrix
+  exponential with 60 digits (mpmath, the block matrix of Van Loan); the sandwich rule for correlated reactions
+  and for group covariances
+- Monte Carlo: the exact moments of a lognormal half-life; a +h and -h pair of samples gives the same derivative as
+  the linear method for every kind of parameter (so both methods change the data in the same way)
+- both methods agree for small uncertainties, on the Co59 activation of the small data
+"""
+
+import math
+import unittest
+
+import numpy as np
+
+import pynis as nis
+
+from .testdata import NIS_BIN, ROOT
+
+try:
+    import mpmath
+except ImportError:  # mpmath is in the dev dependencies
+    mpmath = None
+
+core = nis.core
+unc = nis.uncertainty
+zai = nis.zai.get_from_name
+
+MINI_DIR = ROOT / "src" / "tests" / "resources" / "mini"
+EV_TO_J = 1.602176634e-19
+
+
+def thorium_chain() -> core.DecayData:
+    """The Th228 decay chain, with uncertainties on the half-lives, the Bi212 branching ratios and the energies"""
+    data = core.DecayData()
+
+    def add(name, half_life, modes, light=0.0, em=0.0, heavy=0.0):
+        nuclide = core.DecayNuclide(half_life=half_life, modes=[core.DecayMode(r, b) for r, b in modes],
+                                    light_particle=light, electromagnetic=em, heavy_particle=heavy)
+        nuclide.half_life_uncertainty = 0.002 * half_life
+        nuclide.light_particle_uncertainty = 0.01 * light
+        nuclide.electromagnetic_uncertainty = 0.03 * em
+        nuclide.heavy_particle_uncertainty = 0.005 * heavy
+        data[zai(name)] = nuclide
+
+    add("Th228", 6.0e7, [(4, 1.0)], 2.0e4, 3.0e3, 5.4e6)
+    add("Ra224", 3.16e5, [(4, 1.0)], 2.0e3, 1.0e4, 5.7e6)
+    add("Rn220", 55.6, [(4, 1.0)], 0.0, 0.0, 6.4e6)
+    add("Po216", 0.145, [(4, 1.0)], 0.0, 0.0, 6.9e6)
+    add("Pb212", 3.83e4, [(1, 1.0)], 1.0e5, 1.4e5, 0.0)
+    add("Bi212", 3633.0, [(1, 0.6406), (4, 0.3594)], 4.7e5, 1.9e5, 2.2e6)
+    add("Po212", 2.99e-7, [(4, 1.0)], 0.0, 0.0, 8.9e6)
+    add("Tl208", 183.0, [(1, 1.0)], 5.6e5, 3.4e6, 0.0)
+    bi212 = data[zai("Bi212")]
+    bi212.modes[0].branching_ratio_uncertainty = 0.0006
+    bi212.modes[1].branching_ratio_uncertainty = 0.0006
+    return data
+
+
+def thorium_model() -> core.BasicModel:
+    model = core.BasicModel()
+    model.nuclides = {"Th228": 1e20, "Pb212": 1e15}
+    model.steps = [core.TimeStep(1e5), core.TimeStep(1e7), core.TimeStep(1e3)]
+    return model
+
+
+def activation_problem():
+    """Co59 and U235 in a 2 group spectrum: hand made cross sections, fission yields and decay data"""
+    decay = thorium_chain()
+
+    def add(name, half_life, modes, light=1e5, em=1e6, unc=0.01):
+        nuclide = core.DecayNuclide(half_life=half_life, modes=[core.DecayMode(r, b, s) for r, b, s in modes],
+                                    light_particle=light, electromagnetic=em)
+        nuclide.half_life_uncertainty = unc * half_life
+        nuclide.light_particle_uncertainty = 0.02 * light
+        nuclide.electromagnetic_uncertainty = 0.01 * em
+        decay[zai(name)] = nuclide
+        return nuclide
+
+    add("Co60", 1.66e8, [(1, 1.0, 0)])
+    co60m = add("Co60m", 628.0, [(3, 0.9975, 0), (1, 0.0025, 0)])
+    co60m.modes[0].branching_ratio_uncertainty = 0.0003
+    co60m.modes[1].branching_ratio_uncertainty = 0.0003
+    add("Co58", 6.12e6, [(2, 1.0, 0)])
+    add("Co61", 5940.0, [(1, 1.0, 0)])
+    add("Ni61", math.inf, [])
+    add("Cs137", 9.49e8, [(1, 1.0, 0)])
+    add("I135", 23652.0, [(1, 1.0, 0)])
+    add("Xe135", 32904.0, [(1, 1.0, 0)])
+    add("Sr90", 9.1e8, [(1, 1.0, 0)])
+    add("U235", 2.22e16, [(4, 1.0, 0)])
+
+    bounds = [1e-5, 1.0, 2e7]
+    reactions = core.ReactionData()
+    co59 = zai("Co59")
+    reactions.append(core.CrossSection(co59, 102, bounds, [30.0, 0.05, 0.0]))
+    reactions.append(core.CrossSection(co59, 102, bounds, [16.0, 0.02, 0.0], final_state=1))
+    reactions.append(core.CrossSection(co59, 16, bounds, [0.0, 0.4, 0.0]))
+    reactions.append(core.CrossSection(zai("Co60"), 102, bounds, [2.0, 0.01, 0.0]))
+    u235 = zai("U235")
+    reactions.append(core.CrossSection(u235, 18, bounds, [500.0, 1.5, 0.0]))
+    reactions.append(core.CrossSection(u235, 102, bounds, [90.0, 0.1, 0.0]))
+
+    yields = core.FissionYieldData()
+    products = {zai("Cs137"): 0.06, zai("I135"): 0.03, zai("Xe135"): 0.002, zai("Sr90"): 0.058}
+    uncertainties = {zai("Cs137"): 0.002, zai("I135"): 0.003, zai("Sr90"): 0.004}
+    fast = {k: 1.05 * v for k, v in products.items()}
+    yields[u235] = core.FissionYields(u235, [0.0253, 5e5], [products, fast], [uncertainties, uncertainties])
+
+    model = core.BasicModel()
+    model.nuclides = {"Co59": 1e22, "U235": 1e18, "Th228": 1e15}
+    model.spectrum = core.Spectrum(bounds, [3e12, 1e12])
+    model.steps = [core.TimeStep(3e4, 4e16), core.TimeStep(1e4, 0.0), core.TimeStep(5e4, 4e16), core.TimeStep(1e5, 0.0)]
+
+    covariances = [unc.relative_uncertainty(unc.ReactionKey(co59, 102), 0.03),
+                   unc.relative_uncertainty(unc.ReactionKey(co59, 16), 0.08),
+                   unc.relative_uncertainty(unc.ReactionKey(zai("Co60"), 102), 0.1),
+                   unc.relative_uncertainty(unc.ReactionKey(u235, 18), 0.01),
+                   unc.relative_uncertainty(unc.ReactionKey(u235, 102), 0.02)]
+    return model, decay, reactions, yields, covariances
+
+
+def mini_problem():
+    """Co59 and Al27 activation with the small data (JEFF-3.1.1 decay data and JEFF-4.0 cross sections)"""
+    decay = core.decay_data_from_file(str(MINI_DIR / "decay.dec"))
+    reactions = core.reaction_data_from_file(str(MINI_DIR / "reactions.reac"))
+    bounds = np.geomspace(1e-5, 2e7, 30)
+    flux = np.exp(-((np.log(bounds[:-1]) - np.log(1.4e7)) ** 2) / 0.02) + 1e-3
+    model = core.BasicModel()
+    model.nuclides = {"Co59": 1e21, "Al27": 1e21}
+    model.spectrum = core.Spectrum(list(bounds), list(flux))
+    model.steps = [core.TimeStep(3600.0, 1e15), core.TimeStep(600.0, 0.0), core.TimeStep(86400.0, 0.0)]
+    return model, decay, reactions
+
+
+class EndfUncertaintyTests(unittest.TestCase):
+    def test_decay_uncertainties_are_read(self) -> None:
+        decay = core.decay_data_from_file(str(MINI_DIR / "decay.dec"))
+        co60 = decay[zai("Co60")]
+        # JEFF-3.1.1: 1.66337e8 +- 3.15569e4 s, light particles 9.67734e4 +- 242.251 eV, gamma 2.50384e6 +- 352.186 eV
+        self.assertAlmostEqual(co60.half_life_uncertainty, 3.15569e4)
+        self.assertAlmostEqual(co60.light_particle_uncertainty, 242.251)
+        self.assertAlmostEqual(co60.electromagnetic_uncertainty, 352.186)
+        with_branching = [n for n in decay.values() if any(m.branching_ratio_uncertainty > 0 for m in n.modes)]
+        self.assertGreater(len(with_branching), 5)
+
+    def test_fission_yield_uncertainties_are_read(self) -> None:
+        path = ROOT / "data" / "jeff311.nfy"
+        if not path.exists():
+            self.skipTest("needs data/jeff311.nfy (processing/process.py bootstrap --no-reactions)")
+        yields = core.fission_yields_from_file(str(path))[zai("U235")]
+        self.assertEqual(len(yields.uncertainties), len(yields.yields))
+        thermal = yields.uncertainties[0]
+        # the independent yields (Cs137 is mostly made by decay, so its independent yield is small)
+        for name in ("Cs137", "I135", "Y95", "Zr95"):
+            self.assertGreater(thermal[zai(name)], 0.0, msg=name)
+            self.assertLess(thermal[zai(name)], yields.yields[0][zai(name)], msg=name)
+
+
+class LinearTests(unittest.TestCase):
+    def test_one_decay_is_exact(self) -> None:
+        data = core.DecayData()
+        half_life = 3.888e8
+        h3 = core.DecayNuclide(half_life=half_life, modes=[core.DecayMode(1, 1.0)], light_particle=5700.0)
+        h3.half_life_uncertainty = 0.05 * half_life
+        data[zai("H3")] = h3
+        model = core.BasicModel()
+        model.nuclides = {"H3": 1e20}
+        model.steps = [core.TimeStep(2 * half_life), core.TimeStep(3 * half_life)]
+        result = unc.propagate_linear(model, data)
+        for step, t in zip(result.steps, (2 * half_life, 5 * half_life)):
+            atoms = 1e20 * math.exp(-math.log(2) * t / half_life)
+            # N = N0 exp(-ln2 t/T): dN/d(eps) = N ln2 t/T for T(1+eps)
+            self.assertAlmostEqual(step.nuclides["H3"].std / (atoms * math.log(2) * t / half_life * 0.05), 1.0, places=10)
+            # A = ln2/T N: d ln A/d(eps) = -1 + ln2 t/T
+            self.assertAlmostEqual(step.activity.std / step.activity.value,
+                                   abs(-1 + math.log(2) * t / half_life) * 0.05, places=10)
+            self.assertEqual([c.name for c in step.activity_budget], ["H3 half-life"])
+
+    def test_nominal_is_the_same_as_compute_steps(self) -> None:
+        model, decay, reactions, yields, covariances = activation_problem()
+        expected = core.compute_steps(model, core.decay_mat(decay), core.reaction_mat(reactions, model.spectrum, yields))
+        energy = core.decay_energy_data(decay)
+        result = unc.propagate_linear(model, decay, reactions, yields, reaction_covariances=covariances)
+        for step, nominal in zip(result.steps, expected):
+            for name, atoms in nominal.nuclides.items():
+                self.assertAlmostEqual(step.nuclides[name].value / atoms, 1.0, places=10, msg=name)
+            inventory = core.vector_from_inventory(nominal.nuclides)
+            self.assertAlmostEqual(step.activity.value / core.compute_activity(energy, inventory), 1.0, places=10)
+            self.assertAlmostEqual(step.heat.value / core.compute_decay_heat(energy, inventory).total, 1.0, places=10)
+
+    def test_same_on_one_and_many_threads(self) -> None:
+        model, decay, reactions, yields, covariances = activation_problem()
+        results = []
+        for threads in (1, 4):
+            options = unc.Options()
+            options.threads = threads
+            options.flux_uncertainty = 0.05
+            results.append(unc.propagate_linear(model, decay, reactions, yields, reaction_covariances=covariances,
+                                                options=options))
+        for a, b in zip(results[0].steps, results[1].steps):
+            self.assertEqual({k: v.std for k, v in a.nuclides.items()}, {k: v.std for k, v in b.nuclides.items()})
+            self.assertEqual(a.heat.std, b.heat.std)
+
+    def test_correlated_reactions(self) -> None:
+        """Co59 depletion in one short step: dN/N = -(r1 eps1 + r2 eps2) t, so the variance is
+        t^2 (r1^2 s1^2 + r2^2 s2^2 + 2 rho r1 r2 s1 s2) N^2"""
+        decay = core.DecayData()
+        co59 = zai("Co59")
+        bounds = [1e-5, 1.0, 2e7]
+        reactions = core.ReactionData()
+        reactions.append(core.CrossSection(co59, 102, bounds, [30.0, 0.05, 0.0]))
+        reactions.append(core.CrossSection(co59, 16, bounds, [0.0, 0.4, 0.0]))
+        model = core.BasicModel()
+        model.nuclides = {"Co59": 1e22}
+        model.spectrum = core.Spectrum(bounds, [3e12, 1e12])
+        t = 1e5
+        model.steps = [core.TimeStep(t)]
+        r1 = 3e12 * 30.0e-24 + 1e12 * 0.05e-24
+        r2 = 1e12 * 0.4e-24
+        s1, s2, rho = 0.03, 0.08, -0.6
+        g, n2n = unc.ReactionKey(co59, 102), unc.ReactionKey(co59, 16)
+        covariances = [unc.relative_uncertainty(g, s1), unc.relative_uncertainty(n2n, s2),
+                       unc.ReactionCovariance(g, n2n, [], np.array([[rho * s1 * s2]]))]
+        result = unc.propagate_linear(model, decay, reactions, reaction_covariances=covariances)
+        atoms = 1e22 * math.exp(-(r1 + r2) * t)
+        expected = atoms * t * math.sqrt(r1 ** 2 * s1 ** 2 + r2 ** 2 * s2 ** 2 + 2 * rho * r1 * r2 * s1 * s2)
+        self.assertAlmostEqual(result.steps[0].nuclides["Co59"].std / expected, 1.0, places=8)
+        parameters = unc.uncertain_parameters(model, decay, reactions, reaction_covariances=covariances)
+        self.assertEqual(len({p.block for p in parameters}), 1)
+
+    def test_group_covariance_is_collapsed_with_the_spectrum(self) -> None:
+        """the relative variance of a reaction rate is w^T C w, with w the fraction of the rate in each group"""
+        decay = core.DecayData()
+        co59 = zai("Co59")
+        bounds = [1e-5, 1.0, 1e3, 2e7]
+        reactions = core.ReactionData()
+        reactions.append(core.CrossSection(co59, 102, bounds, [30.0, 2.0, 0.05, 0.0]))
+        model = core.BasicModel()
+        model.nuclides = {"Co59": 1e22}
+        model.spectrum = core.Spectrum(bounds, [3e12, 2e12, 1e12])
+        model.steps = [core.TimeStep(1e5)]
+        rates = np.array([3e12 * 30.0, 2e12 * 2.0, 1e12 * 0.05])
+        # covariance groups: [1e-5, 1e3] and [1e3, 2e7], so the first 2 groups of the data are in the first one
+        w = np.array([rates[0] + rates[1], rates[2]]) / rates.sum()
+        cov = np.array([[0.02 ** 2, 0.5 * 0.02 * 0.1], [0.5 * 0.02 * 0.1, 0.1 ** 2]])
+        key = unc.ReactionKey(co59, 102)
+        covariances = [unc.ReactionCovariance(key, key, [1e-5, 1e3, 2e7], cov)]
+        parameters = unc.uncertain_parameters(model, decay, reactions, reaction_covariances=covariances)
+        self.assertEqual(len(parameters), 1)
+        self.assertAlmostEqual(parameters[0].relative_uncertainty, math.sqrt(w @ cov @ w), places=12)
+        self.assertEqual(parameters[0].name, "Co59 (n,g)")
+
+    def test_a_yield_set_keeps_its_sum(self) -> None:
+        """the yields of a set are normalised to their sum, so a set with one product has no uncertainty"""
+        model, decay, reactions, _, _ = activation_problem()
+        u235 = zai("U235")
+        yields = core.FissionYieldData()
+        yields[u235] = core.FissionYields(u235, [0.0253], [{zai("Cs137"): 2.0}], [{zai("Cs137"): 0.2}])
+        options = unc.Options()
+        options.half_lives = options.branching_ratios = options.decay_energies = options.reactions = False
+        result = unc.propagate_linear(model, decay, reactions, yields, options=options)
+        self.assertEqual([p.kind for p in result.parameters], ["fission_yield"])
+        self.assertEqual(result.steps[-1].nuclides["Cs137"].std, 0.0)
+
+    @unittest.skipIf(mpmath is None, "needs mpmath (uv sync installs it with the dev dependencies)")
+    def test_derivatives_against_matrix_exponential(self) -> None:
+        """For each half-life, branching ratio and decay energy, the linear uncertainty of each nuclide, the activity
+        and the decay heat in each step is |dR/d(eps)| times the relative uncertainty. The derivative of the
+        inventory is the upper right block of exp([[A, E], [0, A]] t) (Van Loan), with 60 digits."""
+        data = thorium_chain()
+        model = thorium_model()
+        names = ["Th228", "Ra224", "Rn220", "Po216", "Pb212", "Bi212", "Po212", "Tl208"]
+        options = unc.Options()
+        options.budget_size = 1000
+        options.budget_nuclides = names
+        result = unc.propagate_linear(model, data, options=options)
+
+        decay_mat = core.decay_mat(data)
+        n0 = core.vector_from_inventory(model.nuclides)
+        indices = core.reachable_indices(decay_mat, n0)
+        position = {i: k for k, i in enumerate(indices)}
+        energy = core.decay_energy_data(data)
+        lam = energy.decay_constants[indices]
+        heat_per_atom = lam * (energy.light_particle + energy.electromagnetic + energy.heavy_particle)[indices] * EV_TO_J
+
+        def reduced(mat):
+            return mat.toarray()[np.ix_(indices, indices)]
+
+        m = reduced(decay_mat)
+        for parameter in result.parameters:
+            nuclide_zai = parameter.zai
+            index = position[nis.data.ALL_ZAIS().index(nuclide_zai)]
+            nuclide = data[nuclide_zai]
+            own = core.DecayData()
+            own[nuclide_zai] = nuclide
+            e = np.zeros_like(m)
+            d_lambda = np.zeros(len(indices))
+            d_heat_energy = np.zeros(len(indices))
+            if parameter.kind == "half_life":
+                e = -reduced(core.decay_mat(own))
+                d_lambda[index] = -lam[index]
+            elif parameter.kind == "branching_ratio":
+                mode = next(k for k, mo in enumerate(nuclide.modes) if parameter.name.endswith(
+                    ("(beta- to Po212)", "(alpha to Tl208)")[k]))
+                total = nuclide.total_branching_ratio
+                for k, mo in enumerate(nuclide.modes):
+                    one = core.DecayData()
+                    one[nuclide_zai] = core.DecayNuclide(half_life=nuclide.half_life, modes=[core.DecayMode(mo.rtyp, 1.0)])
+                    g = reduced(core.decay_mat(one))
+                    g[index, index] = 0.0
+                    br = nuclide.modes[mode].branching_ratio
+                    e += g * br * ((1.0 if k == mode else 0.0) - mo.branching_ratio / total)
+            elif parameter.kind == "decay_energy":
+                component = parameter.name.split("(")[1].rstrip(")")
+                value = {"light particle": nuclide.light_particle, "electromagnetic": nuclide.electromagnetic,
+                         "heavy particle": nuclide.heavy_particle}[component]
+                d_heat_energy[index] = lam[index] * value * EV_TO_J
+            else:
+                self.fail(parameter.kind)
+
+            with mpmath.workdps(60):
+                n = mpmath.matrix(n0[indices].tolist())
+                dn = mpmath.matrix([0] * len(indices))
+                size = len(indices)
+                for step, step_result in zip(model.steps, result.steps):
+                    if parameter.kind == "decay_energy":
+                        # the inventory does not change
+                        n = mpmath.expm(mpmath.matrix((m.T * step.dt).tolist())) * n
+                    else:
+                        big = mpmath.zeros(2 * size, 2 * size)
+                        for i in range(size):
+                            for j in range(size):
+                                big[i, j] = m.T[i, j] * step.dt
+                                big[i + size, j + size] = m.T[i, j] * step.dt
+                                big[i, j + size] = e.T[i, j] * step.dt
+                        both = mpmath.expm(big) * mpmath.matrix(list(dn) + list(n))
+                        dn = mpmath.matrix([both[i] for i in range(size)])
+                        n = mpmath.matrix([both[i + size] for i in range(size)])
+                    atoms = np.array([float(x) for x in n])
+                    d_atoms = np.array([float(x) for x in dn])
+                    sigma = parameter.relative_uncertainty
+                    expected = {
+                        "activity": abs(lam @ d_atoms + d_lambda @ atoms) * sigma,
+                        "heat": abs(heat_per_atom @ d_atoms + (d_lambda / np.where(lam > 0, lam, 1)) @ (heat_per_atom * atoms)
+                                    + d_heat_energy @ atoms) * sigma}
+                    for name in names:
+                        expected[name] = abs(d_atoms[position[nis.data.ALL_ZAIS().index(zai(name))]]) * sigma
+                    budgets = {"activity": step_result.activity_budget, "heat": step_result.heat_budget}
+                    budgets.update(step_result.nuclide_budgets)
+                    scales = {"activity": step_result.activity.value, "heat": step_result.heat.value}
+                    for response, value in expected.items():
+                        got = {c.name: math.sqrt(c.variance) for c in budgets[response]}.get(parameter.name, 0.0)
+                        # CRAM48 is accurate to ~1e-14 of the largest value of the solution
+                        scale = scales.get(response, atoms.max())
+                        self.assertLess(abs(got - value), 1e-9 * value + 1e-12 * scale * sigma,
+                                        msg=f"{parameter.name}, {response}: {got} != {value}")
+
+
+def _pair_samples(parameters, index: int, h: float) -> np.ndarray:
+    """2 samples that change only parameter index, by the factors 1+h and 1-h"""
+    s = np.log1p(np.array([p.relative_uncertainty for p in parameters]) ** 2)
+    z = np.tile(np.sqrt(s) / 2, (2, 1))
+    for row, factor in enumerate((1 + h, 1 - h)):
+        z[row, index] = (math.log(factor) + s[index] / 2) / math.sqrt(s[index])
+    return z
+
+
+class MonteCarloTests(unittest.TestCase):
+    def test_lognormal_half_life_is_exact(self) -> None:
+        data = core.DecayData()
+        half_life = 3.888e8
+        h3 = core.DecayNuclide(half_life=half_life, modes=[core.DecayMode(1, 1.0)])
+        h3.half_life_uncertainty = 0.2 * half_life
+        data[zai("H3")] = h3
+        model = core.BasicModel()
+        model.nuclides = {"H3": 1e20}
+        model.steps = [core.TimeStep(4 * half_life)]
+        options = unc.Options()
+        options.samples = 4000
+        result = unc.propagate_monte_carlo(model, data, options=options)
+        estimate = result.steps[0].nuclides["H3"]
+        # the exact moments of N = N0 exp(-ln2 t/(T f)), f lognormal with mean 1 and relative std 0.2
+        s2 = math.log1p(0.2 ** 2)
+        z, weights = np.polynomial.hermite_e.hermegauss(80)
+        values = 1e20 * np.exp(-math.log(2) * 4 / np.exp(math.sqrt(s2) * z - s2 / 2))
+        weights = weights / weights.sum()
+        mean = weights @ values
+        std = math.sqrt(weights @ values ** 2 - mean ** 2)
+        self.assertLess(abs(estimate.std - std), 4 * estimate.std_error)
+        self.assertLess(abs(estimate.mean - mean), 4 * estimate.std / math.sqrt(options.samples))
+        # far from linear: the mean is not the nominal value
+        self.assertGreater(estimate.mean / estimate.value, 1.02)
+        self.assertLess(estimate.lower, estimate.value)
+        self.assertGreater(estimate.upper, estimate.value)
+
+    def test_same_derivatives_as_linear(self) -> None:
+        """For each parameter of each kind, 2 samples (+h, -h) give the derivative of each result by central
+        differences: the same as the linear method, so both change the data in the same way."""
+        model, decay, reactions, yields, covariances = activation_problem()
+        options = unc.Options()
+        options.flux_uncertainty = 0.05
+        options.budget_size = 10000
+        options.budget_nuclides = ["Co60", "Co60m", "Co58", "Co61", "Cs137", "I135", "Ra224", "Bi212"]
+        options.threads = 1
+        kwargs = dict(reaction_data=reactions, fission_yields=yields, reaction_covariances=covariances, options=options)
+        linear = unc.propagate_linear(model, decay, **kwargs)
+        kinds = {p.kind for p in linear.parameters}
+        self.assertEqual(kinds, {"half_life", "branching_ratio", "decay_energy", "reaction", "fission_yield", "flux"})
+        h = 1e-4
+        for index, parameter in enumerate(linear.parameters):
+            pair = unc.propagate_monte_carlo(model, decay, normal_samples=_pair_samples(linear.parameters, index, h),
+                                             **kwargs)
+            for lin_step, mc_step in zip(linear.steps, pair.steps):
+                budgets = {"activity": lin_step.activity_budget, "heat": lin_step.heat_budget}
+                budgets.update(lin_step.nuclide_budgets)
+                results = {"activity": mc_step.activity, "heat": mc_step.heat}
+                results.update({n: mc_step.nuclides[n] for n in options.budget_nuclides if n in mc_step.nuclides})
+                for response, estimate in results.items():
+                    got = {c.name: math.sqrt(c.variance) for c in budgets[response]}.get(parameter.name, 0.0)
+                    # the 2 samples are value*(1 +- h*d): their std is sqrt(2)*h*|d|
+                    expected = estimate.std / (math.sqrt(2) * h) * parameter.relative_uncertainty
+                    # central differences: h^2, and the rounding of CRAM48 (~1e-14 of the largest value) over h
+                    scale = abs(estimate.value) if response in ("activity", "heat") else 1e22
+                    self.assertLess(abs(got - expected), 1e-4 * expected + 1e-12 * scale / h * parameter.relative_uncertainty,
+                                    msg=f"{parameter.name}, {response}: {got} != {expected}")
+
+
+class AgreementTests(unittest.TestCase):
+    def test_linear_and_monte_carlo_agree_for_small_uncertainties(self) -> None:
+        model, decay, reactions = mini_problem()
+        options = unc.Options()
+        options.default_reaction_uncertainty = 0.02
+        options.flux_uncertainty = 0.01
+        options.threshold = 1e10
+        options.samples = 1024
+        linear = unc.propagate_linear(model, decay, reactions, options=options)
+        parameters = unc.uncertain_parameters(model, decay, reactions, options=options)
+        self.assertEqual(len(parameters), len(linear.parameters))
+        samples = unc.sobol_normal_samples(1024, len(parameters), seed=1)
+        mc = unc.propagate_monte_carlo(model, decay, reactions, options=options, normal_samples=samples)
+        for lin_step, mc_step in zip(linear.steps, mc.steps):
+            for name in ("Co60", "Co58", "Na24", "Mg27", "Al28"):
+                if name not in lin_step.nuclides:
+                    continue
+                lin, est = lin_step.nuclides[name], mc_step.nuclides[name]
+                self.assertEqual(lin.value, est.value)
+                self.assertGreater(lin.relative_std, 0.01, msg=name)
+                # the sampling error and a little non-linearity
+                self.assertLess(abs(est.std - lin.std), 4 * est.std_error + 0.01 * lin.std, msg=name)
+            for quantity in ("activity", "heat"):
+                lin, est = getattr(lin_step, quantity), getattr(mc_step, quantity)
+                self.assertLess(abs(est.std - lin.std), 4 * est.std_error + 0.01 * lin.std, msg=quantity)
+
+
+class ProgramTests(unittest.TestCase):
+    """the nis program and the benchmark engines give the same uncertainties as pynis"""
+
+    DECK = ROOT / "benchmarks" / "fns" / "Co" / "2000exp_5min.inp"
+
+    @unittest.skipUnless(NIS_BIN.exists(), f"needs the nis program ({NIS_BIN}), build it with CMake or give NIS_BIN")
+    def test_nis_program_and_engines(self) -> None:
+        import subprocess
+        import tempfile
+        from nisbench import load_benchmark
+        from nisbench.engines import NuclearData, Uncertainty, run
+
+        with tempfile.TemporaryDirectory() as directory:
+            reactions_csv = f"{directory}/reactions.csv"
+            with open(reactions_csv, "w") as f:
+                f.write("target,mt,relative_uncertainty\nCo59,107,0.1\n# a comment\nCo59,16,0.03\n")
+            uncertainty = Uncertainty(method="linear", flux=0.02, default_reaction=0.05, reaction_file=reactions_csv)
+            command = [str(NIS_BIN), "-d", MINI_DIR / "decay.dec", "-r", MINI_DIR / "reactions.reac", "-i", self.DECK,
+                       "-u", "linear", "--flux-uncertainty", "0.02", "--default-reaction-uncertainty", "0.05",
+                       "--reaction-uncertainty", reactions_csv, "--budget", "3"]
+            output = subprocess.run([str(c) for c in command], capture_output=True, text=True, check=True).stdout
+            self.assertIn("activity_budget\n    ", output)
+            self.assertIn(" Co59 (n,a)\n", output)
+
+            case = next(c for c in load_benchmark(ROOT / "benchmarks" / "fns").cases if c.name == "Co/2000exp_5min")
+            data = NuclearData(decay=MINI_DIR / "decay.dec", reaction=MINI_DIR / "reactions.reac")
+            by_engine = {engine: list(run([case], data, engine, NIS_BIN, 1, uncertainty))[0]
+                         for engine in ("pynis", "nis")}
+        from nisbench.engines import parse_nis_output
+        from_output = parse_nis_output(output)
+        self.assertEqual(len(from_output), len(case.steps))
+        for program, pynis_step, nis_step in zip(from_output, by_engine["pynis"], by_engine["nis"]):
+            for quantity in ("decay_heat", "activity", "gamma_heat"):
+                self.assertGreater(program[quantity + "_std"], 0.0)
+                for other in (pynis_step, nis_step):
+                    # the program prints 6 digits
+                    self.assertAlmostEqual(other[quantity + "_std"] / program[quantity + "_std"], 1.0, places=5)
+
+
+if __name__ == "__main__":
+    unittest.main()
