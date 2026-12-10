@@ -1,17 +1,15 @@
 #include <algorithm>
 #include <cmath>
-#include <exception>
-#include <mutex>
 #include <numeric>
 #include <random>
 #include <stdexcept>
-#include <thread>
 
 #include "nis/cram.hpp"
 #include "nis/decayheat.hpp"
 #include "nis/solver.hpp"
 #include "nis/io/helpers.hpp"
 
+#include "nis/uncertainty/parallel.hpp"
 #include "nis/uncertainty/setup.hpp"
 
 // Monte Carlo uncertainty propagation: each sample changes all the parameters at the same time, makes the matrices
@@ -80,6 +78,9 @@ namespace nis {
                     }
                     return z;
                 }
+                if(options.sampling == "sobol"){
+                    throw std::invalid_argument("Sobol sampling is only in Python (pynis): give the samples, or use lhs or random");
+                }
                 if(options.sampling != "lhs"){
                     throw std::invalid_argument("The sampling must be lhs or random, not " + options.sampling);
                 }
@@ -111,7 +112,10 @@ namespace nis {
                     const Eigen::MatrixXd s = block.relative_covariance.unaryExpr([](double c){
                         return std::log1p(std::max(c, -0.999999));
                     });
-                    blocks.push_back({block.parameters, detail::covariance_factor(s), 0.5*s.diagonal()});
+                    Eigen::MatrixXd factor = detail::covariance_factor(s, block.name + " (log)");
+                    // the variance of the factor, so that the mean of f is exactly 1
+                    const Eigen::VectorXd half_variance = 0.5*(factor*factor.transpose()).diagonal();
+                    blocks.push_back({block.parameters, std::move(factor), half_variance});
                 }
                 return blocks;
             }
@@ -119,17 +123,162 @@ namespace nis {
             Eigen::VectorXd _factors(const std::vector<LogBlock>& blocks, const Eigen::VectorXd& z, int n_params){
                 Eigen::VectorXd f = Eigen::VectorXd::Ones(n_params);
                 for(const auto& block: blocks){
-                    const int k = static_cast<int>(block.parameters.size());
-                    Eigen::VectorXd zb(k);
-                    for(int i = 0; i < k; ++i){
-                        zb(i) = z(block.parameters[i]);
-                    }
-                    const Eigen::VectorXd u = block.factor*zb - block.half_variance;
-                    for(int i = 0; i < k; ++i){
-                        f(block.parameters[i]) = std::exp(u(i));
-                    }
+                    const Eigen::VectorXd zb = z(block.parameters);
+                    f(block.parameters) = (block.factor*zb - block.half_variance).array().exp().matrix();
                 }
                 return f;
+            }
+
+            // The data of one sample: each parameter changed by its factor f (nominal*f), with the branching ratios
+            // and the yield sets normalised to their nominal sums. Only the changes are made, from the decay rows,
+            // the yield sets and the effects of the setup, so the nuclear data is not copied.
+            struct SampledData {
+                Eigen::SparseMatrix<double> decay_mat;
+                Eigen::SparseMatrix<double> reaction_mat;
+                core::DecayEnergyData<double> energy_data;
+            };
+
+            void _add(detail::Triplets& out, const detail::Triplets& triplets, double factor){
+                if(factor == 0.0){
+                    return;
+                }
+                for(const auto& t: triplets){
+                    out.emplace_back(t.row(), t.col(), t.value()*factor);
+                }
+            }
+
+            Eigen::SparseMatrix<double> _with_changes(const Eigen::SparseMatrix<double>& nominal,
+                                                      const detail::Triplets& changes){
+                if(changes.empty()){
+                    return nominal;
+                }
+                Eigen::SparseMatrix<double> delta(nominal.rows(), nominal.cols());
+                delta.setFromTriplets(changes.begin(), changes.end());
+                return nominal + delta;
+            }
+
+            SampledData _sample_data(const detail::Setup& setup, const Eigen::VectorXd& f){
+                using detail::Kind;
+                SampledData sampled;
+                sampled.energy_data = setup.energy_data;
+                detail::Triplets decay_changes;
+                detail::Triplets reaction_changes;
+                double flux = 1.0;
+
+                // the factors of the decay rows: the half-life and the branching ratio of each mode
+                std::vector<double> half_life(setup.rows.size(), 1.0);
+                std::vector<std::vector<double>> branching(setup.rows.size());
+                for(std::size_t r = 0; r < setup.rows.size(); ++r){
+                    branching[r].assign(setup.rows[r].modes.size(), 1.0);
+                }
+                // the yield sets: sum over the parameters of coefficient*(f - 1), and if a parameter changes
+                std::vector<double> yield_sum(setup.yield_sets.size(), 0.0);
+                std::vector<char> yield_changed(setup.yield_sets.size(), 0);
+
+                for(std::size_t p = 0; p < setup.parameters.size(); ++p){
+                    const auto& parameter = setup.parameters[p];
+                    const auto& effect = parameter.effect;
+                    const double factor = f(static_cast<Eigen::Index>(p));
+                    switch(parameter.kind){
+                        case Kind::half_life:
+                            half_life[parameter.row] = factor;
+                            break;
+                        case Kind::branching_ratio:
+                            branching[parameter.row][parameter.mode] = factor;
+                            break;
+                        case Kind::decay_energy: {
+                            auto& energy = sampled.energy_data;
+                            Eigen::VectorXd& values = (parameter.energy == detail::Energy::light_particle) ? energy.light_particle
+                                : ((parameter.energy == detail::Energy::electromagnetic) ? energy.electromagnetic
+                                                                                         : energy.heavy_particle);
+                            values(effect.index) *= factor;
+                            break;
+                        }
+                        case Kind::fission_yield:
+                        case Kind::sf_yield:
+                            yield_sum[effect.yield_set] += effect.yield_coefficient*(factor - 1.0);
+                            yield_changed[effect.yield_set] = 1;
+                            break;
+                        case Kind::reaction:
+                            _add(reaction_changes, effect.reaction, factor - 1.0);
+                            break;
+                        case Kind::flux:
+                            flux = factor;
+                            break;
+                    }
+                }
+
+                // The change of each yield set: y_p -> y_p*f_p*S/T' with T' = sum_q y_q f_q, so with P the production
+                // of the set and E_p the production of product p (rate*y_p, the effect of its parameter),
+                //     change = (S/T') sum_p (f_p - 1) E_p + (S/T' - 1) P,   S/T' = 1/(1 - sum_p coefficient_p (f_p - 1))
+                // with coefficient_p = -y_p/S.
+                std::vector<detail::Triplets> yield_changes(setup.yield_sets.size());
+                std::vector<double> ratio(setup.yield_sets.size(), 1.0);
+                for(std::size_t s = 0; s < setup.yield_sets.size(); ++s){
+                    if(yield_changed[s]){
+                        ratio[s] = 1.0/(1.0 - yield_sum[s]);
+                        _add(yield_changes[s], setup.yield_sets[s].production, ratio[s] - 1.0);
+                    }
+                }
+                for(std::size_t p = 0; p < setup.parameters.size(); ++p){
+                    const auto& parameter = setup.parameters[p];
+                    if((parameter.kind == Kind::fission_yield) || (parameter.kind == Kind::sf_yield)){
+                        const auto& effect = parameter.effect;
+                        _add(yield_changes[effect.yield_set], parameter.kind == Kind::fission_yield ? effect.reaction : effect.decay,
+                             ratio[effect.yield_set]*(f(static_cast<Eigen::Index>(p)) - 1.0));
+                    }
+                }
+                // fission: a part of the reaction matrix, scaled by the factor of the fission reaction too (its own
+                // change, (f - 1) times the nominal production, is in the reaction change). Spontaneous fission: with
+                // the decay row below.
+                std::vector<int> sf_set_of_row(setup.rows.size(), -1);
+                for(std::size_t s = 0; s < setup.yield_sets.size(); ++s){
+                    const auto& set = setup.yield_sets[s];
+                    if(!yield_changed[s]){
+                        continue;
+                    }
+                    if(set.reaction){
+                        const double rate = set.reaction_parameter >= 0 ? f(set.reaction_parameter) : 1.0;
+                        _add(reaction_changes, yield_changes[s], rate);
+                    }
+                    else{
+                        sf_set_of_row[set.row] = static_cast<int>(s);
+                    }
+                }
+
+                // The decay rows: with r_m = f_m*S/sum_k br_k f_k the change of the branching ratio of mode m,
+                //     row = (1/f_h) [loss + sum_m r_m M_m + sum_{m in SF} r_m (br_m/sf_ratio) change_sf]
+                // where M_m is the nominal production of mode m and change_sf the change of the spontaneous fission
+                // production at the nominal rate.
+                for(std::size_t r = 0; r < setup.rows.size(); ++r){
+                    const auto& row = setup.rows[r];
+                    const auto& f_modes = branching[r];
+                    const bool branching_changed = std::any_of(f_modes.begin(), f_modes.end(), [](double v){ return v != 1.0; });
+                    const int sf_set = sf_set_of_row[r];
+                    if((half_life[r] == 1.0) && !branching_changed && (sf_set < 0)){
+                        continue;
+                    }
+                    const double inverse = 1.0/half_life[r];
+                    double weighted = 0.0;
+                    for(std::size_t m = 0; m < f_modes.size(); ++m){
+                        weighted += row.branching_ratios[m]*f_modes[m];
+                    }
+                    _add(decay_changes, row.loss, inverse - 1.0);
+                    for(std::size_t m = 0; m < row.modes.size(); ++m){
+                        const double r_m = weighted > 0.0 ? f_modes[m]*row.branching_sum/weighted : 1.0;
+                        _add(decay_changes, row.modes[m], r_m*inverse - 1.0);
+                        if((sf_set >= 0) && row.spontaneous_fission[m] && (row.sf_ratio > 0.0)){
+                            _add(decay_changes, yield_changes[sf_set], r_m*inverse*row.branching_ratios[m]/row.sf_ratio);
+                        }
+                    }
+                    sampled.energy_data.decay_constants(row.index) = row.decay_constant*inverse;
+                }
+
+                sampled.decay_mat = _with_changes(setup.decay_mat, decay_changes);
+                if(setup.has_reactions){
+                    sampled.reaction_mat = _with_changes(setup.reaction_mat, reaction_changes)*flux;
+                }
+                return sampled;
             }
 
             // the results of one step for one sample: activity, heat (total, light, em, heavy), then the nuclides
@@ -154,7 +303,7 @@ namespace nis {
                 }
             }
 
-            double _percentile(std::vector<double> sorted, double p){
+            double _percentile(const std::vector<double>& sorted, double p){
                 // linear between the order statistics (the default of numpy)
                 const double position = p*(sorted.size() - 1);
                 const std::size_t low = static_cast<std::size_t>(std::floor(position));
@@ -186,7 +335,7 @@ namespace nis {
             }
 
             UncertaintyResult _run(const detail::Setup& setup, const core::BasicModel<double>& model,
-                                   const NuclearData& nuclear_data, const Options& options, const Eigen::MatrixXd& z){
+                                   const Options& options, const Eigen::MatrixXd& z){
                 const int n_params = static_cast<int>(setup.parameters.size());
                 if(z.cols() != n_params){
                     throw std::invalid_argument("The samples must have one column for each parameter: "
@@ -213,71 +362,34 @@ namespace nis {
                     }
                     values[k] = Eigen::MatrixXd::Zero(N_TOTALS + names[k].size(), n_samples);
                 }
-                std::vector<Eigen::MatrixXd> nominal_matrix(nominal.size());
-                {
-                    std::vector<Eigen::MatrixXd> one(nominal.size());
-                    for(std::size_t k = 0; k < nominal.size(); ++k){
-                        one[k] = Eigen::MatrixXd::Zero(values[k].rows(), 1);
-                    }
-                    _fill(nominal, setup.energy_data, names, 0, one);
-                    nominal_matrix = std::move(one);
+                std::vector<Eigen::MatrixXd> nominal_values(nominal.size());
+                for(std::size_t k = 0; k < nominal.size(); ++k){
+                    nominal_values[k] = Eigen::MatrixXd::Zero(values[k].rows(), 1);
                 }
+                _fill(nominal, setup.energy_data, names, 0, nominal_values);
 
                 const std::vector<LogBlock> blocks = _log_blocks(setup);
-                std::mutex mutex;
-                int next = 0;
-                std::exception_ptr error;
-                const auto worker = [&](){
-                    while(true){
-                        int sample;
-                        {
-                            std::lock_guard<std::mutex> lock(mutex);
-                            if((next >= n_samples) || error){
-                                return;
-                            }
-                            sample = next++;
-                        }
-                        try{
-                            const Eigen::VectorXd f = _factors(blocks, z.row(sample).transpose(), n_params);
-                            const detail::SampledData sampled = detail::sample_data(setup, model, nuclear_data, f);
-                            const auto results = solver::compute_steps<double>(model, sampled.decay_mat,
-                                                                               setup.has_reactions ? sampled.reaction_mat : no_reactions,
-                                                                               setup.spectrum_total, cram);
-                            // each sample writes its own column
-                            _fill(results, sampled.energy_data, names, sample, values);
-                        }
-                        catch(...){
-                            std::lock_guard<std::mutex> lock(mutex);
-                            if(!error){
-                                error = std::current_exception();
-                            }
-                        }
+                const int threads = detail::number_of_threads(options.threads);
+                detail::parallel_for(n_samples, threads, 1, [&](int first, int last){
+                    for(int sample = first; sample < last; ++sample){
+                        const Eigen::VectorXd f = _factors(blocks, z.row(sample).transpose(), n_params);
+                        const SampledData sampled = _sample_data(setup, f);
+                        const auto results = solver::compute_steps<double>(model, sampled.decay_mat,
+                                                                           setup.has_reactions ? sampled.reaction_mat : no_reactions,
+                                                                           setup.spectrum_total, cram);
+                        // each sample writes its own column
+                        _fill(results, sampled.energy_data, names, sample, values);
                     }
-                };
-                const int threads = std::min(detail::number_of_threads(options.threads), n_samples);
-                if(threads <= 1){
-                    worker();
-                }
-                else{
-                    std::vector<std::thread> pool;
-                    for(int t = 0; t < threads; ++t){
-                        pool.emplace_back(worker);
-                    }
-                    for(auto& thread: pool){
-                        thread.join();
-                    }
-                }
-                if(error){
-                    std::rethrow_exception(error);
-                }
+                });
 
                 UncertaintyResult result;
                 result.method = "monte_carlo";
                 result.samples = n_samples;
                 result.parameters = detail::parameter_infos(setup);
+                result.warnings = setup.warnings;
                 for(std::size_t k = 0; k < nominal.size(); ++k){
                     const Eigen::MatrixXd& v = values[k];
-                    const Eigen::MatrixXd& nom = nominal_matrix[k];
+                    const Eigen::MatrixXd& nom = nominal_values[k];
                     StepUncertainty step;
                     step.activity = _estimate(nom(0, 0), v.row(0));
                     step.heat = _estimate(nom(1, 0), v.row(1));
@@ -297,8 +409,23 @@ namespace nis {
                                                 const NuclearData& nuclear_data,
                                                 const Options& options){
             const detail::Setup setup = detail::make_setup(model, nuclear_data, options);
-            return _run(setup, model, nuclear_data, options,
-                        _normal_samples(options, static_cast<int>(setup.parameters.size())));
+            return _run(setup, model, options, _normal_samples(options, static_cast<int>(setup.parameters.size())));
+        }
+
+        UncertaintyResult propagate_monte_carlo(const core::BasicModel<double>& model,
+                                                const NuclearData& nuclear_data,
+                                                const Options& options,
+                                                const NormalSampler& sampler){
+            const detail::Setup setup = detail::make_setup(model, nuclear_data, options);
+            if(options.samples < 2){
+                throw std::invalid_argument("Monte Carlo needs at least 2 samples");
+            }
+            const Eigen::MatrixXd z = sampler(options.samples, static_cast<int>(setup.parameters.size()));
+            if(z.rows() != options.samples){
+                throw std::invalid_argument("The sampler must give " + std::to_string(options.samples) + " samples, not "
+                                            + std::to_string(z.rows()));
+            }
+            return _run(setup, model, options, z);
         }
 
         UncertaintyResult propagate_monte_carlo(const core::BasicModel<double>& model,
@@ -306,7 +433,7 @@ namespace nis {
                                                 const Options& options,
                                                 const Eigen::MatrixXd& normal_samples){
             const detail::Setup setup = detail::make_setup(model, nuclear_data, options);
-            return _run(setup, model, nuclear_data, options, normal_samples);
+            return _run(setup, model, options, normal_samples);
         }
 
     }

@@ -83,10 +83,7 @@ namespace {
         const auto model = io::helpers::from_file<double, core::BasicModel>(std::string(NIS_BENCHMARKS_DIR) + "/" + deck + ".inp");
         REQUIRE( model.spectrum != nullptr );
         const Eigen::SparseMatrix<double> reaction_mat = endf::construct_reaction_matrix(mini_data().reactions, *model.spectrum);
-        double spectrum_total = 0.0;
-        for(const double v: model.spectrum->y()){
-            spectrum_total += v;
-        }
+        const double spectrum_total = solver::spectrum_total(model);
         const auto results = solver::compute_steps<double>(model, mini_data().decay_matrix, reaction_mat, spectrum_total,
                                                            &core::cram48::solve<double>);
         REQUIRE( results.size() == solver::time_steps(model).size() );

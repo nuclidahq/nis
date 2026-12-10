@@ -1,9 +1,13 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
+#include <map>
 #include <numeric>
+#include <optional>
+#include <set>
 #include <sstream>
 #include <stdexcept>
-#include <thread>
 
 #include <Eigen/Eigenvalues>
 
@@ -14,6 +18,8 @@
 #include "nis/io/helpers.hpp"
 
 #include "nis/uncertainty/setup.hpp"
+
+// The uncertain parameters of a problem (make_setup): which data can change the results, how much, and how.
 
 namespace nis {
     namespace uncertainty {
@@ -37,10 +43,16 @@ namespace nis {
                 {115, "(n,pd)"}, {116, "(n,pt)"}, {117, "(n,da)"}
             };
 
+            // ENDF-6 RTYP (MF=8 MT=457)
             const std::map<int, std::string> DECAY_NAMES = {
-                {0, "gamma"}, {1, "beta-"}, {2, "beta+"}, {3, "IT"}, {4, "alpha"}, {5, "n"}, {6, "SF"}, {7, "p"},
-                {8, "beta-"}, {9, "gamma"}, {10, "unknown"}
+                {0, "gamma"}, {1, "beta-"}, {2, "EC/beta+"}, {3, "IT"}, {4, "alpha"}, {5, "n"}, {6, "SF"}, {7, "p"},
+                {8, "e-"}, {9, "x-ray"}, {10, "unknown"}
             };
+
+            const std::array<std::string, 3> ENERGY_NAMES = {"light particle", "electromagnetic", "heavy particle"};
+
+            // a relative tolerance for the checks of the covariance data
+            constexpr double COVARIANCE_TOLERANCE = 1e-6;
 
             std::string _name(int zai){
                 const std::string name = zai::get_name_from(zai);
@@ -68,6 +80,11 @@ namespace nis {
                 return name;
             }
 
+            bool _is_spontaneous_fission(const data::DecayMode& mode){
+                const auto rtypes = data::expand_rtypes(mode.rtyp);
+                return !rtypes.empty() && (rtypes.front() == data::SPONTANEOUS_FISSION_RTYP);
+            }
+
             // the index of a product in the matrix: an isomer we don't track goes to the ground state,
             // a nuclide we don't track to the sink (as construct_decay_matrix and construct_reaction_matrix)
             int _product_index(int product){
@@ -77,6 +94,7 @@ namespace nis {
 
             detail::Triplets _triplets(const Eigen::SparseMatrix<double>& mat, double factor = 1.0){
                 detail::Triplets triplets;
+                triplets.reserve(static_cast<std::size_t>(mat.nonZeros()));
                 for(int col = 0; col < mat.outerSize(); ++col){
                     for(Eigen::SparseMatrix<double>::InnerIterator it(mat, col); it; ++it){
                         if(it.value() != 0.0){
@@ -87,18 +105,16 @@ namespace nis {
                 return triplets;
             }
 
-            Eigen::SparseMatrix<double> _matrix(const detail::Triplets& triplets){
-                Eigen::SparseMatrix<double> mat(data::ZAI_SIZE, data::ZAI_SIZE);
-                mat.setFromTriplets(triplets.begin(), triplets.end());
-                return mat;
+            // out += factor*triplets
+            void _add(detail::Triplets& out, const detail::Triplets& triplets, double factor){
+                for(const auto& t: triplets){
+                    out.emplace_back(t.row(), t.col(), factor*t.value());
+                }
             }
 
             double _sum(const std::map<int, double>& values){
-                double total = 0.0;
-                for(const auto& [key, value]: values){
-                    total += value;
-                }
-                return total;
+                return std::accumulate(values.begin(), values.end(), 0.0,
+                                       [](double total, const auto& value){ return total + value.second; });
             }
 
             double _uncertainty(const std::vector<std::map<int, double>>& uncertainties, std::size_t set, int product){
@@ -131,6 +147,25 @@ namespace nis {
                 return std::nullopt;
             }
 
+            // the cross sections of each reaction key
+            using KeyData = std::map<ReactionKey, std::vector<const data::CrossSection*>>;
+
+            // The cross sections that give the rate of a key, as construct_reaction_matrix: a whole reaction uses its
+            // total (MF=3) cross sections, and a fission with yields only the last of them.
+            std::vector<const data::CrossSection*> _rate_cross_sections(const std::vector<const data::CrossSection*>& key_data,
+                                                                        const ReactionKey& key, bool fission_with_yields){
+                std::vector<const data::CrossSection*> selected;
+                for(const auto* xs: key_data){
+                    if((key.product_zai != 0) || (xs->final_state == data::ALL_STATES)){
+                        selected.push_back(xs);
+                    }
+                }
+                if(fission_with_yields && (key.mt_number == data::FISSION_MT) && !selected.empty()){
+                    selected = {selected.back()};
+                }
+                return selected;
+            }
+
             // The fraction of the reaction rate of a key in each group of the covariance (the sandwich rule weights).
             // The rate of each group of the cross section is split over the covariance groups by lethargy.
             // A part of the rate outside the covariance groups has no uncertainty.
@@ -138,26 +173,22 @@ namespace nis {
             public:
                 explicit GroupWeights(const core::Spectrum<double>& spectrum) : spectrum_(spectrum) {}
 
-                Eigen::VectorXd weights(const data::ReactionData& key_data, const ReactionKey& key,
+                Eigen::VectorXd weights(const std::vector<const data::CrossSection*>& cross_sections,
                                         const std::vector<double>& energies){
                     if(energies.size() < 2){
                         return Eigen::VectorXd::Ones(1);
                     }
-                    Eigen::VectorXd w = Eigen::VectorXd::Zero(energies.size() - 1);
+                    Eigen::VectorXd w = Eigen::VectorXd::Zero(static_cast<Eigen::Index>(energies.size() - 1));
                     double total = 0.0;
-                    for(const auto& xs: key_data){
-                        // a whole reaction uses the total (MF=3) cross section
-                        if((key.product_zai == 0) && (xs.final_state != data::ALL_STATES)){
-                            continue;
-                        }
-                        const std::vector<double>& flux = flux_on(xs.energies);
-                        for(std::size_t g = 0; g + 1 < xs.energies.size() && g < flux.size(); ++g){
-                            const double rate = flux[g]*xs.values[g];
+                    for(const auto* xs: cross_sections){
+                        const std::vector<double>& flux = flux_on(xs->energies);
+                        for(std::size_t g = 0; g + 1 < xs->energies.size() && g < flux.size(); ++g){
+                            const double rate = flux[g]*xs->values[g];
                             if(rate <= 0.0){
                                 continue;
                             }
                             total += rate;
-                            _spread(rate, xs.energies[g], xs.energies[g+1], energies, w);
+                            _spread(rate, xs->energies[g], xs->energies[g+1], energies, w);
                         }
                     }
                     if(total > 0.0){
@@ -190,7 +221,7 @@ namespace nis {
                         const double a = std::max(low, bounds[h]);
                         const double b = std::min(high, bounds[h+1]);
                         if(b > a){
-                            w(h) += rate*_width(a, b, by_lethargy)/width;
+                            w(static_cast<Eigen::Index>(h)) += rate*_width(a, b, by_lethargy)/width;
                         }
                     }
                 }
@@ -219,6 +250,45 @@ namespace nis {
                 std::vector<int> parent_;
             };
 
+            // checks one ReactionCovariance before it is used
+            void _check(const ReactionCovariance& covariance){
+                const std::string name = reaction_name(covariance.first) + " and " + reaction_name(covariance.second);
+                const Eigen::MatrixXd& c = covariance.relative_covariance;
+                if(!c.allFinite()){
+                    throw std::invalid_argument("The covariance of " + name + " has a value that is not finite");
+                }
+                for(std::size_t g = 1; g < covariance.energies.size(); ++g){
+                    if(!(covariance.energies[g] > covariance.energies[g-1])){
+                        throw std::invalid_argument("The energies of the covariance of " + name + " must increase");
+                    }
+                }
+                if(!(covariance.first == covariance.second)){
+                    return;
+                }
+                if(c.rows() != c.cols()){
+                    throw std::invalid_argument("The covariance of " + name + " must be square");
+                }
+                const double scale = c.cwiseAbs().maxCoeff();
+                if((c - c.transpose()).cwiseAbs().maxCoeff() > COVARIANCE_TOLERANCE*scale){
+                    throw std::invalid_argument("The covariance of " + reaction_name(covariance.first) + " must be symmetric");
+                }
+                if((c.diagonal().array() < 0.0).any()){
+                    throw std::invalid_argument("The covariance of " + reaction_name(covariance.first)
+                                                + " has a negative variance");
+                }
+            }
+
+            std::string _block_name(const std::vector<int>& parameters, const std::vector<detail::Parameter>& all){
+                if(parameters.size() == 1){
+                    return all[parameters.front()].info.name;
+                }
+                std::string name = all[parameters[0]].info.name + " + " + all[parameters[1]].info.name;
+                if(parameters.size() > 2){
+                    name += " + " + std::to_string(parameters.size() - 2) + " more";
+                }
+                return name + " (correlated)";
+            }
+
             class Builder {
             public:
                 Builder(const core::BasicModel<double>& model, const NuclearData& nuclear_data, const Options& options)
@@ -230,7 +300,7 @@ namespace nis {
                     }
                     setup_.decay_mat = data::construct_decay_matrix(*data_.decay, data_.sf_yields);
                     setup_.energy_data = data::construct_decay_energy_data(*data_.decay);
-                    setup_.spectrum_total = detail::spectrum_total(model_);
+                    setup_.spectrum_total = solver::spectrum_total(model_);
                     setup_.has_reactions = (model_.spectrum != nullptr) && (data_.reactions != nullptr);
 
                     bool irradiated = false;
@@ -257,9 +327,13 @@ namespace nis {
 
                     add_decay();
                     if(irradiated){
+                        collect_key_data();
                         add_fission_yields();
                         add_reactions();
                         add_flux();
+                    }
+                    else if(data_.reaction_covariances != nullptr && !data_.reaction_covariances->empty()){
+                        setup_.warnings.push_back("The reaction uncertainties are not used: no step has a flux");
                     }
                     make_blocks();
                     return std::move(setup_);
@@ -271,11 +345,41 @@ namespace nis {
                 }
 
                 int add(detail::Parameter parameter, double relative_std){
+                    parameter.info.kind = detail::kind_name(parameter.kind);
                     parameter.info.relative_uncertainty = relative_std;
                     setup_.parameters.push_back(std::move(parameter));
-                    variances_[{static_cast<int>(setup_.parameters.size()) - 1, static_cast<int>(setup_.parameters.size()) - 1}]
-                        = relative_std*relative_std;
-                    return static_cast<int>(setup_.parameters.size()) - 1;
+                    const int p = static_cast<int>(setup_.parameters.size()) - 1;
+                    variances_[{p, p}] = relative_std*relative_std;
+                    return p;
+                }
+
+                // the row of the nuclide in the decay matrix, by mode, made once
+                int decay_row(int zai, const data::DecayNuclide& nuclide){
+                    const auto found = row_of_.find(zai);
+                    if(found != row_of_.end()){
+                        return found->second;
+                    }
+                    detail::DecayRow row;
+                    row.index = data::ZAI_MAP.at(zai);
+                    row.decay_constant = nuclide.decay_constant();
+                    row.loss.emplace_back(row.index, row.index, -row.decay_constant);
+                    for(const auto& mode: nuclide.modes){
+                        // the matrix of the nuclide with only this mode, without the loss
+                        data::DecayNuclide one = nuclide;
+                        one.modes = {mode};
+                        Eigen::SparseMatrix<double> production = data::construct_decay_matrix({{zai, one}}, data_.sf_yields);
+                        production.coeffRef(row.index, row.index) += row.decay_constant;
+                        row.modes.push_back(_triplets(production));
+                        row.branching_ratios.push_back(mode.branching_ratio);
+                        row.spontaneous_fission.push_back(_is_spontaneous_fission(mode) ? 1 : 0);
+                        row.branching_sum += mode.branching_ratio;
+                        if(_is_spontaneous_fission(mode)){
+                            row.sf_ratio += mode.branching_ratio;
+                        }
+                    }
+                    setup_.rows.push_back(std::move(row));
+                    row_of_[zai] = static_cast<int>(setup_.rows.size()) - 1;
+                    return row_of_[zai];
                 }
 
                 void add_decay(){
@@ -283,89 +387,94 @@ namespace nis {
                         if(!is_relevant(zai) || nuclide.is_stable()){
                             continue;
                         }
-                        const int index = data::ZAI_MAP.at(zai);
-                        const double decay_const = nuclide.decay_constant();
-                        const std::string name = _name(zai);
-                        const Eigen::SparseMatrix<double> own = data::construct_decay_matrix({{zai, nuclide}}, data_.sf_yields);
-
-                        // half-life: lambda = ln2/(T*(1+eps)), so the matrix of the nuclide changes by -eps
                         if(options_.half_lives && (nuclide.half_life_uncertainty > 0.0)){
-                            detail::Parameter p;
-                            p.info = {name + " half-life", "half_life", zai};
-                            p.effect.decay = _triplets(own, -1.0);
-                            p.effect.index = index;
-                            p.effect.decay_constant = -decay_const;
-                            add(std::move(p), nuclide.half_life_uncertainty/nuclide.half_life);
+                            add_half_life(zai, nuclide);
                         }
-
-                        // branching ratios: br_k*(1+eps_k), then all normalised to the nominal sum S, so
-                        // d(br_m)/d(eps_k) = br_m*(delta_mk - br_k/S)
-                        const double br_sum = nuclide.total_branching_ratio();
-                        if(options_.branching_ratios && (nuclide.modes.size() > 1) && (br_sum > 0.0)){
-                            // the matrix of the nuclide without the loss, for all the modes: sum_m br_m*G_m
-                            Eigen::SparseMatrix<double> all_modes = own;
-                            all_modes.coeffRef(index, index) += decay_const;
-                            for(std::size_t k = 0; k < nuclide.modes.size(); ++k){
-                                const auto& mode = nuclide.modes[k];
-                                if((mode.branching_ratio <= 0.0) || (mode.branching_ratio_uncertainty <= 0.0)){
-                                    continue;
-                                }
-                                data::DecayNuclide one = nuclide;
-                                one.modes = {mode};
-                                one.modes[0].branching_ratio = 1.0;
-                                Eigen::SparseMatrix<double> g_k = data::construct_decay_matrix({{zai, one}}, data_.sf_yields);
-                                g_k.coeffRef(index, index) += decay_const;
-                                const Eigen::SparseMatrix<double> effect = g_k*mode.branching_ratio
-                                                                           - all_modes*(mode.branching_ratio/br_sum);
-                                detail::Parameter p;
-                                p.info = {name + " branching ratio (" + _mode_name(zai, mode) + ")", "branching_ratio", zai};
-                                p.effect.decay = _triplets(effect);
-                                p.mode = static_cast<int>(k);
-                                add(std::move(p), mode.branching_ratio_uncertainty/mode.branching_ratio);
-                            }
+                        if(options_.branching_ratios && (nuclide.modes.size() > 1) && (nuclide.total_branching_ratio() > 0.0)){
+                            add_branching_ratios(zai, nuclide);
                         }
-
-                        // average decay energies, only for the decay heat
                         if(options_.decay_energies){
-                            const std::array<std::pair<double, double>, 3> energies = {
-                                std::make_pair(nuclide.light_particle, nuclide.light_particle_uncertainty),
-                                std::make_pair(nuclide.electromagnetic, nuclide.electromagnetic_uncertainty),
-                                std::make_pair(nuclide.heavy_particle, nuclide.heavy_particle_uncertainty)};
-                            const std::array<std::string, 3> names = {"light particle", "electromagnetic", "heavy particle"};
-                            for(int c = 0; c < 3; ++c){
-                                if((energies[c].first <= 0.0) || (energies[c].second <= 0.0)){
-                                    continue;
-                                }
-                                detail::Parameter p;
-                                p.info = {name + " decay energy (" + names[c] + ")", "decay_energy", zai};
-                                p.effect.index = index;
-                                (c == 0 ? p.effect.light_particle : (c == 1 ? p.effect.electromagnetic : p.effect.heavy_particle))
-                                    = energies[c].first;
-                                p.component = c;
-                                add(std::move(p), energies[c].second/energies[c].first);
-                            }
+                            add_decay_energies(zai, nuclide);
                         }
-
-                        // spontaneous fission yields
                         if(options_.fission_yields && (data_.sf_yields != nullptr) && (data_.sf_yields->count(zai) == 1)){
                             double sf_ratio = 0.0;
                             for(const auto& mode: nuclide.modes){
-                                const auto rtypes = data::expand_rtypes(mode.rtyp);
-                                if(!rtypes.empty() && (rtypes.front() == data::SPONTANEOUS_FISSION_RTYP)){
-                                    sf_ratio += mode.branching_ratio;
-                                }
+                                sf_ratio += _is_spontaneous_fission(mode) ? mode.branching_ratio : 0.0;
                             }
                             // construct_decay_matrix uses the set at the first (lowest) energy
-                            add_yield_set(zai, index, data_.sf_yields->at(zai), 0, decay_const*sf_ratio, false);
+                            add_yield_set(zai, data::ZAI_MAP.at(zai), data_.sf_yields->at(zai), 0,
+                                          nuclide.decay_constant()*sf_ratio, &nuclide);
                         }
+                    }
+                }
+
+                // half-life: lambda = ln2/(T*(1+eps)), so the row of the nuclide changes by -eps
+                void add_half_life(int zai, const data::DecayNuclide& nuclide){
+                    const int r = decay_row(zai, nuclide);
+                    const detail::DecayRow& row = setup_.rows[r];
+                    detail::Parameter p;
+                    p.info = {_name(zai) + " half-life", "", zai};
+                    p.kind = detail::Kind::half_life;
+                    p.row = r;
+                    _add(p.effect.decay, row.loss, -1.0);
+                    for(const auto& mode: row.modes){
+                        _add(p.effect.decay, mode, -1.0);
+                    }
+                    p.effect.index = row.index;
+                    p.effect.decay_constant = -row.decay_constant;
+                    add(std::move(p), nuclide.half_life_uncertainty/nuclide.half_life);
+                }
+
+                // branching ratios: br_k*(1+eps_k), then all normalised to the nominal sum S, so
+                // d(br_m)/d(eps_k) = br_m*(delta_mk - br_k/S)
+                void add_branching_ratios(int zai, const data::DecayNuclide& nuclide){
+                    const int r = decay_row(zai, nuclide);
+                    const detail::DecayRow& row = setup_.rows[r];
+                    for(std::size_t k = 0; k < nuclide.modes.size(); ++k){
+                        const auto& mode = nuclide.modes[k];
+                        if((mode.branching_ratio <= 0.0) || (mode.branching_ratio_uncertainty <= 0.0)){
+                            continue;
+                        }
+                        detail::Parameter p;
+                        p.info = {_name(zai) + " branching ratio (" + _mode_name(zai, mode) + ")", "", zai};
+                        p.kind = detail::Kind::branching_ratio;
+                        p.row = r;
+                        p.mode = static_cast<int>(k);
+                        _add(p.effect.decay, row.modes[k], 1.0);
+                        for(const auto& m: row.modes){
+                            _add(p.effect.decay, m, -mode.branching_ratio/row.branching_sum);
+                        }
+                        add(std::move(p), mode.branching_ratio_uncertainty/mode.branching_ratio);
+                    }
+                }
+
+                // average decay energies, only for the decay heat
+                void add_decay_energies(int zai, const data::DecayNuclide& nuclide){
+                    const std::array<std::pair<double, double>, 3> energies = {
+                        std::make_pair(nuclide.light_particle, nuclide.light_particle_uncertainty),
+                        std::make_pair(nuclide.electromagnetic, nuclide.electromagnetic_uncertainty),
+                        std::make_pair(nuclide.heavy_particle, nuclide.heavy_particle_uncertainty)};
+                    for(int c = 0; c < 3; ++c){
+                        if((energies[c].first <= 0.0) || (energies[c].second <= 0.0)){
+                            continue;
+                        }
+                        detail::Parameter p;
+                        p.info = {_name(zai) + " decay energy (" + ENERGY_NAMES[c] + ")", "", zai};
+                        p.kind = detail::Kind::decay_energy;
+                        p.energy = static_cast<detail::Energy>(c);
+                        p.effect.index = data::ZAI_MAP.at(zai);
+                        (c == 0 ? p.effect.light_particle : (c == 1 ? p.effect.electromagnetic : p.effect.heavy_particle))
+                            = energies[c].first;
+                        add(std::move(p), energies[c].second/energies[c].first);
                     }
                 }
 
                 // The yields of one set: y_p*(1+eps_p), normalised to the nominal sum S of the set.
                 // The rate to product p is rate*y_p, so its change is rate*y_p*(e_p - sum_q y_q e_q/S)*eps_p,
-                // where sum_q y_q e_q is the shared matrix of the set.
+                // where rate*sum_q y_q e_q is the production of the set.
+                // sf_nuclide: the nuclide for spontaneous fission, nullptr for neutron induced fission (a reaction)
                 void add_yield_set(int zai, int index, const data::FissionYields& yields, std::size_t set,
-                                   double rate, bool reaction){
+                                   double rate, const data::DecayNuclide* sf_nuclide){
                     if((rate <= 0.0) || (set >= yields.yields.size())){
                         return;
                     }
@@ -374,15 +483,8 @@ namespace nis {
                     if(total <= 0.0){
                         return;
                     }
-                    detail::SharedMatrix shared;
-                    shared.reaction = reaction;
-                    for(const auto& [product, y]: values){
-                        if(y != 0.0){
-                            shared.entries.emplace_back(index, _product_index(product), rate*y);
-                        }
-                    }
-                    int shared_index = -1;
-                    const std::string kind = reaction ? "fission_yield" : "sf_yield";
+                    const bool reaction = sf_nuclide == nullptr;
+                    int set_index = -1;
                     const std::string label = reaction ? " fission yield " : " SF yield ";
                     const std::string energy = reaction ? " (E=" + _number(yields.energies[set]) + " eV)" : "";
                     for(const auto& [product, y]: values){
@@ -390,19 +492,47 @@ namespace nis {
                         if((y <= 0.0) || (sigma <= 0.0)){
                             continue;
                         }
-                        if(shared_index < 0){
-                            setup_.shared.push_back(shared);
-                            shared_index = static_cast<int>(setup_.shared.size()) - 1;
+                        if(set_index < 0){
+                            detail::YieldSet yield_set;
+                            yield_set.reaction = reaction;
+                            yield_set.row = reaction ? -1 : decay_row(zai, *sf_nuclide);
+                            for(const auto& [q, yq]: values){
+                                if(yq != 0.0){
+                                    yield_set.production.emplace_back(index, _product_index(q), rate*yq);
+                                }
+                            }
+                            setup_.yield_sets.push_back(std::move(yield_set));
+                            set_index = static_cast<int>(setup_.yield_sets.size()) - 1;
+                            if(reaction){
+                                fission_sets_[zai].push_back(set_index);
+                            }
                         }
                         detail::Parameter p;
-                        p.info = {_name(zai) + label + _name(product) + energy, kind, zai};
+                        p.info = {_name(zai) + label + _name(product) + energy, "", zai};
+                        p.kind = reaction ? detail::Kind::fission_yield : detail::Kind::sf_yield;
                         (reaction ? p.effect.reaction : p.effect.decay).emplace_back(index, _product_index(product), rate*y);
-                        p.effect.shared = shared_index;
-                        p.effect.shared_coefficient = -y/total;
-                        p.energy_set = static_cast<int>(set);
-                        p.product = product;
+                        p.effect.yield_set = set_index;
+                        p.effect.yield_coefficient = -y/total;
                         add(std::move(p), sigma/y);
                     }
+                }
+
+                // the cross sections of each key, for the nuclides atoms can get to, and all the keys of the data
+                void collect_key_data(){
+                    for(const auto& xs: *data_.reactions){
+                        const auto key = _key(xs);
+                        if(!key.has_value()){
+                            continue;
+                        }
+                        data_keys_.insert(key.value());
+                        if(is_relevant(xs.parent_zai)){
+                            key_data_[key.value()].push_back(&xs);
+                        }
+                    }
+                }
+
+                bool fission_with_yields(int zai) const {
+                    return (data_.fission_yields != nullptr) && (data_.fission_yields->count(zai) == 1);
                 }
 
                 // neutron induced fission yields, weighted by the fission rate in each energy group
@@ -411,77 +541,87 @@ namespace nis {
                         return;
                     }
                     for(const auto& [zai, yields]: *data_.fission_yields){
-                        if(!is_relevant(zai)){
+                        const ReactionKey key{zai, data::FISSION_MT, 0};
+                        if(!is_relevant(zai) || (key_data_.count(key) == 0)){
                             continue;
                         }
-                        // the last total fission cross section, as construct_reaction_matrix
-                        const data::CrossSection* fission = nullptr;
-                        for(const auto& xs: *data_.reactions){
-                            if((xs.parent_zai == zai) && (xs.mt_number == data::FISSION_MT) && (xs.final_state == data::ALL_STATES)){
-                                fission = &xs;
-                            }
-                        }
-                        if(fission == nullptr){
+                        const auto cross_sections = _rate_cross_sections(key_data_.at(key), key, true);
+                        if(cross_sections.empty()){
                             continue;
                         }
-                        const std::vector<double> flux = core::convert_by_lethargy<double>(*model_.spectrum, fission->energies).ycopy();
+                        const data::CrossSection& fission = *cross_sections.back();
+                        const std::vector<double> flux = core::convert_by_lethargy<double>(*model_.spectrum, fission.energies).ycopy();
                         std::vector<double> group_rates(flux.size(), 0.0);
                         double total = 0.0;
                         for(std::size_t g = 0; g < flux.size(); ++g){
-                            group_rates[g] = flux[g]*fission->values[g]*data::BARN_TO_CM2;
+                            group_rates[g] = flux[g]*fission.values[g]*data::BARN_TO_CM2;
                             total += group_rates[g];
                         }
                         if(total <= 0.0){
                             continue;
                         }
-                        const std::size_t before = setup_.parameters.size();
-                        const std::vector<double> weights = data::group_energy_weights(yields, fission->energies, group_rates);
+                        const std::vector<double> weights = data::group_energy_weights(yields, fission.energies, group_rates);
                         for(std::size_t set = 0; set < weights.size(); ++set){
                             if(weights[set] > 0.0){
-                                add_yield_set(zai, data::ZAI_MAP.at(zai), yields, set, total*weights[set], true);
+                                add_yield_set(zai, data::ZAI_MAP.at(zai), yields, set, total*weights[set], nullptr);
                             }
-                        }
-                        if(setup_.parameters.size() > before){
-                            setup_.fission_keys.insert(ReactionKey{zai, data::FISSION_MT, 0});
                         }
                     }
                 }
 
-                void add_reactions(){
-                    // the cross sections of each key, for the nuclides atoms can get to
-                    std::map<ReactionKey, data::ReactionData> key_data;
-                    for(const auto& xs: *data_.reactions){
-                        const auto key = _key(xs);
-                        if(key.has_value() && is_relevant(xs.parent_zai)){
-                            key_data[key.value()].push_back(xs);
-                        }
-                    }
-
-                    // the relative covariance of the reaction rates, from the group covariances
+                // the relative covariance of the reaction rates, from the group covariances (the sandwich rule)
+                std::map<std::pair<ReactionKey, ReactionKey>, double> collapse_covariances(){
                     std::map<std::pair<ReactionKey, ReactionKey>, double> covariances;
-                    if(options_.reactions && (data_.reaction_covariances != nullptr)){
-                        GroupWeights group_weights(*model_.spectrum);
-                        for(const auto& covariance: *data_.reaction_covariances){
-                            if((key_data.count(covariance.first) == 0) || (key_data.count(covariance.second) == 0)){
-                                continue;
-                            }
-                            const Eigen::VectorXd w1 = group_weights.weights(key_data.at(covariance.first), covariance.first, covariance.energies);
-                            const Eigen::VectorXd w2 = group_weights.weights(key_data.at(covariance.second), covariance.second, covariance.energies);
-                            if((covariance.relative_covariance.rows() != w1.size()) || (covariance.relative_covariance.cols() != w2.size())){
-                                throw std::invalid_argument("The covariance of " + reaction_name(covariance.first) + " and "
-                                                            + reaction_name(covariance.second)
-                                                            + " must have one row and one column for each group");
-                            }
-                            const double value = w1.dot(covariance.relative_covariance*w2);
-                            covariances[{covariance.first, covariance.second}] += value;
-                            if(!(covariance.first == covariance.second)){
-                                covariances[{covariance.second, covariance.first}] += value;
+                    if(!options_.reactions || (data_.reaction_covariances == nullptr)){
+                        return covariances;
+                    }
+                    GroupWeights group_weights(*model_.spectrum);
+                    std::set<std::pair<ReactionKey, ReactionKey>> given;
+                    // the reactions that are not in the data, one warning for each
+                    std::set<ReactionKey> missing;
+                    for(const auto& covariance: *data_.reaction_covariances){
+                        _check(covariance);
+                        const auto pair = std::minmax(covariance.first, covariance.second);
+                        if(!given.insert({pair.first, pair.second}).second){
+                            throw std::invalid_argument("The covariance of " + reaction_name(covariance.first) + " and "
+                                                        + reaction_name(covariance.second) + " is given 2 times");
+                        }
+                        bool in_data = true;
+                        for(const auto& key: {covariance.first, covariance.second}){
+                            if(data_keys_.count(key) == 0){
+                                in_data = false;
+                                missing.insert(key);
                             }
                         }
+                        if(!in_data || (key_data_.count(covariance.first) == 0) || (key_data_.count(covariance.second) == 0)){
+                            continue;
+                        }
+                        const Eigen::VectorXd w1 = group_weights.weights(rate_cross_sections(covariance.first), covariance.energies);
+                        const Eigen::VectorXd w2 = group_weights.weights(rate_cross_sections(covariance.second), covariance.energies);
+                        if((covariance.relative_covariance.rows() != w1.size()) || (covariance.relative_covariance.cols() != w2.size())){
+                            throw std::invalid_argument("The covariance of " + reaction_name(covariance.first) + " and "
+                                                        + reaction_name(covariance.second)
+                                                        + " must have one row and one column for each group");
+                        }
+                        const double value = w1.dot(covariance.relative_covariance*w2);
+                        covariances[{covariance.first, covariance.second}] = value;
+                        covariances[{covariance.second, covariance.first}] = value;
                     }
+                    for(const auto& key: missing){
+                        setup_.warnings.push_back("The uncertainty of " + reaction_name(key)
+                                                  + " is not used: the reaction data has no such reaction");
+                    }
+                    return covariances;
+                }
 
+                std::vector<const data::CrossSection*> rate_cross_sections(const ReactionKey& key) const {
+                    return _rate_cross_sections(key_data_.at(key), key, fission_with_yields(key.parent_zai));
+                }
+
+                void add_reactions(){
+                    const auto covariances = collapse_covariances();
                     std::map<ReactionKey, int> parameter_of;
-                    for(const auto& [key, xs_data]: key_data){
+                    for(const auto& [key, cross_sections]: key_data_){
                         double variance = 0.0;
                         const auto found = covariances.find({key, key});
                         if(found != covariances.end()){
@@ -490,32 +630,50 @@ namespace nis {
                         else if(options_.reactions){
                             variance = options_.default_reaction_uncertainty*options_.default_reaction_uncertainty;
                         }
-                        const bool fission = setup_.fission_keys.count(key) == 1;
-                        if((variance <= 0.0) && !fission){
+                        if(variance <= 0.0){
                             continue;
                         }
-                        const Eigen::SparseMatrix<double> part = data::construct_reaction_matrix(xs_data, *model_.spectrum,
+                        data::ReactionData key_reactions;
+                        key_reactions.reserve(cross_sections.size());
+                        for(const auto* xs: cross_sections){
+                            key_reactions.push_back(*xs);
+                        }
+                        const Eigen::SparseMatrix<double> part = data::construct_reaction_matrix(key_reactions, *model_.spectrum,
                                                                                                  data_.fission_yields);
                         if(part.nonZeros() == 0){
                             continue;
                         }
-                        setup_.reaction_parts[key] = part;
-                        setup_.reaction_part_data[key] = xs_data;
-                        if(variance <= 0.0){
-                            continue;
-                        }
                         detail::Parameter p;
-                        p.info = {reaction_name(key), "reaction", key.parent_zai};
+                        p.info = {reaction_name(key), "", key.parent_zai};
+                        p.kind = detail::Kind::reaction;
                         p.effect.reaction = _triplets(part);
                         p.key = key;
                         parameter_of[key] = add(std::move(p), std::sqrt(variance));
                     }
                     // the correlations between the reactions
                     for(const auto& [pair, value]: covariances){
-                        if((pair.first == pair.second) || (parameter_of.count(pair.first) == 0) || (parameter_of.count(pair.second) == 0)){
+                        if(pair.first == pair.second){
                             continue;
                         }
-                        variances_[{parameter_of.at(pair.first), parameter_of.at(pair.second)}] = value;
+                        const auto first = parameter_of.find(pair.first);
+                        const auto second = parameter_of.find(pair.second);
+                        if((first != parameter_of.end()) && (second != parameter_of.end())){
+                            variances_[{first->second, second->second}] = value;
+                        }
+                        else if(value != 0.0){
+                            setup_.warnings.push_back("The covariance of " + reaction_name(pair.first) + " and "
+                                                      + reaction_name(pair.second)
+                                                      + " is not used: one of them has no uncertainty");
+                        }
+                    }
+                    // a fission reaction also scales the production of its yield sets
+                    for(const auto& [zai, sets]: fission_sets_){
+                        const auto found = parameter_of.find(ReactionKey{zai, data::FISSION_MT, 0});
+                        if(found != parameter_of.end()){
+                            for(const int s: sets){
+                                setup_.yield_sets[s].reaction_parameter = found->second;
+                            }
+                        }
                     }
                 }
 
@@ -524,7 +682,8 @@ namespace nis {
                         return;
                     }
                     detail::Parameter p;
-                    p.info = {"neutron flux", "flux", 0};
+                    p.info = {"neutron flux", "", 0};
+                    p.kind = detail::Kind::flux;
                     p.effect.reaction = _triplets(setup_.reaction_mat);
                     add(std::move(p), options_.flux_uncertainty);
                 }
@@ -550,6 +709,7 @@ namespace nis {
                     }
                     for(auto& block: setup_.blocks){
                         const int n = static_cast<int>(block.parameters.size());
+                        block.name = _block_name(block.parameters, setup_.parameters);
                         block.relative_covariance = Eigen::MatrixXd::Zero(n, n);
                         for(int i = 0; i < n; ++i){
                             for(int j = 0; j < n; ++j){
@@ -559,16 +719,26 @@ namespace nis {
                                 }
                             }
                         }
-                        const auto& first = setup_.parameters[block.parameters.front()].info;
-                        if(n == 1){
-                            block.name = first.name;
-                            continue;
+                        check_correlations(block);
+                        block.factor = detail::covariance_factor(block.relative_covariance, block.name);
+                    }
+                }
+
+                // a correlation above 1 is not possible: i.e. a covariance given for a reaction that has only the
+                // default uncertainty, or a wrong covariance matrix
+                void check_correlations(const detail::Block& block) const {
+                    const Eigen::MatrixXd& c = block.relative_covariance;
+                    for(Eigen::Index i = 0; i < c.rows(); ++i){
+                        for(Eigen::Index j = i + 1; j < c.cols(); ++j){
+                            const double limit = std::sqrt(c(i, i)*c(j, j));
+                            if(std::abs(c(i, j)) > limit*(1.0 + COVARIANCE_TOLERANCE)){
+                                const double rho = limit > 0.0 ? c(i, j)/limit : std::numeric_limits<double>::infinity();
+                                throw std::invalid_argument(
+                                    "The correlation of " + setup_.parameters[block.parameters[i]].info.name + " and "
+                                    + setup_.parameters[block.parameters[j]].info.name + " is " + _number(rho)
+                                    + ", it must be from -1 to 1. Check the covariances and the standard deviations of the 2 reactions");
+                            }
                         }
-                        bool same_nuclide = true;
-                        for(const int i: block.parameters){
-                            same_nuclide = same_nuclide && (setup_.parameters[i].info.zai == first.zai);
-                        }
-                        block.name = same_nuclide ? _name(first.zai) + " cross sections (correlated)" : "correlated cross sections";
                     }
                 }
 
@@ -579,16 +749,12 @@ namespace nis {
                 std::vector<char> relevant_;
                 // the relative covariance of the parameters, (i, j)
                 std::map<std::pair<int, int>, double> variances_;
+                std::map<int, int> row_of_;
+                KeyData key_data_;
+                std::set<ReactionKey> data_keys_;
+                // the fission yield sets of each nuclide
+                std::map<int, std::vector<int>> fission_sets_;
             };
-
-            void _scale_set(std::map<int, double>& values, double nominal_total){
-                const double total = _sum(values);
-                if(total > 0.0){
-                    for(auto& [product, y]: values){
-                        y *= nominal_total/total;
-                    }
-                }
-            }
         }
 
         std::string reaction_name(const ReactionKey& key){
@@ -605,21 +771,17 @@ namespace nis {
 
         namespace detail {
 
-            double spectrum_total(const core::BasicModel<double>& model){
-                double total = 0.0;
-                if(model.spectrum != nullptr){
-                    for(const auto v: model.spectrum->y()){
-                        total += v;
-                    }
+            std::string kind_name(Kind kind){
+                switch(kind){
+                    case Kind::half_life: return "half_life";
+                    case Kind::branching_ratio: return "branching_ratio";
+                    case Kind::decay_energy: return "decay_energy";
+                    case Kind::fission_yield: return "fission_yield";
+                    case Kind::sf_yield: return "sf_yield";
+                    case Kind::reaction: return "reaction";
+                    case Kind::flux: return "flux";
                 }
-                return total;
-            }
-
-            int number_of_threads(int requested){
-                if(requested > 0){
-                    return requested;
-                }
-                return std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
+                return "";
             }
 
             Setup make_setup(const core::BasicModel<double>& model, const NuclearData& nuclear_data,
@@ -636,111 +798,22 @@ namespace nis {
                 return infos;
             }
 
-            Eigen::MatrixXd covariance_factor(const Eigen::MatrixXd& covariance){
+            Eigen::MatrixXd covariance_factor(const Eigen::MatrixXd& covariance, const std::string& name){
                 if(covariance.rows() == 1){
-                    return Eigen::MatrixXd::Constant(1, 1, std::sqrt(std::max(covariance(0, 0), 0.0)));
+                    if(covariance(0, 0) < 0.0){
+                        throw std::invalid_argument("The variance of " + name + " is negative");
+                    }
+                    return Eigen::MatrixXd::Constant(1, 1, std::sqrt(covariance(0, 0)));
                 }
                 const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(covariance);
-                const Eigen::VectorXd values = solver.eigenvalues().cwiseMax(0.0).cwiseSqrt();
-                return solver.eigenvectors()*values.asDiagonal();
-            }
-
-            SampledData sample_data(const Setup& setup, const core::BasicModel<double>& model,
-                                    const NuclearData& nuclear_data, const Eigen::VectorXd& factors){
-                data::DecayData decay = *nuclear_data.decay;
-                std::optional<data::FissionYieldData> sf_yields;
-                std::optional<data::FissionYieldData> fission_yields;
-                // the nuclides and yield sets to normalise: nominal sums
-                std::map<int, double> branching_sums;
-                std::map<std::pair<int, int>, double> sf_sums;
-                std::map<std::pair<int, int>, double> fission_sums;
-                std::map<ReactionKey, double> reaction_factors;
-                double flux_factor = 1.0;
-
-                for(std::size_t i = 0; i < setup.parameters.size(); ++i){
-                    const Parameter& p = setup.parameters[i];
-                    const double f = factors(static_cast<Eigen::Index>(i));
-                    const std::string& kind = p.info.kind;
-                    if(kind == "half_life"){
-                        decay.at(p.info.zai).half_life *= f;
-                    }
-                    else if(kind == "branching_ratio"){
-                        auto& nuclide = decay.at(p.info.zai);
-                        if(branching_sums.count(p.info.zai) == 0){
-                            branching_sums[p.info.zai] = nuclide.total_branching_ratio();
-                        }
-                        nuclide.modes[p.mode].branching_ratio *= f;
-                    }
-                    else if(kind == "decay_energy"){
-                        auto& nuclide = decay.at(p.info.zai);
-                        (p.component == 0 ? nuclide.light_particle
-                                          : (p.component == 1 ? nuclide.electromagnetic : nuclide.heavy_particle)) *= f;
-                    }
-                    else if((kind == "sf_yield") || (kind == "fission_yield")){
-                        const bool sf = kind == "sf_yield";
-                        auto& copy = sf ? sf_yields : fission_yields;
-                        if(!copy.has_value()){
-                            copy = sf ? *nuclear_data.sf_yields : *nuclear_data.fission_yields;
-                        }
-                        auto& values = copy->at(p.info.zai).yields[p.energy_set];
-                        auto& sums = sf ? sf_sums : fission_sums;
-                        if(sums.count({p.info.zai, p.energy_set}) == 0){
-                            sums[{p.info.zai, p.energy_set}] = _sum(values);
-                        }
-                        values.at(p.product) *= f;
-                    }
-                    else if(kind == "reaction"){
-                        reaction_factors[p.key] = f;
-                    }
-                    else if(kind == "flux"){
-                        flux_factor = f;
-                    }
+                const Eigen::VectorXd& values = solver.eigenvalues();
+                const double largest = std::max(values.cwiseAbs().maxCoeff(), 0.0);
+                if(values.minCoeff() < -COVARIANCE_TOLERANCE*largest){
+                    throw std::invalid_argument("The covariance matrix of " + name + " is not positive semi-definite "
+                                                "(eigenvalue " + _number(values.minCoeff()) + ", largest "
+                                                + _number(largest) + ")");
                 }
-
-                for(const auto& [zai, nominal_total]: branching_sums){
-                    auto& modes = decay.at(zai).modes;
-                    double total = 0.0;
-                    for(const auto& mode: modes){
-                        total += mode.branching_ratio;
-                    }
-                    for(auto& mode: modes){
-                        mode.branching_ratio *= nominal_total/total;
-                    }
-                }
-                for(const auto& [key, nominal_total]: sf_sums){
-                    _scale_set(sf_yields->at(key.first).yields[key.second], nominal_total);
-                }
-                for(const auto& [key, nominal_total]: fission_sums){
-                    _scale_set(fission_yields->at(key.first).yields[key.second], nominal_total);
-                }
-
-                SampledData sampled;
-                sampled.decay_mat = data::construct_decay_matrix(decay, sf_yields.has_value() ? &sf_yields.value()
-                                                                                              : nuclear_data.sf_yields);
-                sampled.energy_data = data::construct_decay_energy_data(decay);
-                if(setup.has_reactions){
-                    // the reaction matrix is the sum of the parts of the reactions, so only the changes are added
-                    Triplets changes;
-                    for(const auto& [key, part]: setup.reaction_parts){
-                        const auto found = reaction_factors.find(key);
-                        const double f = found != reaction_factors.end() ? found->second : 1.0;
-                        if((setup.fission_keys.count(key) == 1) && fission_yields.has_value()){
-                            const Eigen::SparseMatrix<double> sampled_part = data::construct_reaction_matrix(
-                                setup.reaction_part_data.at(key), *model.spectrum, &fission_yields.value());
-                            const Triplets t_new = _triplets(sampled_part, f);
-                            const Triplets t_old = _triplets(part, -1.0);
-                            changes.insert(changes.end(), t_new.begin(), t_new.end());
-                            changes.insert(changes.end(), t_old.begin(), t_old.end());
-                        }
-                        else if(f != 1.0){
-                            const Triplets t = _triplets(part, f - 1.0);
-                            changes.insert(changes.end(), t.begin(), t.end());
-                        }
-                    }
-                    sampled.reaction_mat = (setup.reaction_mat + _matrix(changes))*flux_factor;
-                    sampled.reaction_mat.makeCompressed();
-                }
-                return sampled;
+                return solver.eigenvectors()*values.cwiseMax(0.0).cwiseSqrt().asDiagonal();
             }
         }
 

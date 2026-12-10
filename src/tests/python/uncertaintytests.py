@@ -123,6 +123,24 @@ def activation_problem():
     return model, decay, reactions, yields, covariances
 
 
+def add_spontaneous_fission(model, decay) -> core.FissionYieldData:
+    """Cf252 (alpha and spontaneous fission, uncertain half-life and branching ratios) in the model, and its
+    spontaneous fission yields"""
+    cf252 = zai("Cf252")
+    half_life = 8.34e7
+    nuclide = core.DecayNuclide(half_life=half_life, modes=[core.DecayMode(4, 0.969), core.DecayMode(6, 0.031)],
+                                light_particle=1e5, electromagnetic=1e6)
+    nuclide.half_life_uncertainty = 0.01 * half_life
+    nuclide.modes[0].branching_ratio_uncertainty = 0.002
+    nuclide.modes[1].branching_ratio_uncertainty = 0.002
+    decay[cf252] = nuclide
+    sf_yields = core.FissionYieldData()
+    products = {zai("Cs137"): 0.06, zai("I135"): 0.04, zai("Sr90"): 0.02}
+    sf_yields[cf252] = core.FissionYields(cf252, [0.0], [products], [{zai("Cs137"): 0.003, zai("Sr90"): 0.002}])
+    model.nuclides = dict(model.nuclides, Cf252=1e15)
+    return sf_yields
+
+
 def mini_problem():
     """Co59 and Al27 activation with the small data (JEFF-3.1.1 decay data and JEFF-4.0 cross sections)"""
     decay = core.decay_data_from_file(str(MINI_DIR / "decay.dec"))
@@ -201,9 +219,15 @@ class LinearTests(unittest.TestCase):
             options.flux_uncertainty = 0.05
             results.append(unc.propagate_linear(model, decay, reactions, yields, reaction_covariances=covariances,
                                                 options=options))
+        def close(x, y):
+            return abs(x - y) <= 1e-14 * max(abs(x), abs(y))
+
         for a, b in zip(results[0].steps, results[1].steps):
-            self.assertEqual({k: v.std for k, v in a.nuclides.items()}, {k: v.std for k, v in b.nuclides.items()})
-            self.assertEqual(a.heat.std, b.heat.std)
+            self.assertEqual(a.nuclides.keys(), b.nuclides.keys())
+            for name in a.nuclides:
+                self.assertTrue(close(a.nuclides[name].std, b.nuclides[name].std), msg=name)
+            self.assertTrue(close(a.heat.std, b.heat.std))
+            self.assertTrue(close(a.activity.std, b.activity.std))
 
     def test_correlated_reactions(self) -> None:
         """Co59 depletion in one short step: dN/N = -(r1 eps1 + r2 eps2) t, so the variance is
@@ -397,24 +421,56 @@ class MonteCarloTests(unittest.TestCase):
         self.assertLess(estimate.lower, estimate.value)
         self.assertGreater(estimate.upper, estimate.value)
 
+    def test_correlated_reactions(self) -> None:
+        """correlated reactions: Monte Carlo gives the variance of the sandwich rule (small uncertainties)"""
+        model, decay, reactions = co59_problem()
+        g, n2n = unc.ReactionKey(zai("Co59"), 102), unc.ReactionKey(zai("Co59"), 16)
+        for rho in (-0.6, 0.8):
+            covariances = [unc.relative_uncertainty(g, 0.03), unc.relative_uncertainty(n2n, 0.08),
+                           unc.ReactionCovariance(g, n2n, [], np.array([[rho * 0.03 * 0.08]]))]
+            options = unc.Options()
+            options.samples = 4000
+            linear = unc.propagate_linear(model, decay, reactions, reaction_covariances=covariances, options=options)
+            mc = unc.propagate_monte_carlo(model, decay, reactions, reaction_covariances=covariances, options=options)
+            for name in ("Co59", "Co60", "Co58"):
+                lin, est = linear.steps[0].nuclides[name], mc.steps[0].nuclides[name]
+                self.assertLess(abs(est.std - lin.std), 4 * est.std_error + 0.01 * lin.std, msg=f"{name} rho={rho}")
+
+    def test_sobol_sampling(self) -> None:
+        model, decay, reactions = co59_problem()
+        options = unc.Options()
+        options.default_reaction_uncertainty = 0.05
+        options.samples = 512
+        options.sampling = "sobol"
+        linear = unc.propagate_linear(model, decay, reactions, options=options)
+        mc = unc.propagate_monte_carlo(model, decay, reactions, options=options)
+        self.assertEqual(mc.samples, 512)
+        lin, est = linear.steps[0].nuclides["Co60"], mc.steps[0].nuclides["Co60"]
+        self.assertLess(abs(est.std / lin.std - 1.0), 0.02)
+
     def test_same_derivatives_as_linear(self) -> None:
         """For each parameter of each kind, 2 samples (+h, -h) give the derivative of each result by central
         differences: the same as the linear method, so both change the data in the same way."""
         model, decay, reactions, yields, covariances = activation_problem()
+        sf_yields = add_spontaneous_fission(model, decay)
         options = unc.Options()
         options.flux_uncertainty = 0.05
         options.budget_size = 10000
-        options.budget_nuclides = ["Co60", "Co60m", "Co58", "Co61", "Cs137", "I135", "Ra224", "Bi212"]
+        options.budget_nuclides = ["Co60", "Co60m", "Co58", "Co61", "Cs137", "I135", "Sr90", "Ra224", "Bi212",
+                                   "Cf252"]
         options.threads = 1
-        kwargs = dict(reaction_data=reactions, fission_yields=yields, reaction_covariances=covariances, options=options)
+        kwargs = dict(reaction_data=reactions, fission_yields=yields, sf_yields=sf_yields,
+                      reaction_covariances=covariances, options=options)
         linear = unc.propagate_linear(model, decay, **kwargs)
         kinds = {p.kind for p in linear.parameters}
-        self.assertEqual(kinds, {"half_life", "branching_ratio", "decay_energy", "reaction", "fission_yield", "flux"})
+        self.assertEqual(kinds, {"half_life", "branching_ratio", "decay_energy", "reaction", "fission_yield",
+                                 "sf_yield", "flux"})
         h = 1e-4
         for index, parameter in enumerate(linear.parameters):
             pair = unc.propagate_monte_carlo(model, decay, normal_samples=_pair_samples(linear.parameters, index, h),
                                              **kwargs)
             for lin_step, mc_step in zip(linear.steps, pair.steps):
+                largest = max(e.value for e in mc_step.nuclides.values())
                 budgets = {"activity": lin_step.activity_budget, "heat": lin_step.heat_budget}
                 budgets.update(lin_step.nuclide_budgets)
                 results = {"activity": mc_step.activity, "heat": mc_step.heat}
@@ -423,8 +479,9 @@ class MonteCarloTests(unittest.TestCase):
                     got = {c.name: math.sqrt(c.variance) for c in budgets[response]}.get(parameter.name, 0.0)
                     # the 2 samples are value*(1 +- h*d): their std is sqrt(2)*h*|d|
                     expected = estimate.std / (math.sqrt(2) * h) * parameter.relative_uncertainty
-                    # central differences: h^2, and the rounding of CRAM48 (~1e-14 of the largest value) over h
-                    scale = abs(estimate.value) if response in ("activity", "heat") else 1e22
+                    # central differences: h^2, and the rounding of CRAM48 (of the value, and ~1e-14 of the largest
+                    # value) over h
+                    scale = max(abs(estimate.value), 1e-8 * largest)
                     self.assertLess(abs(got - expected), 1e-4 * expected + 1e-12 * scale / h * parameter.relative_uncertainty,
                                     msg=f"{parameter.name}, {response}: {got} != {expected}")
 
@@ -454,6 +511,116 @@ class AgreementTests(unittest.TestCase):
             for quantity in ("activity", "heat"):
                 lin, est = getattr(lin_step, quantity), getattr(mc_step, quantity)
                 self.assertLess(abs(est.std - lin.std), 4 * est.std_error + 0.01 * lin.std, msg=quantity)
+
+
+def co59_problem(mts=(102, 16)):
+    """Co59 with (n,g), (n,2n) and (n,a) in a 2 group spectrum, one short step"""
+    co59 = zai("Co59")
+    bounds = [1e-5, 1.0, 2e7]
+    values = {102: [30.0, 0.05, 0.0], 16: [0.0, 0.4, 0.0], 107: [0.0, 0.03, 0.0]}
+    reactions = core.ReactionData()
+    for mt in mts:
+        reactions.append(core.CrossSection(co59, mt, bounds, values[mt]))
+    model = core.BasicModel()
+    model.nuclides = {"Co59": 1e22}
+    model.spectrum = core.Spectrum(bounds, [3e12, 1e12])
+    model.steps = [core.TimeStep(1e5)]
+    return model, core.DecayData(), reactions
+
+
+class ValidationTests(unittest.TestCase):
+    """covariance data that is not correct stops with ValueError, data that is not used gives a warning"""
+
+    def parameters(self, covariances, mts=(102, 16)):
+        model, decay, reactions = co59_problem(mts)
+        return unc.uncertain_parameters(model, decay, reactions, reaction_covariances=covariances)
+
+    def test_a_pair_given_2_times(self) -> None:
+        g, n2n = unc.ReactionKey(zai("Co59"), 102), unc.ReactionKey(zai("Co59"), 16)
+        with self.assertRaisesRegex(ValueError, "2 times"):
+            self.parameters([unc.relative_uncertainty(g, 0.03), unc.relative_uncertainty(g, 0.04)])
+        with self.assertRaisesRegex(ValueError, "2 times"):
+            self.parameters([unc.relative_uncertainty(g, 0.03), unc.relative_uncertainty(n2n, 0.08),
+                             unc.ReactionCovariance(g, n2n, [], np.array([[0.0001]])),
+                             unc.ReactionCovariance(n2n, g, [], np.array([[0.0001]]))])
+
+    def test_a_correlation_larger_than_1(self) -> None:
+        g, n2n = unc.ReactionKey(zai("Co59"), 102), unc.ReactionKey(zai("Co59"), 16)
+        with self.assertRaisesRegex(ValueError, "correlation"):
+            self.parameters([unc.relative_uncertainty(g, 0.03), unc.relative_uncertainty(n2n, 0.08),
+                             unc.ReactionCovariance(g, n2n, [], np.array([[1.5 * 0.03 * 0.08]]))])
+
+    def test_a_covariance_that_is_not_positive_semi_definite(self) -> None:
+        keys = [unc.ReactionKey(zai("Co59"), mt) for mt in (102, 16, 107)]
+        covariances = [unc.relative_uncertainty(k, 0.1) for k in keys]
+        for (a, b), rho in {(0, 1): 0.9, (0, 2): 0.9, (1, 2): -0.9}.items():
+            covariances.append(unc.ReactionCovariance(keys[a], keys[b], [], np.array([[rho * 0.01]])))
+        with self.assertRaisesRegex(ValueError, "positive semi-definite"):
+            self.parameters(covariances, mts=(102, 16, 107))
+
+    def test_a_negative_variance(self) -> None:
+        g = unc.ReactionKey(zai("Co59"), 102)
+        with self.assertRaises(ValueError):
+            self.parameters([unc.ReactionCovariance(g, g, [], np.array([[-0.01]]))])
+
+    def test_a_covariance_that_is_not_symmetric(self) -> None:
+        g = unc.ReactionKey(zai("Co59"), 102)
+        with self.assertRaises(ValueError):
+            self.parameters([unc.ReactionCovariance(g, g, [1e-5, 1.0, 2e7], np.array([[0.01, 0.002], [0.001, 0.01]]))])
+
+    def test_data_that_is_not_used_gives_a_warning(self) -> None:
+        model, decay, reactions = co59_problem()
+        covariances = [unc.relative_uncertainty(unc.ReactionKey(zai("Co59"), 102), 0.03),
+                       unc.relative_uncertainty(unc.ReactionKey(zai("Fe56"), 102), 0.03)]
+        result = unc.propagate_linear(model, decay, reactions, reaction_covariances=covariances)
+        self.assertEqual(len(result.parameters), 1)
+        self.assertEqual(len(result.warnings), 1)
+        self.assertIn("Fe56 (n,g)", result.warnings[0])
+
+    def test_covariance_groups_that_split_a_cross_section_group(self) -> None:
+        """a covariance group bound inside a cross section group takes the part of the rate by lethargy"""
+        model, decay, reactions = co59_problem(mts=(102,))
+        rates = np.array([3e12 * 30.0, 1e12 * 0.05])
+        # 1e-3 eV is 2/5 of the lethargy of the group [1e-5, 1]
+        w = np.array([0.4 * rates[0], 0.6 * rates[0] + rates[1]]) / rates.sum()
+        cov = np.array([[0.05 ** 2, 0.3 * 0.05 * 0.02], [0.3 * 0.05 * 0.02, 0.02 ** 2]])
+        key = unc.ReactionKey(zai("Co59"), 102)
+        parameters = unc.uncertain_parameters(model, decay, reactions,
+                                              reaction_covariances=[unc.ReactionCovariance(key, key, [1e-5, 1e-3, 2e7], cov)])
+        self.assertAlmostEqual(parameters[0].relative_uncertainty, math.sqrt(w @ cov @ w), places=12)
+
+
+class ReactionFileTests(unittest.TestCase):
+    """the CSV file of reaction uncertainties (the same reader as the nis program)"""
+
+    def read(self, text: str):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path = f"{directory}/reactions.csv"
+            with open(path, "w") as f:
+                f.write(text)
+            return unc.read_reaction_uncertainties(path)
+
+    def test_a_correct_file(self) -> None:
+        covariances = self.read("target,mt,relative_uncertainty\n# a comment\n\nCo59,102,0.05\n Fe56 , 5 , 0.2 , Mn54 \n"
+                                "Co59,4,0.1,Co59m\n")
+        self.assertEqual([(c.first.parent_zai, c.first.mt_number, c.first.product_zai) for c in covariances],
+                         [(zai("Co59"), 102, 0), (zai("Fe56"), 5, zai("Mn54")), (zai("Co59"), 4, zai("Co59m"))])
+        self.assertAlmostEqual(covariances[1].relative_covariance[0][0], 0.04)
+
+    def test_lines_that_are_not_correct(self) -> None:
+        cases = {"Co59,102": "give target", "Xx59,102,0.1": "unknown target", "Co59,999,0.1": "not a reaction",
+                 "Co59,1e2,0.1": "whole number", "Co59,5,0.1": "need the product", "Co59,102,0.1,Co60": "only MT=4",
+                 "Co59,4,0.1,Co60": "isomer of the target", "Co59,102,abc": "must be a number",
+                 "Co59,102,0.1x": "must be a number", "Co59,102,nan": "must be a number",
+                 "Co59,102,-0.1": "not be negative", "Fe56,5,0.1,Xx1": "unknown product"}
+        for line, message in cases.items():
+            with self.assertRaisesRegex(ValueError, f"line 2: .*{message}", msg=line):
+                self.read(f"Co58,102,0.1\n{line}\n")
+
+    def test_a_reaction_2_times(self) -> None:
+        with self.assertRaisesRegex(ValueError, "line 3: Co59 \\(n,g\\) is also on line 1"):
+            self.read("Co59,102,0.1\nCo59,16,0.1\nCo59,102,0.2\n")
 
 
 class ProgramTests(unittest.TestCase):
@@ -493,6 +660,31 @@ class ProgramTests(unittest.TestCase):
                 for other in (pynis_step, nis_step):
                     # the program prints 6 digits
                     self.assertAlmostEqual(other[quantity + "_std"] / program[quantity + "_std"], 1.0, places=5)
+
+    @unittest.skipUnless(NIS_BIN.exists(), f"needs the nis program ({NIS_BIN}), build it with CMake or give NIS_BIN")
+    def test_nis_program_errors_and_warnings(self) -> None:
+        import subprocess
+        import tempfile
+
+        def run(csv_text: str, *options: str):
+            with tempfile.TemporaryDirectory() as directory:
+                path = f"{directory}/reactions.csv"
+                with open(path, "w") as f:
+                    f.write(csv_text)
+                command = [str(NIS_BIN), "-d", MINI_DIR / "decay.dec", "-r", MINI_DIR / "reactions.reac", "-i",
+                           self.DECK, "--reaction-uncertainty", path, *options]
+                return subprocess.run([str(c) for c in command], capture_output=True, text=True)
+
+        bad = run("Co59,107,0.1\nCo59,107,0.2\n", "-u", "linear")
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("line 2: Co59 (n,a) is also on line 1", bad.stderr)
+
+        ignored = run("Co59,107,0.1\nFe56,102,0.1\n", "-u", "monte-carlo", "--samples", "4", "--budget", "3")
+        self.assertEqual(ignored.returncode, 0, msg=ignored.stderr)
+        self.assertIn("warning: --budget is only for --uncertainty linear", ignored.stderr)
+        self.assertIn("warning: The uncertainty of Fe56 (n,g) is not used", ignored.stderr)
+        linear = run("Co59,107,0.1\n", "-u", "linear", "--samples", "4")
+        self.assertIn("warning: --samples is only for --uncertainty monte-carlo", linear.stderr)
 
 
 if __name__ == "__main__":

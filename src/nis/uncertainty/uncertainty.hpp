@@ -2,6 +2,8 @@
 #define NIS_UNCERTAINTY_HPP
 
 #include <cmath>
+#include <functional>
+#include <istream>
 #include <limits>
 #include <map>
 #include <string>
@@ -26,9 +28,9 @@
 // The branching ratios of a nuclide keep their sum, and so do the yields of each fission yield set.
 //
 // Two methods:
-//  - propagate_linear: first order (the sandwich rule) with exact derivatives of the CRAM solution. Each derivative
-//    uses the LU factorisations of the nominal solve again, so all the derivatives cost about one solve each.
-//    It also gives the budget: how much of the variance comes from each parameter (or group of correlated ones).
+//  - propagate_linear: first order (the sandwich rule) with exact derivatives of the CRAM solution. The derivatives
+//    use the LU factorisations of the nominal solve again: no new factorisation, only 24 back-substitutions for each
+//    parameter in each step. It also gives the budget: how much of the variance comes from each parameter (or group of correlated ones).
 //  - propagate_monte_carlo: correlated lognormal sampling (the mean of each parameter is the nominal value,
 //    and the values stay positive), with Latin hypercube or random samples, or samples you give (i.e. Sobol).
 //    It is correct also for large uncertainties, and gives the mean, the percentiles and the error of the
@@ -108,7 +110,7 @@ namespace nis {
             // Monte Carlo
             int samples = 500;
             unsigned long long seed = 1;
-            // "lhs" (Latin hypercube) or "random"
+            // "lhs" (Latin hypercube) or "random" ("sobol" is only in Python: see the NormalSampler overload)
             std::string sampling = "lhs";
             // 0 uses all the cores
             int threads = 0;
@@ -139,7 +141,9 @@ namespace nis {
             // Monte Carlo: the 2.5 and 97.5 percentiles of the samples (a 95 % interval), linear: not a number
             double lower = std::numeric_limits<double>::quiet_NaN();
             double upper = std::numeric_limits<double>::quiet_NaN();
-            // Monte Carlo: the standard error of std, from the number of samples. Linear: 0
+            // Monte Carlo: the standard error of std, from the number of samples and the kurtosis of the samples,
+            // for independent samples (random). Latin hypercube samples usually give a smaller error, so for them it is
+            // an upper limit; for Sobol samples it does not apply. Linear: 0
             double std_error = 0.0;
 
             double relative_std() const {
@@ -178,6 +182,8 @@ namespace nis {
             std::vector<ParameterInfo> parameters;
             // one for each step of the model
             std::vector<StepUncertainty> steps;
+            // data that was given but is not used, i.e. the uncertainty of a reaction that is not in the reaction data
+            std::vector<std::string> warnings;
         };
 
         // the uncertain parameters of the problem: only the data of the nuclides that atoms can get to
@@ -195,8 +201,18 @@ namespace nis {
                                                 const NuclearData& nuclear_data,
                                                 const Options& options);
 
+        // Gives standard normal samples: one row for each sample, one column for each parameter
+        using NormalSampler = std::function<Eigen::MatrixXd(int samples, int parameters)>;
+
+        // Monte Carlo with the samples of the sampler, i.e. a scrambled Sobol sequence. It is called one time, with
+        // options.samples and the number of parameters (the parameters of uncertain_parameters, in that order).
+        UncertaintyResult propagate_monte_carlo(const core::BasicModel<double>& model,
+                                                const NuclearData& nuclear_data,
+                                                const Options& options,
+                                                const NormalSampler& sampler);
+
         // Monte Carlo with the samples given: one row for each sample, one column for each parameter of
-        // uncertain_parameters, with standard normal values (i.e. from a scrambled Sobol sequence)
+        // uncertain_parameters
         UncertaintyResult propagate_monte_carlo(const core::BasicModel<double>& model,
                                                 const NuclearData& nuclear_data,
                                                 const Options& options,
@@ -207,6 +223,14 @@ namespace nis {
 
         // the readable name of a reaction, i.e. "Co59 (n,g)", "Fe56 (n,x) Mn54"
         std::string reaction_name(const ReactionKey& key);
+
+        // Reads reaction uncertainties in CSV: target,mt,relative_uncertainty[,product], one reaction on each line,
+        // i.e. "Co59,102,0.05" or "Fe56,5,0.2,Mn54". The product is only for MT=4 (the isomer of the target) and
+        // MT=5 (the product), and they need it. Empty lines and lines that start with # are not used, and a first
+        // line that starts with "target" is a header. A line that is not correct, or a reaction that is given
+        // 2 times, throws std::invalid_argument with the line number. `source` is the name for the messages.
+        ReactionCovarianceData read_reaction_uncertainties(std::istream& input, const std::string& source = "input");
+        ReactionCovarianceData read_reaction_uncertainties_from_file(const std::string& filename);
 
     }
 }

@@ -64,20 +64,10 @@ class Uncertainty:
 
 def read_reaction_uncertainties(path: Path) -> list:
     """The CSV file of reaction uncertainties (target,mt,relative_uncertainty[,product]) as a list of
-    pynis.uncertainty.ReactionCovariance, as the --reaction-uncertainty option of the nis program."""
+    pynis.uncertainty.ReactionCovariance. The same reader as the --reaction-uncertainty option of the nis program:
+    a line that is not correct raises ValueError with the line number."""
     import pynis as nis
-    covariances = []
-    for number, line in enumerate(Path(path).read_text().splitlines(), start=1):
-        line = line.strip()
-        if not line or line.startswith("#") or (number == 1 and line.startswith("target")):
-            continue
-        fields = [f.strip() for f in line.split(",")]
-        if len(fields) not in (3, 4):
-            raise ValueError(f"{path} line {number}: give target,mt,relative_uncertainty[,product]")
-        product = nis.zai.get_from_name(fields[3]) if len(fields) == 4 else 0
-        key = nis.uncertainty.ReactionKey(nis.zai.get_from_name(fields[0]), int(fields[1]), product)
-        covariances.append(nis.uncertainty.relative_uncertainty(key, float(fields[2])))
-    return covariances
+    return nis.uncertainty.read_reaction_uncertainties(str(path))
 
 
 # the header of a reaction cache, as src/nis/endf/reaction_cache.cpp writes it

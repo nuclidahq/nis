@@ -407,16 +407,24 @@ the data. Parameters with a covariance are correlated. All the other parameters 
 There are two methods. Use both, because each one shows something that the other does not:
 
 - **linear**: first order (the sandwich rule). The derivatives are the exact derivatives of the CRAM48 solution of
-  each step: each derivative uses the LU factorisations of the nominal solve again, so all the derivatives together
-  cost a few solves. The tests compare them with a 60 digit matrix exponential (agreement to about 1e-10). This
+  each step: each derivative uses the LU factorisations of the nominal solve again (no new factorisation). Each
+  parameter then costs 24 back-substitutions in each step, so many parameters cost less than one Monte Carlo
+  sample each. The tests compare them with a 60 digit matrix exponential (agreement to about 1e-10). This
   method also gives the **budget**: the parameters that give the most variance.
 - **monte-carlo**: lognormal sampling, with the covariances of the data. The mean of each parameter is its
-  nominal value, and the values stay positive. The default is Latin hypercube sampling. You can also give your own
-  samples, for example from a scrambled Sobol sequence. This method is correct also for large uncertainties (for
+  nominal value, and the values stay positive. The default is Latin hypercube sampling (`lhs`), or `random`. In
+  Python, `sobol` uses a scrambled Sobol sequence (it needs scipy), and you can also give your own samples. This method is correct also for large uncertainties (for
   example TENDL reactions over 30 %). It gives the mean, the 2.5 and 97.5 percentiles, and the standard error of the
-  standard deviation, so you can see if there are enough samples.
+  standard deviation, so you can see if there are enough samples. The standard error is for independent samples:
+  for Latin hypercube samples it is an upper limit, and for Sobol samples it does not apply (compare runs with
+  other seeds).
 
 If the two methods do not agree, the result is not linear in the data. Then use the Monte Carlo result.
+
+Data that is not correct stops the calculation with an error: a covariance matrix that is not symmetric or not
+positive semi-definite, a correlation larger than 1, or the same pair of reactions 2 times. Data that is given but
+not used (for example the uncertainty of a reaction that is not in the reaction data) gives a warning: the program
+writes it to stderr, and in Python it is in `result.warnings`.
 
 With the `nis` program, `-u linear` or `-u monte-carlo` adds the standard deviation after each value.
 `--budget 10` gives the 10 parameters that give the most variance of the activity and of the decay heat:
@@ -447,7 +455,8 @@ has no ERRORR yet. Give them in one of these ways:
 
 - the program: `--reaction-uncertainty reactions.csv`, one reaction on each line, `target,mt,relative_uncertainty`
   (for MT=4 and MT=5, also the product, for example `Fe56,5,0.2,Mn54`), and `--default-reaction-uncertainty 0.1`
-  for all the other reactions
+  for all the other reactions. A line that is not correct, or a reaction that is 2 times in the file, stops with
+  an error that gives the line. Python reads the same file with `unc.read_reaction_uncertainties("reactions.csv")`.
 - Python: `ReactionCovariance`, a relative covariance matrix in energy groups, for one reaction or between two
   reactions of a nuclide. This is the format of ERRORR (MF=33, MF=40). NIS collapses it with the spectrum and the
   cross section, so the covariance groups can be coarser than the 1102 groups of the cross sections.
@@ -476,10 +485,10 @@ for c in step.heat_budget:
     print(f"{c.fraction:.1%} {c.name}")
 
 options.samples = 1024
-samples = unc.sobol_normal_samples(1024, len(result.parameters), seed=1)    # or no samples: Latin hypercube
-mc = unc.propagate_monte_carlo(model, decay_data, reaction_data, fission_yields, sf_yields, covariances, options,
-                               normal_samples=samples)
+options.sampling = "sobol"                        # or "lhs" (the default) or "random"
+mc = unc.propagate_monte_carlo(model, decay_data, reaction_data, fission_yields, sf_yields, covariances, options)
 print(mc.steps[-1].heat)     # value, std, mean, lower and upper (95 %), std_error
+print(mc.warnings)           # data that was given but not used
 ```
 
 `unc.uncertain_parameters(...)` gives the parameters (name, kind, relative uncertainty and correlation block).

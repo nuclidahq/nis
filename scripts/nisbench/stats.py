@@ -7,6 +7,8 @@ the calculations of the case have a value are used, so the codes are compared on
 With the uncertainties of NIS (bench.py run --uncertainty), a table gives how many points agree with the experiment
 within 1 and 2 standard deviations of the difference, sqrt(u_nis^2 + u_exp^2): about 68 % and 95 % if the
 uncertainties are right, and chi2/N, the mean of the squared z = (C - E)/sqrt(u_nis^2 + u_exp^2), about 1.
+The times of a case are correlated (the same data and the same experiment), so the points are not independent: these
+fractions and chi2/N have a larger spread than for independent points, and a small number of cases can move them much.
 
 report() gives tables with borders. With color=True, the values have colours: green for a C/E within 10% of 1
 (or two runs within 10%), yellow within 50%, red for more; the best value of a row is bold, and the cases where the

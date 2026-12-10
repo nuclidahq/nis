@@ -13,6 +13,7 @@ set(NIS_CPP_SOURCES
     uncertainty/linear.cpp
     uncertainty/montecarlo.cpp
     uncertainty/parameters.cpp
+    uncertainty/reaction_file.cpp
     zai.cpp
 )
 

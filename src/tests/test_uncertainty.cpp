@@ -3,9 +3,12 @@
 // The Python tests (src/tests/python/uncertaintytests.py) compare the derivatives with a 60 digit matrix exponential.
 
 #include <cmath>
+#include <sstream>
+#include <stdexcept>
 #include <string>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "nis/endf/decay.hpp"
@@ -97,4 +100,31 @@ TEST_CASE("decay data uncertainties from ENDF", "[uncertainty]"){
     REQUIRE_THAT(co60.half_life_uncertainty, WithinRel(3.15569e4, 1e-12));
     REQUIRE_THAT(co60.light_particle_uncertainty, WithinRel(242.251, 1e-12));
     REQUIRE_THAT(co60.electromagnetic_uncertainty, WithinRel(352.186, 1e-12));
+}
+
+TEST_CASE("reaction uncertainty file", "[uncertainty]"){
+    const auto read = [](const std::string& text){
+        std::istringstream input(text);
+        return uncertainty::read_reaction_uncertainties(input, "test.csv");
+    };
+    SECTION("a correct file"){
+        const auto data = read("target,mt,relative_uncertainty\n# comment\n\nCo59,102,0.05\nFe56, 5, 0.2, Mn54\r\n");
+        REQUIRE(data.size() == 2);
+        REQUIRE(data[0].first == uncertainty::ReactionKey{zai::get_from_name("Co59"), 102, 0});
+        REQUIRE(data[1].first == uncertainty::ReactionKey{zai::get_from_name("Fe56"), 5, zai::get_from_name("Mn54")});
+        REQUIRE_THAT(data[1].relative_covariance(0, 0), WithinRel(0.04, 1e-15));
+    }
+    SECTION("errors give the source and the line"){
+        using Catch::Matchers::ContainsSubstring;
+        REQUIRE_THROWS_WITH(read("Co59,102,0.1\nCo59,102,1e-1x\n"), ContainsSubstring("test.csv line 2: ") && ContainsSubstring("number"));
+        REQUIRE_THROWS_WITH(read("Co59,102,0.1\nCo59,16,0.1\nCo59,102,0.2\n"), ContainsSubstring("line 3") && ContainsSubstring("also on line 1"));
+        REQUIRE_THROWS_WITH(read("Co59,5,0.1\n"), ContainsSubstring("line 1") && ContainsSubstring("need the product"));
+        REQUIRE_THROWS_WITH(read("Co59,102,0.1,Co60\n"), ContainsSubstring("only MT=4 and MT=5"));
+        REQUIRE_THROWS_WITH(read("Co59,4,0.1,Co60\n"), ContainsSubstring("isomer"));
+        REQUIRE_THROWS_WITH(read("Co59,999,0.1\n"), ContainsSubstring("not a reaction"));
+        REQUIRE_THROWS_WITH(read("Co59x,102,0.1\n"), ContainsSubstring("unknown target"));
+        REQUIRE_THROWS_WITH(read("Co59,102,-0.1\n"), ContainsSubstring("negative"));
+        REQUIRE_THROWS_WITH(read("Co59,102,inf\n"), ContainsSubstring("number"));
+        REQUIRE_THROWS_AS(read("Co59,102\n"), std::invalid_argument);
+    }
 }

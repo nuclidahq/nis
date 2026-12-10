@@ -1,7 +1,5 @@
-#include <fstream>
 #include <iostream>
 #include <map>
-#include <sstream>
 #include <cmath>
 #include <optional>
 #include <string>
@@ -69,7 +67,7 @@ namespace {
                        "budget) or monte-carlo (lognormal sampling). The output then has the standard deviation after each value")
           ->check(CLI::IsMember({"linear", "monte-carlo"}));
         app.add_option("--samples", options.samples, "Monte Carlo: the number of samples")
-          ->check(CLI::Range(2, 100000000));
+          ->check(CLI::Range(2, 1000000));
         app.add_option("--seed", options.seed, "Monte Carlo: the seed of the random numbers");
         app.add_option("--sampling", options.sampling, "Monte Carlo: lhs (Latin hypercube) or random")
           ->check(CLI::IsMember({"lhs", "random"}));
@@ -90,59 +88,17 @@ namespace {
           ->check(CLI::NonNegativeNumber);
     }
 
-    std::string trim(const std::string& text){
-        const auto first = text.find_first_not_of(" \t\r");
-        if(first == std::string::npos){
-            return "";
-        }
-        return text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
-    }
-
-    // target,mt,relative_uncertainty[,product], one reaction per line. Lines starting with # are comments,
-    // and a first line that starts with "target" is a header.
-    uncertainty::ReactionCovarianceData read_reaction_uncertainties(const std::string& filename){
-        std::ifstream file(filename);
-        if(!file){
-            throw std::invalid_argument("Can not open the reaction uncertainty file " + filename + "\n");
-        }
-        uncertainty::ReactionCovarianceData data;
-        std::string line;
-        int number = 0;
-        while(std::getline(file, line)){
-            ++number;
-            line = trim(line);
-            if(line.empty() || (line[0] == '#') || ((number == 1) && (line.rfind("target", 0) == 0))){
-                continue;
-            }
-            std::vector<std::string> fields;
-            std::stringstream ss(line);
-            std::string field;
-            while(std::getline(ss, field, ',')){
-                fields.push_back(trim(field));
-            }
-            const std::string where = filename + " line " + std::to_string(number) + ": ";
-            if((fields.size() < 3) || (fields.size() > 4)){
-                throw std::invalid_argument(where + "give target,mt,relative_uncertainty[,product]\n");
-            }
-            const int target = zai::get_from_name(fields[0]);
-            if(data::ZAI_MAP.count(target) == 0){
-                throw std::invalid_argument(where + "unknown nuclide " + fields[0] + "\n");
-            }
-            int product = 0;
-            if(fields.size() == 4){
-                product = zai::get_from_name(fields[3]);
-                if(data::ZAI_MAP.count(product) == 0){
-                    throw std::invalid_argument(where + "unknown nuclide " + fields[3] + "\n");
-                }
-            }
-            try{
-                data.push_back(uncertainty::relative_uncertainty({target, std::stoi(fields[1]), product}, std::stod(fields[2])));
-            }
-            catch(const std::logic_error&){
-                throw std::invalid_argument(where + "the MT and the uncertainty must be numbers\n");
+    // the options that the chosen method does not use
+    void warn_ignored_options(const CLI::App& app, const Options& options){
+        const std::vector<std::string> monte_carlo = {"--samples", "--seed", "--sampling"};
+        for(const auto& name: monte_carlo){
+            if((app.count(name) > 0) && (options.uncertainty != "monte-carlo")){
+                std::cerr << "warning: " << name << " is only for --uncertainty monte-carlo, it is not used\n";
             }
         }
-        return data;
+        if((app.count("--budget") > 0) && (options.uncertainty != "linear")){
+            std::cerr << "warning: --budget is only for --uncertainty linear, it is not used\n";
+        }
     }
 
     std::optional<data::FissionYieldData> read_yields(const std::string& filename){
@@ -224,12 +180,7 @@ namespace {
         const std::optional<data::FissionYieldData> fission_yields = read_yields(options.fission_yields);
         const data::DecayData decay_data = endf::read_decay_data_from_file(options.decay_data);
         const std::optional<data::ReactionData> reaction_data = read_reactions(model, options.reaction_data);
-        double spectrum_total = 0.0;
-        if(model.spectrum != nullptr){
-            for(const auto v: model.spectrum->y()){
-                spectrum_total += v;
-            }
-        }
+        const double spectrum_total = solver::spectrum_total(model);
         const auto steps = solver::time_steps(model);
 
         if(!options.uncertainty.empty()){
@@ -244,13 +195,16 @@ namespace {
             u_options.threads = options.threads;
             std::optional<uncertainty::ReactionCovarianceData> covariances;
             if(!options.reaction_uncertainty.empty()){
-                covariances = read_reaction_uncertainties(options.reaction_uncertainty);
+                covariances = uncertainty::read_reaction_uncertainties_from_file(options.reaction_uncertainty);
             }
             const uncertainty::NuclearData nuclear_data{&decay_data, pointer(reaction_data), pointer(fission_yields),
                                                         pointer(sf_yields), pointer(covariances)};
             const auto result = options.uncertainty == "linear"
                 ? uncertainty::propagate_linear(model, nuclear_data, u_options)
                 : uncertainty::propagate_monte_carlo(model, nuclear_data, u_options);
+            for(const auto& warning: result.warnings){
+                std::cerr << "warning: " << warning << "\n";
+            }
             std::cout << "uncertainty\n    method " << result.method << "\n    parameters " << result.parameters.size() << "\n";
             if(result.method == "monte_carlo"){
                 std::cout << "    samples " << result.samples << "\n";
@@ -293,12 +247,14 @@ int main(int argc, char **argv){
     CLI::App app{"NIS"};
     add_options(app, options);
     CLI11_PARSE(app, argc, argv);
+    warn_ignored_options(app, options);
 
     try{
       run(options);
     }
     catch(const std::exception& ex){
-      std::cerr << ex.what();
+      const std::string message = ex.what();
+      std::cerr << message << ((message.empty() || (message.back() != '\n')) ? "\n" : "");
       return 1;
     }
     catch(...){

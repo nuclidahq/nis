@@ -279,6 +279,18 @@ namespace {
         return uncertainty::NuclearData{&decay_data, reaction_data, fission_yields, sf_yields, reaction_covariances};
     }
 
+    // standard normal samples from a scrambled Sobol sequence (scipy), one row for each sample. Needs the GIL.
+    py::object _sobol_normal_samples(int samples, int dimensions, const py::object& seed){
+        if(dimensions <= 0){
+            return py::cast(Eigen::MatrixXd(samples, 0));
+        }
+        const py::module_ qmc = py::module_::import("scipy.stats.qmc");
+        const py::module_ stats = py::module_::import("scipy.stats");
+        const py::object sampler = qmc.attr("Sobol")(py::arg("d") = dimensions, py::arg("scramble") = true,
+                                                     py::arg("seed") = seed);
+        return stats.attr("norm").attr("ppf")(sampler.attr("random")(samples));
+    }
+
     // the uncertainty propagation, nis.uncertainty
     void bind_uncertainty(py::module& m){
         namespace u = uncertainty;
@@ -329,7 +341,9 @@ namespace {
             .def_readwrite("budget_nuclides", &u::Options::budget_nuclides)
             .def_readwrite("samples", &u::Options::samples)
             .def_readwrite("seed", &u::Options::seed)
-            .def_readwrite("sampling", &u::Options::sampling, "lhs (Latin hypercube) or random")
+            .def_readwrite("sampling", &u::Options::sampling,
+                           "lhs (Latin hypercube), random, or sobol (a scrambled Sobol sequence, needs scipy; use a power "
+                           "of 2 for the number of samples)")
             .def_readwrite("threads", &u::Options::threads, "0 uses all the cores");
 
         py::class_<u::ParameterInfo>(m, "ParameterInfo")
@@ -379,7 +393,15 @@ namespace {
             .def_readonly("method", &u::UncertaintyResult::method)
             .def_readonly("samples", &u::UncertaintyResult::samples)
             .def_readonly("parameters", &u::UncertaintyResult::parameters)
-            .def_readonly("steps", &u::UncertaintyResult::steps);
+            .def_readonly("steps", &u::UncertaintyResult::steps)
+            .def_readonly("warnings", &u::UncertaintyResult::warnings,
+                          "data that was given but is not used, i.e. the uncertainty of a reaction that is not in the data");
+
+        m.def("read_reaction_uncertainties", &u::read_reaction_uncertainties_from_file, py::arg("filename"),
+              "Reads a CSV file of reaction uncertainties: target,mt,relative_uncertainty[,product], i.e. Co59,102,0.05. "
+              "The product is only for MT=4 (an isomer of the target) and MT=5, and they need it. Lines that start "
+              "with # are comments, and a first line that starts with target is a header. A line that is not correct, "
+              "or a reaction that is given 2 times, raises ValueError with the line number.");
 
         m.def("uncertain_parameters",
               [](const core::BasicModel<double>& model, const data::DecayData& decay_data,
@@ -419,30 +441,33 @@ namespace {
                   py::gil_scoped_release release;
                   const auto nuclear_data = _nuclear_data(decay_data, reaction_data, fission_yields, sf_yields,
                                                           reaction_covariances ? &reaction_covariances.value() : nullptr);
-                  return normal_samples.has_value()
-                      ? u::propagate_monte_carlo(model, nuclear_data, options, normal_samples.value())
-                      : u::propagate_monte_carlo(model, nuclear_data, options);
+                  if(normal_samples.has_value()){
+                      return u::propagate_monte_carlo(model, nuclear_data, options, normal_samples.value());
+                  }
+                  if(options.sampling == "sobol"){
+                      const unsigned long long seed = options.seed;
+                      const u::NormalSampler sobol = [seed](int samples, int parameters){
+                          py::gil_scoped_acquire acquire;
+                          return _sobol_normal_samples(samples, parameters, py::cast(seed)).cast<Eigen::MatrixXd>();
+                      };
+                      return u::propagate_monte_carlo(model, nuclear_data, options, sobol);
+                  }
+                  return u::propagate_monte_carlo(model, nuclear_data, options);
               }, py::arg("model"), py::arg("decay_data"), py::arg("reaction_data") = nullptr,
               py::arg("fission_yields") = nullptr, py::arg("sf_yields") = nullptr,
               py::arg("reaction_covariances") = py::none(), py::arg("options") = u::Options(),
               py::arg("normal_samples") = py::none(),
               R"pbdoc(
                   Monte Carlo uncertainty propagation with correlated lognormal parameters (the mean of each is its
-                  nominal value). options.samples samples (Latin hypercube by default), or give normal_samples: one
-                  row for each sample and one column for each parameter of uncertain_parameters, standard normal,
-                  i.e. from a scrambled Sobol sequence (see sobol_normal_samples).
+                  nominal value). options.samples samples of options.sampling (Latin hypercube by default, or random,
+                  or sobol), or give normal_samples: one row for each sample and one column for each parameter of
+                  uncertain_parameters, standard normal. The std_error of the results is for independent samples: for
+                  lhs it is an upper limit, for sobol it does not apply (use independent repeats with other seeds).
               )pbdoc");
 
         m.def("normal_quantile", &u::normal_quantile, py::arg("p"));
-        m.def("sobol_normal_samples", [](int samples, int dimensions, std::optional<int> seed) -> py::object {
-                if(dimensions <= 0){
-                    return py::cast(Eigen::MatrixXd(samples, 0));
-                }
-                const py::module_ qmc = py::module_::import("scipy.stats.qmc");
-                const py::module_ stats = py::module_::import("scipy.stats");
-                const py::object sampler = qmc.attr("Sobol")(py::arg("d") = dimensions, py::arg("scramble") = true,
-                                                             py::arg("seed") = seed.has_value() ? py::cast(*seed) : py::none());
-                return stats.attr("norm").attr("ppf")(sampler.attr("random")(samples));
+        m.def("sobol_normal_samples", [](int samples, int dimensions, std::optional<unsigned long long> seed){
+                return _sobol_normal_samples(samples, dimensions, seed.has_value() ? py::cast(*seed) : py::none());
               }, py::arg("samples"), py::arg("dimensions"), py::arg("seed") = py::none(),
               "standard normal samples from a scrambled Sobol sequence (scipy), for propagate_monte_carlo. "
               "Use a power of 2 for the number of samples.");
@@ -543,15 +568,8 @@ PYBIND11_MODULE(pynis, m) {
                                    std::optional<double> spectrum_total,
                                    std::optional<solver::solver_func<double>> solver){
                    // no spectrum total given: the total of model.spectrum, the reaction matrix is made from it
-                   double total = 0.0;
-                   if(spectrum_total.has_value()){
-                       total = spectrum_total.value();
-                   }
-                   else if(model.spectrum != nullptr){
-                       for(const auto v: model.spectrum->y()){
-                           total += v;
-                       }
-                   }
+                   const double total = spectrum_total.has_value() ? spectrum_total.value()
+                                                                   : solver::spectrum_total(model);
                    // an empty matrix is no reactions
                    const Eigen::SparseMatrix<double> no_reactions;
                    return solver::compute_steps<double>(model, decay_mat,
