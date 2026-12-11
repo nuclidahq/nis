@@ -33,16 +33,6 @@ namespace {
         std::string sf_yields = "";
         std::string input = "run.inp";
         double threshold = 1e10;
-        // uncertainty propagation: "" (none), "linear" or "monte-carlo"
-        std::string uncertainty = "";
-        int samples = 500;
-        unsigned long long seed = 1;
-        std::string sampling = "lhs";
-        double flux_uncertainty = 0.0;
-        std::string reaction_uncertainty = "";
-        double default_reaction_uncertainty = 0.0;
-        int budget = 0;
-        int threads = 0;
     };
 
     void add_options(CLI::App& app, Options& options){
@@ -60,45 +50,38 @@ namespace {
           ->check(CLI::ExistingFile);
         app.add_option("-t,--threshold", options.threshold, "Threshold number of atoms for inventory simulation")
           ->check(CLI::PositiveNumber);
-
-        // uncertainty propagation
-        app.add_option("-u,--uncertainty", options.uncertainty,
-                       "Propagate the uncertainties of the nuclear data: linear (first order, exact derivatives, with a "
-                       "budget) or monte-carlo (lognormal sampling). The output then has the standard deviation after each value")
-          ->check(CLI::IsMember({"linear", "monte-carlo"}));
-        app.add_option("--samples", options.samples, "Monte Carlo: the number of samples")
-          ->check(CLI::Range(2, 1000000));
-        app.add_option("--seed", options.seed, "Monte Carlo: the seed of the random numbers");
-        app.add_option("--sampling", options.sampling, "Monte Carlo: lhs (Latin hypercube) or random")
-          ->check(CLI::IsMember({"lhs", "random"}));
-        app.add_option("--flux-uncertainty", options.flux_uncertainty,
-                       "The relative standard deviation of the flux of all the irradiation steps, i.e. 0.05 for 5 %")
-          ->check(CLI::NonNegativeNumber);
-        app.add_option("--reaction-uncertainty", options.reaction_uncertainty,
-                       "A CSV file of the relative standard deviations of reactions: target,mt,relative_uncertainty[,product], "
-                       "i.e. Co59,102,0.05 (product only for MT=4 and MT=5, i.e. Fe56,5,0.2,Mn54)")
-          ->check(CLI::ExistingFile);
-        app.add_option("--default-reaction-uncertainty", options.default_reaction_uncertainty,
-                       "The relative standard deviation of each reaction that is not in --reaction-uncertainty")
-          ->check(CLI::NonNegativeNumber);
-        app.add_option("--budget", options.budget,
-                       "linear: give the N parameters that give the most variance of the activity and of the decay heat")
-          ->check(CLI::NonNegativeNumber);
-        app.add_option("--threads", options.threads, "The number of threads for the uncertainty propagation, 0 is all the cores")
-          ->check(CLI::NonNegativeNumber);
     }
 
-    // the options that the chosen method does not use
-    void warn_ignored_options(const CLI::App& app, const Options& options){
-        const std::vector<std::string> monte_carlo = {"--samples", "--seed", "--sampling"};
-        for(const auto& name: monte_carlo){
-            if((app.count(name) > 0) && (options.uncertainty != "monte-carlo")){
-                std::cerr << "warning: " << name << " is only for --uncertainty monte-carlo, it is not used\n";
+    // the settings of the uncertainty section of the input that the method does not use
+    void warn_unused_settings(const core::UncertaintyInput<double>& input){
+        const auto warn = [](const std::string& message){ std::cerr << "warning: " << message << "\n"; };
+        if(input.method == "none"){
+            const bool other = (input.flux != 0.0) || (input.default_reaction != 0.0) || !input.reactions.empty() ||
+                               input.budget || input.samples || input.seed || input.sampling || input.threads;
+            if(other){
+                warn("the uncertainty method is none, so the other uncertainty settings are not used");
             }
+            return;
         }
-        if((app.count("--budget") > 0) && (options.uncertainty != "linear")){
-            std::cerr << "warning: --budget is only for --uncertainty linear, it is not used\n";
+        if((input.method != "monte-carlo") && (input.samples || input.seed || input.sampling)){
+            warn("samples, seed and sampling are only for the uncertainty method monte-carlo, they are not used");
         }
+        if((input.method != "linear") && input.budget){
+            warn("budget is only for the uncertainty method linear, it is not used");
+        }
+    }
+
+    uncertainty::Options uncertainty_options(const core::UncertaintyInput<double>& input, double threshold){
+        uncertainty::Options options;
+        options.flux_uncertainty = input.flux;
+        options.default_reaction_uncertainty = input.default_reaction;
+        options.threshold = threshold;
+        options.budget_size = input.budget.value_or(0);
+        options.samples = input.samples.value_or(options.samples);
+        options.seed = input.seed.value_or(options.seed);
+        options.sampling = input.sampling.value_or(options.sampling);
+        options.threads = input.threads.value_or(options.threads);
+        return options;
     }
 
     std::optional<data::FissionYieldData> read_yields(const std::string& filename){
@@ -183,23 +166,17 @@ namespace {
         const double spectrum_total = solver::spectrum_total(model);
         const auto steps = solver::time_steps(model);
 
-        if(!options.uncertainty.empty()){
-            uncertainty::Options u_options;
-            u_options.flux_uncertainty = options.flux_uncertainty;
-            u_options.default_reaction_uncertainty = options.default_reaction_uncertainty;
-            u_options.threshold = options.threshold;
-            u_options.budget_size = options.budget;
-            u_options.samples = options.samples;
-            u_options.seed = options.seed;
-            u_options.sampling = options.sampling;
-            u_options.threads = options.threads;
+        const auto& input = model.uncertainty;
+        warn_unused_settings(input);
+        if(input.method != "none"){
+            const uncertainty::Options u_options = uncertainty_options(input, options.threshold);
             std::optional<uncertainty::ReactionCovarianceData> covariances;
-            if(!options.reaction_uncertainty.empty()){
-                covariances = uncertainty::read_reaction_uncertainties_from_file(options.reaction_uncertainty);
+            if(!input.reactions.empty()){
+                covariances = uncertainty::reaction_uncertainties(input.reactions);
             }
             const uncertainty::NuclearData nuclear_data{&decay_data, pointer(reaction_data), pointer(fission_yields),
                                                         pointer(sf_yields), pointer(covariances)};
-            const auto result = options.uncertainty == "linear"
+            const auto result = input.method == "linear"
                 ? uncertainty::propagate_linear(model, nuclear_data, u_options)
                 : uncertainty::propagate_monte_carlo(model, nuclear_data, u_options);
             for(const auto& warning: result.warnings){
@@ -213,7 +190,7 @@ namespace {
             for(std::size_t i = 0; i < steps.size(); ++i){
                 time += steps[i].dt;
                 print_step_header(steps, i, time, spectrum_total);
-                print_uncertainty(result.steps[i], options.budget);
+                print_uncertainty(result.steps[i], u_options.budget_size);
             }
             return;
         }
@@ -247,7 +224,6 @@ int main(int argc, char **argv){
     CLI::App app{"NIS"};
     add_options(app, options);
     CLI11_PARSE(app, argc, argv);
-    warn_ignored_options(app, options);
 
     try{
       run(options);

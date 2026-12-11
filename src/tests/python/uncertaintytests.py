@@ -12,6 +12,7 @@ src/tests/resources/mini), so they run in CI.
 """
 
 import math
+from pathlib import Path
 import unittest
 
 import numpy as np
@@ -628,63 +629,94 @@ class ProgramTests(unittest.TestCase):
 
     DECK = ROOT / "benchmarks" / "fns" / "Co" / "2000exp_5min.inp"
 
-    @unittest.skipUnless(NIS_BIN.exists(), f"needs the nis program ({NIS_BIN}), build it with CMake or give NIS_BIN")
-    def test_nis_program_and_engines(self) -> None:
+    @staticmethod
+    def run_deck(section: str = ""):
+        """runs the nis program on DECK with this uncertainty section (none: the deck as it is)"""
         import subprocess
         import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            deck = Path(directory) / "deck.inp"
+            text = ProgramTests.DECK.read_text()
+            deck.write_text(text.rstrip("\n") + "\n\nuncertainty\n" + section if section else text)
+            command = [str(NIS_BIN), "-d", MINI_DIR / "decay.dec", "-r", MINI_DIR / "reactions.reac", "-i", deck]
+            return subprocess.run([str(c) for c in command], capture_output=True, text=True)
+
+    @unittest.skipUnless(NIS_BIN.exists(), f"needs the nis program ({NIS_BIN}), build it with CMake or give NIS_BIN")
+    def test_nis_program_and_engines(self) -> None:
+        import tempfile
         from nisbench import load_benchmark
-        from nisbench.engines import NuclearData, Uncertainty, run
+        from nisbench.engines import NuclearData, Uncertainty, parse_nis_output, run
+
+        result = self.run_deck("    method linear\n    flux 0.02\n    default_reaction 0.05\n    # a comment\n"
+                               "    reaction Co59 107 0.1\n    reaction Co59 16 0.03\n    budget 3\n")
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        output = result.stdout
+        self.assertIn("activity_budget\n    ", output)
+        self.assertIn(" Co59 (n,a)\n", output)
 
         with tempfile.TemporaryDirectory() as directory:
-            reactions_csv = f"{directory}/reactions.csv"
-            with open(reactions_csv, "w") as f:
-                f.write("target,mt,relative_uncertainty\nCo59,107,0.1\n# a comment\nCo59,16,0.03\n")
+            reactions_csv = Path(directory) / "reactions.csv"
+            reactions_csv.write_text("target,mt,relative_uncertainty\nCo59,107,0.1\n# a comment\nCo59,16,0.03\n")
             uncertainty = Uncertainty(method="linear", flux=0.02, default_reaction=0.05, reaction_file=reactions_csv)
-            command = [str(NIS_BIN), "-d", MINI_DIR / "decay.dec", "-r", MINI_DIR / "reactions.reac", "-i", self.DECK,
-                       "-u", "linear", "--flux-uncertainty", "0.02", "--default-reaction-uncertainty", "0.05",
-                       "--reaction-uncertainty", reactions_csv, "--budget", "3"]
-            output = subprocess.run([str(c) for c in command], capture_output=True, text=True, check=True).stdout
-            self.assertIn("activity_budget\n    ", output)
-            self.assertIn(" Co59 (n,a)\n", output)
-
             case = next(c for c in load_benchmark(ROOT / "benchmarks" / "fns").cases if c.name == "Co/2000exp_5min")
             data = NuclearData(decay=MINI_DIR / "decay.dec", reaction=MINI_DIR / "reactions.reac")
             by_engine = {engine: list(run([case], data, engine, NIS_BIN, 1, uncertainty))[0]
                          for engine in ("pynis", "nis")}
-        from nisbench.engines import parse_nis_output
+            # with no uncertainty, the nis engine gives the values only
+            plain = list(run([case], data, "nis", NIS_BIN, 1, None))[0]
         from_output = parse_nis_output(output)
         self.assertEqual(len(from_output), len(case.steps))
-        for program, pynis_step, nis_step in zip(from_output, by_engine["pynis"], by_engine["nis"]):
+        for program, pynis_step, nis_step, plain_step in zip(from_output, by_engine["pynis"], by_engine["nis"], plain):
+            self.assertFalse(any(key.endswith("_std") for key in plain_step))
             for quantity in ("decay_heat", "activity", "gamma_heat"):
                 self.assertGreater(program[quantity + "_std"], 0.0)
+                self.assertEqual(plain_step[quantity], program[quantity])
                 for other in (pynis_step, nis_step):
                     # the program prints 6 digits
                     self.assertAlmostEqual(other[quantity + "_std"] / program[quantity + "_std"], 1.0, places=5)
 
     @unittest.skipUnless(NIS_BIN.exists(), f"needs the nis program ({NIS_BIN}), build it with CMake or give NIS_BIN")
+    def test_nis_program_default_and_none(self) -> None:
+        import re
+        # no section: the linear method, the standard deviation after each value
+        default = self.run_deck()
+        self.assertEqual(default.returncode, 0, msg=default.stderr)
+        self.assertTrue(default.stdout.startswith("uncertainty\n    method linear\n"))
+        # method none: the values only, the same values
+        none = self.run_deck("    method none\n")
+        self.assertEqual(none.returncode, 0, msg=none.stderr)
+        self.assertNotIn("uncertainty", none.stdout)
+        values = re.compile(r"^    (\S+) (\S+)(?: \S+)?$", re.MULTILINE)
+        self.assertEqual(values.findall(default.stdout.split("step 1", 1)[1]),
+                         values.findall(none.stdout.split("step 1", 1)[1]))
+        self.assertTrue(all(len(line.split()) == 2 for line in none.stdout.splitlines() if line.startswith("    ")))
+
+    @unittest.skipUnless(NIS_BIN.exists(), f"needs the nis program ({NIS_BIN}), build it with CMake or give NIS_BIN")
     def test_nis_program_errors_and_warnings(self) -> None:
-        import subprocess
-        import tempfile
+        errors = {"    reaction Co59 107 0.1\n    reaction Co59 107 0.2\n":
+                      r"input line \d+: Co59 \(n,a\) is also on line \d+",
+                  "    reaction Co59 107\n": r"input line \d+: give reaction <target>",
+                  "    metod linear\n": "unknown uncertainty setting metod",
+                  "    method quick\n": "method must be one of linear, monte-carlo, none, not quick",
+                  "    samples 1\n": "samples must be a whole number from 2 to 1000000",
+                  "    flux -0.1\n": "flux must be a number that is not negative",
+                  "    flux 0.1\n    flux 0.2\n": "flux is given two times",
+                  "    budget\n": "budget needs one value"}
+        for section, message in errors.items():
+            bad = self.run_deck(section)
+            self.assertEqual(bad.returncode, 1, msg=section)
+            self.assertRegex(bad.stderr, message)
 
-        def run(csv_text: str, *options: str):
-            with tempfile.TemporaryDirectory() as directory:
-                path = f"{directory}/reactions.csv"
-                with open(path, "w") as f:
-                    f.write(csv_text)
-                command = [str(NIS_BIN), "-d", MINI_DIR / "decay.dec", "-r", MINI_DIR / "reactions.reac", "-i",
-                           self.DECK, "--reaction-uncertainty", path, *options]
-                return subprocess.run([str(c) for c in command], capture_output=True, text=True)
-
-        bad = run("Co59,107,0.1\nCo59,107,0.2\n", "-u", "linear")
-        self.assertEqual(bad.returncode, 1)
-        self.assertIn("line 2: Co59 (n,a) is also on line 1", bad.stderr)
-
-        ignored = run("Co59,107,0.1\nFe56,102,0.1\n", "-u", "monte-carlo", "--samples", "4", "--budget", "3")
+        ignored = self.run_deck("    method monte-carlo\n    samples 4\n    budget 3\n"
+                                "    reaction Co59 107 0.1\n    reaction Fe56 102 0.1\n")
         self.assertEqual(ignored.returncode, 0, msg=ignored.stderr)
-        self.assertIn("warning: --budget is only for --uncertainty linear", ignored.stderr)
+        self.assertIn("warning: budget is only for the uncertainty method linear", ignored.stderr)
         self.assertIn("warning: The uncertainty of Fe56 (n,g) is not used", ignored.stderr)
-        linear = run("Co59,107,0.1\n", "-u", "linear", "--samples", "4")
-        self.assertIn("warning: --samples is only for --uncertainty monte-carlo", linear.stderr)
+        linear = self.run_deck("    reaction Co59 107 0.1\n    samples 4\n")
+        self.assertIn("warning: samples, seed and sampling are only for the uncertainty method monte-carlo",
+                      linear.stderr)
+        none = self.run_deck("    method none\n    flux 0.1\n")
+        self.assertIn("warning: the uncertainty method is none", none.stderr)
 
 
 if __name__ == "__main__":

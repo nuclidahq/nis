@@ -231,6 +231,8 @@ namespace nis {
         // 2 times, throws std::invalid_argument with the line number. `source` is the name for the messages.
         ReactionCovarianceData read_reaction_uncertainties(std::istream& input, const std::string& source = "input");
         ReactionCovarianceData read_reaction_uncertainties_from_file(const std::string& filename);
+        // the same checks for the "reaction <target> <mt> <relative_uncertainty> [product]" lines of the input deck
+        ReactionCovarianceData reaction_uncertainties(const std::vector<core::ReactionUncertaintyLine>& lines);
 
     }
 }

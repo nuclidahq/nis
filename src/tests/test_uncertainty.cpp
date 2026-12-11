@@ -127,4 +127,16 @@ TEST_CASE("reaction uncertainty file", "[uncertainty]"){
         REQUIRE_THROWS_WITH(read("Co59,102,inf\n"), ContainsSubstring("number"));
         REQUIRE_THROWS_AS(read("Co59,102\n"), std::invalid_argument);
     }
+    SECTION("the reaction lines of the input deck have the same checks"){
+        using Catch::Matchers::ContainsSubstring;
+        const std::vector<core::ReactionUncertaintyLine> lines = {{12, {"Co59", "102", "0.05"}},
+                                                                  {13, {"Fe56", "5", "0.2", "Mn54"}}};
+        const auto data = uncertainty::reaction_uncertainties(lines);
+        REQUIRE(data.size() == 2);
+        REQUIRE(data[1].first == uncertainty::ReactionKey{zai::get_from_name("Fe56"), 5, zai::get_from_name("Mn54")});
+        REQUIRE_THROWS_WITH(uncertainty::reaction_uncertainties({{12, {"Co59", "102", "0.05"}}, {14, {"Co59", "102", "0.1"}}}),
+                            ContainsSubstring("input line 14: ") && ContainsSubstring("also on line 12"));
+        REQUIRE_THROWS_WITH(uncertainty::reaction_uncertainties({{3, {"Co59", "102"}}}),
+                            ContainsSubstring("input line 3: give reaction <target> <mt> <relative_uncertainty> [product]"));
+    }
 }

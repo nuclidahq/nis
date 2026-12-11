@@ -3,6 +3,7 @@
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 #include "nis/nuclides.hpp"
 #include "nis/util.hpp"
@@ -11,7 +12,7 @@
 
 #include "nis/uncertainty/uncertainty.hpp"
 
-// The CSV file of reaction uncertainties (the --reaction-uncertainty option of the nis program).
+// The reaction uncertainties: a CSV file (pynis, bench.py) or the "reaction" lines of the input deck (the nis program).
 
 namespace nis {
     namespace uncertainty {
@@ -86,9 +87,48 @@ namespace nis {
             }
         }
 
+        namespace {
+
+            // reads the lines one by one, so a reaction that is given two times is an error
+            class Reader {
+            public:
+                explicit Reader(std::string format): _format(std::move(format)) {}
+
+                void add(const std::vector<std::string>& fields, const std::string& where, int line){
+                    if((fields.size() < 3) || (fields.size() > 4)){
+                        throw std::invalid_argument(where + "give " + _format);
+                    }
+                    const ReactionKey key = _key(fields, where);
+                    double sigma = 0.0;
+                    try{
+                        sigma = _number(fields[2]);
+                    }
+                    catch(const std::exception&){
+                        throw std::invalid_argument(where + "the relative uncertainty must be a number, not " + fields[2]);
+                    }
+                    if(sigma < 0.0){
+                        throw std::invalid_argument(where + "the relative uncertainty must not be negative");
+                    }
+                    const auto [found, added] = _line_of.emplace(key, line);
+                    if(!added){
+                        throw std::invalid_argument(where + reaction_name(key) + " is also on line " + std::to_string(found->second));
+                    }
+                    _data.push_back(relative_uncertainty(key, sigma));
+                }
+
+                ReactionCovarianceData data() const {
+                    return _data;
+                }
+
+            private:
+                std::string _format;
+                ReactionCovarianceData _data;
+                std::map<ReactionKey, int> _line_of;
+            };
+        }
+
         ReactionCovarianceData read_reaction_uncertainties(std::istream& input, const std::string& source){
-            ReactionCovarianceData data;
-            std::map<ReactionKey, int> line_of;
+            Reader reader("target,mt,relative_uncertainty[,product]");
             std::string line;
             int number = 0;
             while(std::getline(input, line)){
@@ -103,28 +143,17 @@ namespace nis {
                 while(std::getline(ss, field, ',')){
                     fields.push_back(_trim(field));
                 }
-                const std::string where = source + " line " + std::to_string(number) + ": ";
-                if((fields.size() < 3) || (fields.size() > 4)){
-                    throw std::invalid_argument(where + "give target,mt,relative_uncertainty[,product]");
-                }
-                const ReactionKey key = _key(fields, where);
-                double sigma = 0.0;
-                try{
-                    sigma = _number(fields[2]);
-                }
-                catch(const std::exception&){
-                    throw std::invalid_argument(where + "the relative uncertainty must be a number, not " + fields[2]);
-                }
-                if(sigma < 0.0){
-                    throw std::invalid_argument(where + "the relative uncertainty must not be negative");
-                }
-                const auto [found, added] = line_of.emplace(key, number);
-                if(!added){
-                    throw std::invalid_argument(where + reaction_name(key) + " is also on line " + std::to_string(found->second));
-                }
-                data.push_back(relative_uncertainty(key, sigma));
+                reader.add(fields, source + " line " + std::to_string(number) + ": ", number);
             }
-            return data;
+            return reader.data();
+        }
+
+        ReactionCovarianceData reaction_uncertainties(const std::vector<core::ReactionUncertaintyLine>& lines){
+            Reader reader("reaction <target> <mt> <relative_uncertainty> [product]");
+            for(const auto& line: lines){
+                reader.add(line.fields, "input line " + std::to_string(line.line) + ": ", line.line);
+            }
+            return reader.data();
         }
 
         ReactionCovarianceData read_reaction_uncertainties_from_file(const std::string& filename){

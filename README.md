@@ -214,11 +214,12 @@ To test your build, after compiling as above, try the following:
 ./build/bin/nis --decay-data ./data/jeff311.dec --reaction-data ./data/jeff4.reac --input examples/h3_halflife.inp
 ```
 
-If successful, you should see roughly half remains as H3 and the other half has beta decayed to He3.
+If successful, you should see roughly half remains as H3 and the other half has beta decayed to He3. The second
+number is the standard deviation from the uncertainties of the nuclear data (see [Uncertainties](#uncertainties)):
 
 ```bash
-H3 5.00518e+19
-He3 4.99482e+19
+H3 5.00518e+19 ...
+He3 4.99482e+19 ...
 ```
 
 
@@ -426,14 +427,32 @@ positive semi-definite, a correlation larger than 1, or the same pair of reactio
 not used (for example the uncertainty of a reaction that is not in the reaction data) gives a warning: the program
 writes it to stderr, and in Python it is in `result.warnings`.
 
-With the `nis` program, `-u linear` or `-u monte-carlo` adds the standard deviation after each value.
-`--budget 10` gives the 10 parameters that give the most variance of the activity and of the decay heat:
+**The `nis` program.** By default, `nis` uses the linear method, because it is quick (for a decay deck, about
+the same time as the values only). The output then has the standard deviation after each value. The uncertainty
+settings are in the input deck, in an `uncertainty` section. All the settings are optional:
+
+```
+uncertainty
+    method linear                 # linear (the default), monte-carlo (slower) or none (the values only)
+    flux 0.02                     # the relative uncertainty of the flux of all the irradiation steps
+    default_reaction 0.1          # the relative uncertainty of each reaction that has no reaction line
+    reaction Co59 102 0.05        # target, MT, relative uncertainty
+    reaction Fe56 5 0.2 Mn54      # MT=4 and MT=5 also need the product
+    budget 10                     # linear: the 10 parameters that give the most variance
+    samples 1000                  # monte-carlo: the number of samples (default 500)
+    seed 1                        # monte-carlo: the seed of the random numbers
+    sampling lhs                  # monte-carlo: lhs (Latin hypercube, the default) or random
+    threads 0                     # the number of threads, 0 (the default) is all the cores
+```
+
+The section ends at an empty line, and lines that start with `#` are comments. A setting that is not known, a
+value that is not correct, a setting that is given 2 times or a reaction line that is not correct stops `nis` with
+an error that gives the line. A setting that the method does not use (for example `samples` with `method linear`)
+gives a warning. With no reaction lines and no `default_reaction`, only the decay data, the fission yields and the
+flux have uncertainties.
 
 ```bash
-./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i benchmarks/fns/Co/2000exp_5min.inp \
-    -u linear --reaction-uncertainty reactions.csv --flux-uncertainty 0.02 --budget 10
-./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i benchmarks/fns/Co/2000exp_5min.inp \
-    -u monte-carlo --samples 1000 --reaction-uncertainty reactions.csv --flux-uncertainty 0.02
+./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i benchmarks/fns/Co/2000exp_5min.inp
 ```
 
 ```
@@ -453,10 +472,11 @@ activity_budget
 **Reaction uncertainties.** At the moment the reaction data has no covariances, because the processing (rustjoy)
 has no ERRORR yet. Give them in one of these ways:
 
-- the program: `--reaction-uncertainty reactions.csv`, one reaction on each line, `target,mt,relative_uncertainty`
-  (for MT=4 and MT=5, also the product, for example `Fe56,5,0.2,Mn54`), and `--default-reaction-uncertainty 0.1`
-  for all the other reactions. A line that is not correct, or a reaction that is 2 times in the file, stops with
-  an error that gives the line. Python reads the same file with `unc.read_reaction_uncertainties("reactions.csv")`.
+- the program: `reaction` lines and `default_reaction` in the `uncertainty` section of the deck (see above).
+- a CSV file, one reaction on each line, `target,mt,relative_uncertainty` (for MT=4 and MT=5, also the product,
+  for example `Fe56,5,0.2,Mn54`). Python reads it with `unc.read_reaction_uncertainties("reactions.csv")`, and
+  `bench.py run --reaction-uncertainty` uses it. It has the same checks as the `reaction` lines of the deck: a line
+  that is not correct, or a reaction that is 2 times in the file, stops with an error that gives the line.
 - Python: `ReactionCovariance`, a relative covariance matrix in energy groups, for one reaction or between two
   reactions of a nuclide. This is the format of ERRORR (MF=33, MF=40). NIS collapses it with the spectrum and the
   cross section, so the covariance groups can be coarser than the 1102 groups of the cross sections.
@@ -673,8 +693,9 @@ uv run python scripts/bench.py plot results_jeff4.csv results_tendl2025.csv --su
 
 **Uncertainties of NIS:** `run --uncertainty linear` (or `monte-carlo`) also gives the standard deviation of each
 decay heat and activity from the nuclear data (see [Uncertainties](#uncertainties)), in the column `nis uncertainty`.
-It takes the same options as the program: `--reaction-uncertainty`, `--default-reaction-uncertainty`,
-`--flux-uncertainty`, `--samples` and `--seed`. `stats` then gives how many points agree with the experiment within
+Its options are `--reaction-uncertainty` (a CSV file), `--default-reaction-uncertainty`,
+`--flux-uncertainty`, `--samples` and `--seed`. With `--engine nis`, bench.py adds them to the deck as an
+`uncertainty` section (and `method none` with no `--uncertainty`), so the decks in `benchmarks/` stay as they are. `stats` then gives how many points agree with the experiment within
 1 and 2 standard deviations of the difference, sqrt(u_nis^2 + u_exp^2) (about 68 % and 95 % if the uncertainties are
 right), and chi2/N (about 1). `plot` shows the uncertainty of NIS as a band. The fission pulses and the cross sections
 have no uncertainty yet.
