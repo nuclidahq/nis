@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <cassert>
 #include <map>
 #include <stdexcept>
@@ -267,6 +269,278 @@ namespace nis {
             }
             reaction_mat.makeCompressed();
             return reaction_mat;
+        }
+
+        Eigen::SparseMatrix<double> reaction_matrix_pattern(const ReactionData& reaction_data,
+                                                            const FissionYieldData* fission_yields){
+            // one group over all the energies of the data, so that each group of each cross section has a flux
+            double low = std::numeric_limits<double>::max();
+            double high = std::numeric_limits<double>::lowest();
+            for(const auto& xs: reaction_data){
+                if(!xs.energies.empty()){
+                    low = std::min(low, xs.energies.front());
+                    high = std::max(high, xs.energies.back());
+                }
+            }
+            if(!(low < high)){
+                return Eigen::SparseMatrix<double>(ZAI_SIZE, ZAI_SIZE);
+            }
+            const core::Spectrum<double> flat({low, high}, {1.0});
+            Eigen::SparseMatrix<double> pattern = construct_reaction_matrix(reaction_data, flat, fission_yields);
+            for(int k=0; k<pattern.nonZeros(); ++k){
+                pattern.valuePtr()[k] = 0.0;
+            }
+            return pattern;
+        }
+
+        ReactionGradient reaction_matrix_gradient(const ReactionData& reaction_data,
+                                                  const core::Spectrum<double>& in_spectrum,
+                                                  const Eigen::SparseMatrix<double>& d_reaction_mat,
+                                                  const FissionYieldData* fission_yields){
+            if((d_reaction_mat.rows() != ZAI_SIZE) || (d_reaction_mat.cols() != ZAI_SIZE)){
+                throw std::invalid_argument("The gradient of the reaction matrix must have the size of the reaction matrix.\n");
+            }
+            const auto D = [&](int row, int col){
+                return d_reaction_mat.coeff(row, col);
+            };
+            // dJ/d(rate) of add_reaction_rate: the parent loses the rate, each product (and secondary) gets it
+            const auto path_gradient = [&](int parent_zai, int mt_number, int final_state){
+                if(ZAI_MAP.count(parent_zai) == 0){
+                    return 0.0;
+                }
+                const int p = ZAI_MAP.at(parent_zai);
+                double g = -D(p, p);
+                const ReactionProductT products = compute_reaction_products(parent_zai, mt_number, final_state);
+                std::vector<int> daughters = std::get<1>(products);
+                daughters.emplace_back(std::get<0>(products));
+                for(const int daughter_zai: daughters){
+                    g += D(p, ZAI_MAP.count(daughter_zai) == 1 ? ZAI_MAP.at(daughter_zai) : SINK_INDEX);
+                }
+                return g;
+            };
+            // dJ/d(rate) of _add_transfer
+            const auto transfer_gradient = [&](int parent_zai, int product_zai, bool parent_loss){
+                if(ZAI_MAP.count(parent_zai) == 0){
+                    return 0.0;
+                }
+                const int p = ZAI_MAP.at(parent_zai);
+                const double loss = parent_loss ? -D(p, p) : 0.0;
+                return loss + D(p, ZAI_MAP.count(product_zai) == 1 ? ZAI_MAP.at(product_zai) : SINK_INDEX);
+            };
+            const auto uses_yields = [&](const CrossSection& xs){
+                return (xs.mt_number == FISSION_MT) && (fission_yields != nullptr)
+                       && (fission_yields->count(xs.parent_zai) == 1) && (xs.final_state == ALL_STATES);
+            };
+
+            // the flux of each group of each energy grid, the same as construct_reaction_matrix
+            std::map<std::vector<double>, std::vector<double>> grid_flux;
+            const auto flux_on = [&](const CrossSection& xs) -> const std::vector<double>& {
+                _check_cross_section(xs.energies, xs.values);
+                auto it = grid_flux.find(xs.energies);
+                if(it == grid_flux.end()){
+                    it = grid_flux.emplace(xs.energies, core::convert_by_lethargy<double>(in_spectrum, xs.energies).ycopy()).first;
+                }
+                return it->second;
+            };
+
+            // 1. the rates of the reactions that are split by residual state, the same as construct_reaction_matrix
+            struct Rates {
+                double total = 0.;
+                std::map<int, double> states;
+            };
+            std::map<std::pair<int, int>, Rates> rates;
+            // the same rates in a flat spectrum (one group over all the energies of the data), for the kinks below
+            std::map<std::pair<int, int>, Rates> flat_rates;
+            double low = std::numeric_limits<double>::max();
+            double high = std::numeric_limits<double>::lowest();
+            for(const auto& xs: reaction_data){
+                if(!xs.energies.empty()){
+                    low = std::min(low, xs.energies.front());
+                    high = std::max(high, xs.energies.back());
+                }
+            }
+            for(const auto& xs: reaction_data){
+                if((xs.mt_number == INELASTIC_MT) || (xs.mt_number == ANYTHING_MT) || !is_reaction_mt(xs.mt_number) || uses_yields(xs)){
+                    continue;
+                }
+                const double rate = _collapse_on_groups(flux_on(xs), xs.values);
+                const double flat_rate = collapse_cross_section(core::Spectrum<double>({low, high}, {1.0}), xs.energies, xs.values);
+                Rates& r = rates[{xs.parent_zai, xs.mt_number}];
+                Rates& fr = flat_rates[{xs.parent_zai, xs.mt_number}];
+                if(xs.final_state == ALL_STATES){
+                    r.total += rate;
+                    fr.total += flat_rate;
+                }
+                else{
+                    r.states[xs.final_state] += rate;
+                    fr.states[xs.final_state] += flat_rate;
+                }
+            }
+
+            // 2. dJ/d(total) and dJ/d(state rate) of each reaction, through split_rate_by_state
+            struct RateGradient {
+                double total = 0.;
+                std::map<int, double> states;
+            };
+            std::map<std::pair<int, int>, RateGradient> rate_gradients;
+            for(const auto& [key, r]: rates){
+                const int parent_zai = key.first;
+                const int mt_number = key.second;
+                // the gradient of the path of each state, untracked isomers go to the ground state
+                const auto state_gradient = [&](int state){
+                    const int residual = std::get<0>(compute_reaction_products(parent_zai, mt_number, state));
+                    const int final_state = (residual >= 0) && (ZAI_MAP.count(residual) == 0) ? 0 : state;
+                    return path_gradient(parent_zai, mt_number, final_state);
+                };
+                RateGradient& rg = rate_gradients[key];
+                double states_sum = 0.;
+                for(const auto& [state, rate]: r.states){
+                    states_sum += rate;
+                }
+                const bool has_ground = r.states.count(0) == 1;
+                // At a rate of 0 for all the states (no flux where the MF=10 data is), split_rate_by_state
+                // gives all to the ground state, but a small flux there gives the split of the MF=10 data:
+                // a kink. Take the branch, and the fractions, from the rates in a flat spectrum, which is the
+                // gradient for a small increase of the flux.
+                const bool kink = (states_sum <= 0.) && !r.states.empty();
+                const Rates& branch = kink ? flat_rates.at(key) : r;
+                double branch_sum = 0.;
+                for(const auto& [state, rate]: branch.states){
+                    branch_sum += rate;
+                }
+                if(branch_sum <= 0.){
+                    // all to the ground state
+                    rg.total = state_gradient(0);
+                }
+                else if(!has_ground && (branch_sum <= branch.total)){
+                    // the isomers as given, the ground state gets total - sum
+                    const double g0 = state_gradient(0);
+                    rg.total = g0;
+                    for(const auto& [state, rate]: r.states){
+                        rg.states[state] = state_gradient(state) - g0;
+                    }
+                }
+                else if(kink){
+                    // rate of a state = total * s / S, with the fractions s / S of the flat spectrum.
+                    // The gradient for the rate of one state alone is not defined at S = 0, so it is left 0.
+                    for(const auto& [state, rate]: branch.states){
+                        rg.total += state_gradient(state)*rate/branch_sum;
+                    }
+                }
+                else if(!has_ground && (states_sum <= r.total)){
+                    // the isomers as given, the ground state gets total - sum
+                    const double g0 = state_gradient(0);
+                    rg.total = g0;
+                    for(const auto& [state, rate]: r.states){
+                        rg.states[state] = state_gradient(state) - g0;
+                    }
+                }
+                else{
+                    // rate of a state = total * s / S
+                    double mean = 0.;
+                    std::map<int, double> g;
+                    for(const auto& [state, rate]: r.states){
+                        g[state] = state_gradient(state);
+                        mean += g[state]*rate/states_sum;
+                    }
+                    rg.total = mean;
+                    for(const auto& [state, rate]: r.states){
+                        rg.states[state] = r.total/states_sum*(g[state] - mean);
+                    }
+                }
+            }
+
+            // 3. dJ/d(the rate in each group) of each cross section, then the chain rule to the values and the flux
+            ReactionGradient result;
+            result.d_xs_values.resize(reaction_data.size());
+            // dJ/d(flux of each group) on each energy grid
+            std::map<std::vector<double>, std::vector<double>> grid_flux_gradient;
+            for(std::size_t i=0; i<reaction_data.size(); ++i){
+                const CrossSection& xs = reaction_data[i];
+                result.d_xs_values[i].assign(xs.values.size(), 0.0);
+                if(!is_reaction_mt(xs.mt_number) && (xs.mt_number != INELASTIC_MT) && (xs.mt_number != ANYTHING_MT)){
+                    continue;
+                }
+                const std::vector<double>& flux = flux_on(xs);
+                // dJ/d(rate of group g), the rate of a group is flux[g] values[g] BARN_TO_CM2
+                std::vector<double> d_rate(flux.size(), 0.0);
+                if(xs.mt_number == INELASTIC_MT){
+                    if(xs.final_state > 0){
+                        const int product = zai::make(zai::get_z(xs.parent_zai), zai::get_a(xs.parent_zai), xs.final_state);
+                        // (n,n') to an isomer we don't track is no change
+                        if(ZAI_MAP.count(product) == 1){
+                            std::fill(d_rate.begin(), d_rate.end(), transfer_gradient(xs.parent_zai, product, true));
+                        }
+                    }
+                }
+                else if(xs.mt_number == ANYTHING_MT){
+                    if(xs.product_za > 0){
+                        const int product = xs.product_za*10 + std::max(xs.final_state, 0);
+                        if(product/10 != 1){
+                            const bool residual = !is_light_particle(product/10);
+                            const int tracked = ZAI_MAP.count(product) == 1 ? product : (product/10)*10;
+                            std::fill(d_rate.begin(), d_rate.end(), transfer_gradient(xs.parent_zai, tracked, residual));
+                        }
+                    }
+                }
+                else if(uses_yields(xs)){
+                    // the parent is lost at the fission rate, and product p is made at sum_g rate_g Y_p(mid_g),
+                    // which is linear in the rate of each group (see weighted_yields)
+                    if(ZAI_MAP.count(xs.parent_zai) == 1){
+                        const int p = ZAI_MAP.at(xs.parent_zai);
+                        const FissionYields& yields = fission_yields->at(xs.parent_zai);
+                        for(std::size_t g=0; g<flux.size(); ++g){
+                            const double low = xs.energies[g];
+                            const double high = xs.energies[g+1];
+                            const double mid = (low > 0.0) ? std::sqrt(low*high) : 0.5*high;
+                            double grad = -D(p, p);
+                            for(const auto& [product, y]: yields_at_energy(yields, mid)){
+                                const int tracked = ZAI_MAP.count(product) == 1 ? product : (product/10)*10;
+                                grad += y*D(p, ZAI_MAP.count(tracked) == 1 ? ZAI_MAP.at(tracked) : SINK_INDEX);
+                            }
+                            d_rate[g] = grad;
+                        }
+                    }
+                }
+                else{
+                    const auto it = rate_gradients.find({xs.parent_zai, xs.mt_number});
+                    if(it != rate_gradients.end()){
+                        double grad = 0.0;
+                        if(xs.final_state == ALL_STATES){
+                            grad = it->second.total;
+                        }
+                        else{
+                            const auto st = it->second.states.find(xs.final_state);
+                            grad = (st == it->second.states.end()) ? 0.0 : st->second;
+                        }
+                        std::fill(d_rate.begin(), d_rate.end(), grad);
+                    }
+                }
+
+                std::vector<double>& d_flux = grid_flux_gradient[xs.energies];
+                d_flux.resize(flux.size(), 0.0);
+                for(std::size_t g=0; g<flux.size(); ++g){
+                    result.d_xs_values[i][g] = d_rate[g]*flux[g]*BARN_TO_CM2;
+                    d_flux[g] += d_rate[g]*xs.values[g]*BARN_TO_CM2;
+                }
+            }
+
+            // 4. the flux on a grid is linear in the spectrum: flux = C y, so dJ/dy = C^T dJ/dflux.
+            // The column g of C is the conversion of the spectrum with 1 in group g only.
+            const std::vector<double>& bounds = in_spectrum.x();
+            const std::size_t n_groups = in_spectrum.y().size();
+            result.d_spectrum.assign(n_groups, 0.0);
+            for(const auto& [energies, d_flux]: grid_flux_gradient){
+                for(std::size_t g=0; g<n_groups; ++g){
+                    std::vector<double> unit(n_groups, 0.0);
+                    unit[g] = 1.0;
+                    const auto column = core::convert_by_lethargy<double>(core::Spectrum<double>(bounds, unit), energies).ycopy();
+                    for(std::size_t h=0; h<column.size(); ++h){
+                        result.d_spectrum[g] += column[h]*d_flux[h];
+                    }
+                }
+            }
+            return result;
         }
 
     }
