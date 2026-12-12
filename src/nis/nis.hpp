@@ -3,7 +3,9 @@
 
 #include "nis/abundances.hpp"
 #include "nis/cram.hpp"
+#include "nis/cram_adjoint.hpp"
 #include "nis/decayheat.hpp"
+#include "nis/gradient.hpp"
 #include "nis/histogram.hpp"
 #include "nis/model.hpp"
 #include "nis/nuclides.hpp"
