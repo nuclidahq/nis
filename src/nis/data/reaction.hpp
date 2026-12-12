@@ -158,6 +158,31 @@ namespace nis {
                                                   const core::Spectrum<double>& in_spectrum,
                                                   const FissionYieldData* fission_yields = nullptr);
 
+        // The gradient of a result J through the reaction matrix (the chain rule): from dJ/dR, the gradient of
+        // J with respect to the entries of R = construct_reaction_matrix(reaction_data, in_spectrum, fission_yields),
+        // gives dJ/d(the spectrum values) and dJ/d(the cross section values). See nis/gradient.hpp for J.
+        struct ReactionGradient {
+            // dJ/d(in_spectrum.y()[g]), the flux of each group of the spectrum
+            std::vector<double> d_spectrum;
+            // for each cross section of reaction_data, in the same order: dJ/d(values[h]).
+            // The last value has no group, so its gradient is 0. A cross section that is not used is all 0.
+            std::vector<std::vector<double>> d_xs_values;
+        };
+
+        // d_reaction_mat holds dJ/dR. An entry that is not in d_reaction_mat is taken as 0, so give it the pattern of
+        // reaction_matrix_pattern, else the gradient misses the reactions with a rate of 0 in this spectrum.
+        // The matrix is linear in the spectrum and the cross sections, except for the split of a reaction into its
+        // residual states (split_rate_by_state). The gradient is exact for that too. Where a rate is exactly 0 (a
+        // kink), it is the gradient for a small increase of the rate.
+        ReactionGradient reaction_matrix_gradient(const ReactionData& reaction_data,
+                                                  const core::Spectrum<double>& in_spectrum,
+                                                  const Eigen::SparseMatrix<double>& d_reaction_mat,
+                                                  const FissionYieldData* fission_yields = nullptr);
+
+        // All the entries that the reaction matrix can have for this data (with a flux in all the groups), with the value 0.
+        Eigen::SparseMatrix<double> reaction_matrix_pattern(const ReactionData& reaction_data,
+                                                            const FissionYieldData* fission_yields = nullptr);
+
     }
 }
 

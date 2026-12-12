@@ -1,0 +1,164 @@
+"""
+Tests for the gradients in python (compute_model_gradient, compute_steps_gradient, solver_cram48_gradient),
+with data made by hand. Each gradient is compared with a finite difference. No data files are needed.
+"""
+
+import math
+import unittest
+
+import numpy as np
+
+import pynis as nis
+
+core = nis.core
+
+CO59 = 270590
+CO60 = 270600
+HG196 = 801960
+HG198 = 801980
+HG197 = 801970
+AU197 = 791970
+
+HG197_HALF_LIFE = 64.14*3600.0
+CO60_HALF_LIFE = 1.663415e8
+
+BOUNDS = [1e-5, 1.0, 1e5, 2e7]
+
+
+def decay_data():
+    d = core.DecayData()
+    # Hg197 -> Au197 by electron capture (beta+/EC)
+    d[HG197] = core.DecayNuclide(half_life=HG197_HALF_LIFE, modes=[core.DecayMode(2.0, 1.0)])
+    d[CO60] = core.DecayNuclide(half_life=CO60_HALF_LIFE, modes=[core.DecayMode(1.0, 1.0)])
+    return d
+
+
+def reaction_data():
+    """the two routes to gold: Hg196 (n,g) Hg197 (slow neutrons), Hg198 (n,2n) Hg197 (fast neutrons)"""
+    r = core.ReactionData()
+    r.append(core.CrossSection(HG196, 102, [1e-5, 0.5, 1e4, 1e6, 2e7], [3000.0, 100.0, 0.5, 0.05, 0.05]))
+    r.append(core.CrossSection(HG198, 16, [1e-5, 1e6, 1e7, 2e7], [0.0, 0.0, 2.0, 2.0]))
+    r.append(core.CrossSection(CO59, 102, [1e-5, 1e5, 2e7], [20.0, 0.1, 0.1]))
+    return r
+
+
+def model(spectrum_values, steps, nuclides=None):
+    m = core.BasicModel()
+    m.nuclides = nuclides or {"Hg196": 1.5e19, "Hg198": 1e21, "Co59": 1e20}
+    m.spectrum = core.Spectrum(BOUNDS, spectrum_values)
+    m.steps = steps
+    m.dt = steps[0].dt
+    return m
+
+
+def J(m, weights, data=None, total=None):
+    data = data if data is not None else reaction_data()
+    mat = core.reaction_mat(data, m.spectrum)
+    results = core.compute_steps(m, core.decay_mat(decay_data()), mat, total)
+    return float(np.dot(weights, core.vector_from_inventory(results[-1].nuclides)))
+
+
+SPECTRUM = [1e12, 1e12, 5e12]
+STEPS = [core.TimeStep(5*86400.0, 1e17), core.TimeStep(30*86400.0, 0.0)]
+
+
+class GradientTest(unittest.TestCase):
+
+    def setUp(self):
+        self.weights = core.vector_from_inventory({"Au197": 1.0})
+
+    def test_cram48_gradient(self):
+        decay = core.decay_mat(decay_data())
+        n0 = core.vector_from_inventory({"Hg197": 1e20})
+        g = core.solver_cram48_gradient(decay, n0, HG197_HALF_LIFE, self.weights)
+        # half of the Hg197 is gold after one half-life
+        self.assertAlmostEqual(g.value/1e20, 0.5, delta=1e-12)
+        self.assertTrue(np.array_equal(g.nt, core.solver_cram48(decay, n0, HG197_HALF_LIFE)))
+        # dJ/ddt = lambda Hg197(t)
+        lam = math.log(2.0)/HG197_HALF_LIFE
+        self.assertAlmostEqual(g.d_dt/(lam*0.5e20), 1.0, delta=1e-10)
+        # the gradient matrix is a scipy sparse matrix with the pattern of the decay matrix
+        self.assertEqual(g.d_mat.nnz, decay.nnz)
+
+    def test_model_gradient_is_the_same_as_compute_steps(self):
+        m = model(SPECTRUM, STEPS)
+        g = core.compute_model_gradient(m, core.decay_mat(decay_data()), reaction_data(), self.weights)
+        self.assertAlmostEqual(g.steps.value/J(m, self.weights), 1.0, delta=1e-12)
+        self.assertEqual(len(g.d_spectrum), len(SPECTRUM))
+        self.assertEqual(len(g.d_xs_values), len(reaction_data()))
+        self.assertEqual(len(g.steps.nt), len(STEPS))
+
+    def test_spectrum_gradient(self):
+        m = model(SPECTRUM, STEPS)
+        g = core.compute_model_gradient(m, core.decay_mat(decay_data()), reaction_data(), self.weights)
+        for k in range(len(SPECTRUM)):
+            h = 1e-5*SPECTRUM[k]
+            up, down = list(SPECTRUM), list(SPECTRUM)
+            up[k] += h
+            down[k] -= h
+            fd = (J(model(up, STEPS), self.weights) - J(model(down, STEPS), self.weights))/(2*h)
+            self.assertAlmostEqual(g.d_spectrum[k]/fd, 1.0, delta=1e-5, msg=f"group {k}")
+        # with a flux, the spectrum is normalised: no change along the spectrum itself
+        along = sum(d*s for d, s in zip(g.d_spectrum, SPECTRUM))
+        self.assertLess(abs(along), 1e-8*g.steps.value)
+
+    def test_cross_section_gradient(self):
+        m = model(SPECTRUM, STEPS)
+        data = reaction_data()
+        g = core.compute_model_gradient(m, core.decay_mat(decay_data()), data, self.weights)
+        # Hg198 (n,2n) above 10 MeV
+        values = list(data[1].values)
+        h = 1e-3*values[2]
+        data[1].values = values[:2] + [values[2] + h] + values[3:]
+        up = J(m, self.weights, data)
+        data[1].values = values[:2] + [values[2] - h] + values[3:]
+        down = J(m, self.weights, data)
+        self.assertAlmostEqual(g.d_xs_values[1][2]/((up - down)/(2*h)), 1.0, delta=1e-5)
+        # Co59 does not make gold
+        self.assertTrue(all(v == 0.0 for v in g.d_xs_values[2]))
+
+    def test_flux_and_time_gradient(self):
+        m = model(SPECTRUM, STEPS)
+        g = core.compute_model_gradient(m, core.decay_mat(decay_data()), reaction_data(), self.weights)
+        # more flux in the irradiation makes more gold
+        self.assertGreater(g.steps.d_flux[0], 0.0)
+        flux = STEPS[0].flux
+        h = 1e-5*flux
+        up = model(SPECTRUM, [core.TimeStep(STEPS[0].dt, flux + h), STEPS[1]])
+        down = model(SPECTRUM, [core.TimeStep(STEPS[0].dt, flux - h), STEPS[1]])
+        fd = (J(up, self.weights) - J(down, self.weights))/(2*h)
+        self.assertAlmostEqual(g.steps.d_flux[0]/fd, 1.0, delta=1e-5)
+        # a longer cooling makes more gold, at the decay rate of the Hg197 left
+        lam = math.log(2.0)/HG197_HALF_LIFE
+        hg197 = g.steps.nt[-1][core.vector_from_inventory({"Hg197": 1.0}).argmax()]
+        self.assertAlmostEqual(g.steps.d_dt[1]/(lam*hg197), 1.0, delta=1e-8)
+
+    def test_steps_gradient_with_a_reaction_matrix(self):
+        m = model(SPECTRUM, STEPS)
+        mat = core.reaction_mat(reaction_data(), m.spectrum)
+        g = core.compute_steps_gradient(m, core.decay_mat(decay_data()), self.weights, mat)
+        full = core.compute_model_gradient(m, core.decay_mat(decay_data()), reaction_data(), self.weights)
+        self.assertAlmostEqual(g.value/full.steps.value, 1.0, delta=1e-12)
+        self.assertAlmostEqual(g.d_flux[0]/full.steps.d_flux[0], 1.0, delta=1e-10)
+
+    def test_reaction_mat_gradient_and_pattern(self):
+        m = model(SPECTRUM, STEPS)
+        full = core.compute_model_gradient(m, core.decay_mat(decay_data()), reaction_data(), self.weights)
+        rg = core.reaction_mat_gradient(reaction_data(), m.spectrum, full.steps.d_reaction_mat)
+        self.assertEqual(len(rg.d_xs_values), len(reaction_data()))
+        pattern = core.reaction_mat_pattern(reaction_data())
+        self.assertGreater(pattern.nnz, 0)
+        self.assertEqual(abs(pattern).sum(), 0.0)
+
+    def test_decay_only(self):
+        m = core.BasicModel()
+        m.nuclides = {"Hg197": 1e20}
+        m.steps = [core.TimeStep(HG197_HALF_LIFE)]
+        m.dt = HG197_HALF_LIFE
+        g = core.compute_model_gradient(m, core.decay_mat(decay_data()), reaction_data(), self.weights)
+        self.assertEqual(len(g.d_spectrum), 0)
+        self.assertAlmostEqual(g.steps.value/1e20, 0.5, delta=1e-12)
+
+
+if __name__ == "__main__":
+    unittest.main()
