@@ -162,3 +162,49 @@ class GradientTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def load_gold_example():
+    """examples/python/gold.py as a module"""
+    import importlib.util
+    import pathlib
+    path = pathlib.Path(__file__).resolve().parents[3]/"examples"/"python"/"gold.py"
+    spec = importlib.util.spec_from_file_location("gold_example", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class GoldExampleTest(unittest.TestCase):
+    """the gold example (examples/python/gold.py) with the hand-made data above"""
+
+    def setUp(self):
+        self.gold = load_gold_example()
+        self.problem = self.gold.GoldProblem(core.decay_mat(decay_data()), reaction_data(), mass_g=1000.0,
+                                             flux=1e18, irradiation=5*86400.0, cooling=30*86400.0)
+        bounds = np.array(self.gold.BOUNDS)
+        flat = np.log(bounds[1:]/bounds[:-1])
+        self.flat = flat/flat.sum()
+
+    def test_spectrum_gradient(self):
+        g = self.problem.gradient(self.flat)
+        self.assertAlmostEqual(g.steps.value, self.problem.value(self.flat), delta=1e-10*g.steps.value)
+        h = 1e-6
+        for k in [0, 10, self.gold.N_GROUPS - 1]:
+            up, down = self.flat.copy(), self.flat.copy()
+            up[k] += h
+            down[k] -= h
+            fd = (self.problem.value(up) - self.problem.value(down))/(2*h)
+            self.assertAlmostEqual(g.d_spectrum[k]/fd, 1.0, delta=1e-5)
+
+    def test_optimise(self):
+        start = self.problem.value(self.flat)
+        best = self.gold.optimise(self.problem, self.flat)
+        self.assertAlmostEqual(best.x.sum(), 1.0, delta=1e-12)
+        self.assertTrue(np.all(best.x >= 0.0))
+        # the best spectrum makes more gold than the flat spectrum and the standard spectra
+        value = self.problem.value(best.x)
+        self.assertGreater(value, 1.5*start)
+        for shape in [self.gold.group_flux(self.gold.thermal), self.gold.group_flux(self.gold.fission),
+                      self.gold.dt_peak()]:
+            self.assertGreaterEqual(value, self.problem.value(shape))
