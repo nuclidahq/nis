@@ -40,6 +40,7 @@ namespace nis {
                 yields.parent_zai = static_cast<int>(std::round(section.ZA()))*10 + _liso(material);
                 for(const auto& entry: section.yields()){
                     std::map<int, double> products;
+                    std::map<int, double> uncertainties;
                     const auto zafp = entry.ZAFP();
                     const auto fps = entry.FPS();
                     const auto y = entry.Y();
@@ -48,9 +49,12 @@ namespace nis {
                                             + static_cast<int>(std::round(fps[i]));
                         // the same product can be given more than once, add them
                         products[product] += y[i][0];
+                        // the uncertainties of a product given more than once are independent
+                        uncertainties[product] = std::hypot(uncertainties[product], y[i][1]);
                     }
                     yields.energies.push_back(entry.E());
                     yields.yields.push_back(std::move(products));
+                    yields.uncertainties.push_back(std::move(uncertainties));
                 }
                 // keep the energies in order
                 for(std::size_t i = 1; i < yields.energies.size(); ++i){

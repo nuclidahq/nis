@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <cmath>
 #include <iostream>
@@ -114,6 +115,129 @@ TEST_CASE( "Input with one dt", "[input]" ) {
     REQUIRE( model.steps.size() == 1 );
     REQUIRE_FALSE( model.steps[0].flux.has_value() );
     REQUIRE( model.spectrum == nullptr );
+}
+
+TEST_CASE( "Input with no uncertainty section", "[input][uncertainty]" ) {
+    std::istringstream is("dt 10\n\nnuclides\n    H3 1e+10\n");
+    core::BasicModel<double> model;
+    is >> model;
+    // the linear method is the default
+    REQUIRE( model.uncertainty.method == "linear" );
+    REQUIRE( model.uncertainty.flux == 0.0 );
+    REQUIRE( model.uncertainty.reactions.empty() );
+    REQUIRE_FALSE( model.uncertainty.samples.has_value() );
+    REQUIRE_FALSE( model.uncertainty.given );
+    // and the deck stays as it is
+    std::ostringstream os;
+    os << model;
+    REQUIRE( os.str().find("uncertainty") == std::string::npos );
+}
+
+TEST_CASE( "Input with an uncertainty section", "[input][uncertainty]" ) {
+    const std::string text =
+        "dt 10\n"
+        "\n"
+        "uncertainty\n"
+        "    method monte-carlo\n"
+        "    # a comment\n"
+        "    flux 0.02\n"
+        "    default_reaction 0.1\n"
+        "    reaction Co59 102 0.05\n"
+        "    reaction Fe56 5 0.2 Mn54\n"
+        "    samples 1000\n"
+        "    seed 7\n"
+        "    sampling random\n"
+        "    threads 2\n"
+        "    budget 5\n"
+        "\n"
+        "nuclides\n"
+        "    H3 1e+10\n";
+    std::istringstream is(text);
+    core::BasicModel<double> model;
+    is >> model;
+    const auto check = [](const core::UncertaintyInput<double>& u){
+        REQUIRE( u.method == "monte-carlo" );
+        REQUIRE( u.flux == 0.02 );
+        REQUIRE( u.default_reaction == 0.1 );
+        REQUIRE( u.reactions.size() == 2 );
+        REQUIRE( u.reactions[1].fields == std::vector<std::string>{"Fe56", "5", "0.2", "Mn54"} );
+        REQUIRE( u.samples == 1000 );
+        REQUIRE( u.seed == 7ULL );
+        REQUIRE( u.sampling == std::string("random") );
+        REQUIRE( u.threads == 2 );
+        REQUIRE( u.budget == 5 );
+    };
+    check(model.uncertainty);
+    REQUIRE( model.uncertainty.reactions[0].line == 8 );
+    REQUIRE( model.nuclides.at("H3") == 1e10 );
+
+    // write it and read it again
+    std::ostringstream os;
+    os << model;
+    std::istringstream again(os.str());
+    core::BasicModel<double> copy;
+    again >> copy;
+    check(copy.uncertainty);
+}
+
+TEST_CASE( "Input with an uncertainty section is the same when it is written and read again", "[input][uncertainty]" ) {
+    const auto round_trip = [](const std::string& section){
+        std::istringstream is("dt 10\n\nnuclides\n    H3 1e+10\n\nuncertainty\n" + section);
+        core::BasicModel<double> model;
+        is >> model;
+        REQUIRE( model.uncertainty.given );
+        std::ostringstream os;
+        os << model;
+        std::istringstream again(os.str());
+        core::BasicModel<double> read;
+        again >> read;
+        REQUIRE( read.uncertainty.given );
+        return std::make_pair(model.uncertainty, read.uncertainty);
+    };
+    // all the digits of the values
+    const auto [first, second] = round_trip("    flux 0.0123456789012345\n    default_reaction 0.987654321098765\n");
+    REQUIRE( second.flux == first.flux );
+    REQUIRE( second.default_reaction == first.default_reaction );
+    // the shortest text that gives the same value
+    const auto [short_first, short_second] = round_trip("    flux 0.1\n    default_reaction 3e-05\n");
+    REQUIRE( short_second.flux == 0.1 );
+    REQUIRE( short_second.default_reaction == 3e-05 );
+    std::istringstream is("dt 10\n\nnuclides\n    H3 1e+10\n\nuncertainty\n    flux 0.1\n");
+    core::BasicModel<double> model;
+    is >> model;
+    std::ostringstream os;
+    os << model;
+    REQUIRE( os.str().find("    flux 0.1\n") != std::string::npos );
+    // a subnormal value (i.e. set in C++) is also written
+    const std::string subnormal = io::input::detail::exact_number(1e-310);
+    REQUIRE( std::strtod(subnormal.c_str(), nullptr) == 1e-310 );
+    // a section with only the default values is also written
+    const auto [given, read] = round_trip("    method linear\n");
+    REQUIRE( read.method == "linear" );
+}
+
+TEST_CASE( "Input with an uncertainty section that is not correct", "[input][uncertainty]" ) {
+    using Catch::Matchers::ContainsSubstring;
+    const auto read = [](const std::string& section){
+        std::istringstream is("dt 10\n\nnuclides\n    H3 1e+10\n\nuncertainty\n" + section);
+        core::BasicModel<double> model;
+        is >> model;
+        return model;
+    };
+    REQUIRE_THROWS_WITH( read("    metod linear\n"), ContainsSubstring("input line 7: unknown uncertainty setting metod") );
+    REQUIRE_THROWS_WITH( read("    method quick\n"), ContainsSubstring("method must be one of linear, monte-carlo, none") );
+    REQUIRE_THROWS_WITH( read("    sampling sobol\n"), ContainsSubstring("sampling must be one of lhs, random") );
+    REQUIRE_THROWS_WITH( read("    flux -1\n"), ContainsSubstring("not negative") );
+    REQUIRE_THROWS_WITH( read("    flux 1e\n"), ContainsSubstring("flux must be a number") );
+    REQUIRE_THROWS_WITH( read("    default_reaction nan\n"), ContainsSubstring("default_reaction must be a number") );
+    REQUIRE_THROWS_WITH( read("    samples 1\n"), ContainsSubstring("from 2 to 1000000") );
+    REQUIRE_THROWS_WITH( read("    samples 2.5\n"), ContainsSubstring("whole number") );
+    REQUIRE_THROWS_WITH( read("    budget -1\n"), ContainsSubstring("whole number") );
+    REQUIRE_THROWS_WITH( read("    seed\n"), ContainsSubstring("seed needs one value") );
+    REQUIRE_THROWS_WITH( read("    method linear\n    method none\n"), ContainsSubstring("input line 8: method is given two times") );
+    REQUIRE_THROWS_WITH( read("    method linear\n\nuncertainty\n"), ContainsSubstring("uncertainty section is given two times") );
+    // the reaction lines are checked by the uncertainty library (uncertainty::reaction_uncertainties)
+    REQUIRE( read("    reaction Xx1 102\n").uncertainty.reactions.size() == 1 );
 }
 
 // compute_steps keeps the inventory as a vector between the steps (clean_between_steps).

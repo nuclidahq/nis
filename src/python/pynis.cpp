@@ -79,6 +79,8 @@ namespace {
             .def_readwrite("rtyp", &data::DecayMode::rtyp)
             .def_readwrite("branching_ratio", &data::DecayMode::branching_ratio)
             .def_readwrite("final_state", &data::DecayMode::final_state, "the isomeric state of the daughter")
+            .def_readwrite("branching_ratio_uncertainty", &data::DecayMode::branching_ratio_uncertainty,
+                           "the standard deviation of the branching ratio (absolute), 0 if not known")
             .def("__repr__", &_repr_mode);
 
         // a change to an item of the list changes the nuclide, i.e. nuclide.modes[0].branching_ratio = 0.5
@@ -106,6 +108,11 @@ namespace {
             .def_readwrite("light_particle", &data::DecayNuclide::light_particle)
             .def_readwrite("electromagnetic", &data::DecayNuclide::electromagnetic)
             .def_readwrite("heavy_particle", &data::DecayNuclide::heavy_particle)
+            .def_readwrite("half_life_uncertainty", &data::DecayNuclide::half_life_uncertainty,
+                           "the standard deviation of the half-life in s, 0 if not known")
+            .def_readwrite("light_particle_uncertainty", &data::DecayNuclide::light_particle_uncertainty)
+            .def_readwrite("electromagnetic_uncertainty", &data::DecayNuclide::electromagnetic_uncertainty)
+            .def_readwrite("heavy_particle_uncertainty", &data::DecayNuclide::heavy_particle_uncertainty)
             .def_property("decay_constant", &data::DecayNuclide::decay_constant, &data::DecayNuclide::set_decay_constant,
                           "1/s, 0 is stable. Setting it sets the half-life.")
             .def_property_readonly("is_stable", &data::DecayNuclide::is_stable)
@@ -228,15 +235,22 @@ namespace {
             "Note: energies and yields are copied to python, so set them as a whole.")
             .def(py::init<>())
             .def(py::init([](int parent_zai, const std::vector<double>& energies,
-                             const std::vector<std::map<int, double>>& yields){
+                             const std::vector<std::map<int, double>>& yields,
+                             const std::vector<std::map<int, double>>& uncertainties){
                     if(energies.size() != yields.size()){
                         throw std::invalid_argument("There must be one set of yields for each energy");
                     }
-                    return data::FissionYields{parent_zai, energies, yields};
-                 }), py::arg("parent_zai"), py::arg("energies"), py::arg("yields"))
+                    if(!uncertainties.empty() && (uncertainties.size() != yields.size())){
+                        throw std::invalid_argument("There must be one set of uncertainties for each energy, or none");
+                    }
+                    return data::FissionYields{parent_zai, energies, yields, uncertainties};
+                 }), py::arg("parent_zai"), py::arg("energies"), py::arg("yields"),
+                 py::arg("uncertainties") = std::vector<std::map<int, double>>())
             .def_readwrite("parent_zai", &data::FissionYields::parent_zai)
             .def_readwrite("energies", &data::FissionYields::energies)
-            .def_readwrite("yields", &data::FissionYields::yields);
+            .def_readwrite("yields", &data::FissionYields::yields)
+            .def_readwrite("uncertainties", &data::FissionYields::uncertainties,
+                           "the standard deviation of each yield (absolute), the same layout as yields; empty is none");
 
         // a dict of FissionYields by parent ZAI, fission_yields[zai] gives the yields in the data, not a copy
         py::bind_map<data::FissionYieldData>(m_core, "FissionYieldData");
@@ -245,6 +259,218 @@ namespace {
         m_core.def("fission_yield_energy_weights", &data::energy_weights);
         m_core.def("fission_yields_at_energy", &data::yields_at_energy);
         m_core.def("weighted_fission_yields", &data::weighted_yields);
+        m_core.def("fission_yield_group_energy_weights", &data::group_energy_weights);
+    }
+
+    std::string _repr_estimate(const uncertainty::Estimate& e){
+        std::ostringstream os;
+        os << "Estimate(value=" << e.value << ", std=" << e.std;
+        if(!std::isnan(e.lower)){
+            os << ", mean=" << e.mean << ", lower=" << e.lower << ", upper=" << e.upper << ", std_error=" << e.std_error;
+        }
+        os << ")";
+        return os.str();
+    }
+
+    uncertainty::NuclearData _nuclear_data(const data::DecayData& decay_data, const data::ReactionData* reaction_data,
+                                           const data::FissionYieldData* fission_yields,
+                                           const data::FissionYieldData* sf_yields,
+                                           const uncertainty::ReactionCovarianceData* reaction_covariances){
+        return uncertainty::NuclearData{&decay_data, reaction_data, fission_yields, sf_yields, reaction_covariances};
+    }
+
+    // standard normal samples from a scrambled Sobol sequence (scipy), one row for each sample. Needs the GIL.
+    py::object _sobol_normal_samples(int samples, int dimensions, const py::object& seed){
+        if(dimensions <= 0){
+            return py::cast(Eigen::MatrixXd(samples, 0));
+        }
+        const py::module_ qmc = py::module_::import("scipy.stats.qmc");
+        const py::module_ stats = py::module_::import("scipy.stats");
+        const py::object sampler = qmc.attr("Sobol")(py::arg("d") = dimensions, py::arg("scramble") = true,
+                                                     py::arg("seed") = seed);
+        return stats.attr("norm").attr("ppf")(sampler.attr("random")(samples));
+    }
+
+    // the uncertainty propagation, nis.uncertainty
+    void bind_uncertainty(py::module& m){
+        namespace u = uncertainty;
+
+        py::class_<u::ReactionKey>(m, "ReactionKey",
+            "A reaction, for its uncertainty. product_zai is 0 for the whole reaction (all the residual states, MF=3), "
+            "for MT=4 the ZAI of the isomer of the target, for MT=5 the ZAI of the product.")
+            .def(py::init([](int parent_zai, int mt_number, int product_zai){
+                    return u::ReactionKey{parent_zai, mt_number, product_zai};
+                 }), py::arg("parent_zai"), py::arg("mt_number"), py::arg("product_zai") = 0)
+            .def_readwrite("parent_zai", &u::ReactionKey::parent_zai)
+            .def_readwrite("mt_number", &u::ReactionKey::mt_number)
+            .def_readwrite("product_zai", &u::ReactionKey::product_zai)
+            .def("__eq__", &u::ReactionKey::operator==)
+            .def("__hash__", [](const u::ReactionKey& k){ return py::hash(py::make_tuple(k.parent_zai, k.mt_number, k.product_zai)); })
+            .def("__repr__", [](const u::ReactionKey& k){ return "ReactionKey(" + u::reaction_name(k) + ")"; });
+
+        py::class_<u::ReactionCovariance>(m, "ReactionCovariance",
+            "The relative covariance of the cross sections of 2 reactions in energy groups (i.e. from ENDF MF=33 "
+            "processed by ERRORR). relative_covariance[g, h] is for group g of first and group h of second. energies "
+            "are the group bounds in eV; no energies is one group for all energies. Give each pair of 2 different "
+            "reactions one time only.")
+            .def(py::init([](const u::ReactionKey& first, const u::ReactionKey& second,
+                             const std::vector<double>& energies, const Eigen::MatrixXd& relative_covariance){
+                    return u::ReactionCovariance{first, second, energies, relative_covariance};
+                 }), py::arg("first"), py::arg("second"), py::arg("energies"), py::arg("relative_covariance"))
+            .def_readwrite("first", &u::ReactionCovariance::first)
+            .def_readwrite("second", &u::ReactionCovariance::second)
+            .def_readwrite("energies", &u::ReactionCovariance::energies)
+            .def_readwrite("relative_covariance", &u::ReactionCovariance::relative_covariance);
+        m.def("relative_uncertainty", &u::relative_uncertainty, py::arg("key"), py::arg("relative_std"),
+              "a ReactionCovariance with one relative standard deviation for all energies, i.e. 0.1 for 10 %");
+        m.def("reaction_name", &u::reaction_name, py::arg("key"));
+
+        py::class_<u::Options>(m, "Options")
+            .def(py::init<>())
+            .def_readwrite("half_lives", &u::Options::half_lives)
+            .def_readwrite("branching_ratios", &u::Options::branching_ratios)
+            .def_readwrite("decay_energies", &u::Options::decay_energies)
+            .def_readwrite("fission_yields", &u::Options::fission_yields)
+            .def_readwrite("reactions", &u::Options::reactions)
+            .def_readwrite("flux_uncertainty", &u::Options::flux_uncertainty,
+                           "relative standard deviation of the flux of all the irradiation steps, i.e. 0.05")
+            .def_readwrite("default_reaction_uncertainty", &u::Options::default_reaction_uncertainty,
+                           "relative standard deviation of each reaction with no covariance data, 0 is none")
+            .def_readwrite("threshold", &u::Options::threshold, "the results have the nuclides (above zero) with this number of atoms or more, as the values only results")
+            .def_readwrite("budget_size", &u::Options::budget_size)
+            .def_readwrite("budget_nuclides", &u::Options::budget_nuclides)
+            .def_readwrite("samples", &u::Options::samples)
+            .def_readwrite("seed", &u::Options::seed)
+            .def_readwrite("sampling", &u::Options::sampling,
+                           "lhs (Latin hypercube), random, or sobol (a scrambled Sobol sequence, needs scipy; use a power "
+                           "of 2 for the number of samples)")
+            .def_readwrite("threads", &u::Options::threads, "0 uses all the cores. More threads than cores are not used");
+
+        py::class_<u::ParameterInfo>(m, "ParameterInfo")
+            .def_readonly("name", &u::ParameterInfo::name)
+            .def_readonly("kind", &u::ParameterInfo::kind)
+            .def_readonly("zai", &u::ParameterInfo::zai)
+            .def_readonly("relative_uncertainty", &u::ParameterInfo::relative_uncertainty)
+            .def_readonly("block", &u::ParameterInfo::block)
+            .def("__repr__", [](const u::ParameterInfo& p){
+                std::ostringstream os;
+                os << "ParameterInfo(" << p.name << ", relative_uncertainty=" << p.relative_uncertainty << ")";
+                return os.str();
+            });
+
+        py::class_<u::Estimate>(m, "Estimate")
+            .def_readonly("value", &u::Estimate::value, "with the nominal data")
+            .def_readonly("std", &u::Estimate::std, "the standard deviation")
+            .def_readonly("mean", &u::Estimate::mean, "Monte Carlo: the mean of the samples")
+            .def_readonly("lower", &u::Estimate::lower, "Monte Carlo: the 2.5 percentile")
+            .def_readonly("upper", &u::Estimate::upper, "Monte Carlo: the 97.5 percentile")
+            .def_readonly("std_error", &u::Estimate::std_error, "Monte Carlo: the standard error of std")
+            .def_property_readonly("relative_std", &u::Estimate::relative_std)
+            .def("__repr__", &_repr_estimate);
+
+        py::class_<u::Contribution>(m, "Contribution")
+            .def_readonly("name", &u::Contribution::name)
+            .def_readonly("variance", &u::Contribution::variance)
+            .def_readonly("fraction", &u::Contribution::fraction)
+            .def("__repr__", [](const u::Contribution& c){
+                std::ostringstream os;
+                os << "Contribution(" << c.name << ", fraction=" << c.fraction << ")";
+                return os.str();
+            });
+
+        py::class_<u::StepUncertainty>(m, "StepUncertainty")
+            .def_readonly("nuclides", &u::StepUncertainty::nuclides)
+            .def_readonly("activity", &u::StepUncertainty::activity)
+            .def_readonly("heat", &u::StepUncertainty::heat)
+            .def_readonly("heat_light_particle", &u::StepUncertainty::heat_light_particle)
+            .def_readonly("heat_electromagnetic", &u::StepUncertainty::heat_electromagnetic)
+            .def_readonly("heat_heavy_particle", &u::StepUncertainty::heat_heavy_particle)
+            .def_readonly("activity_budget", &u::StepUncertainty::activity_budget)
+            .def_readonly("heat_budget", &u::StepUncertainty::heat_budget)
+            .def_readonly("nuclide_budgets", &u::StepUncertainty::nuclide_budgets);
+
+        py::class_<u::UncertaintyResult>(m, "UncertaintyResult")
+            .def_readonly("method", &u::UncertaintyResult::method)
+            .def_readonly("samples", &u::UncertaintyResult::samples)
+            .def_readonly("parameters", &u::UncertaintyResult::parameters)
+            .def_readonly("steps", &u::UncertaintyResult::steps)
+            .def_readonly("warnings", &u::UncertaintyResult::warnings,
+                          "data that was given but is not used, i.e. the uncertainty of a reaction that is not in the data");
+
+        m.def("read_reaction_uncertainties", &u::read_reaction_uncertainties_from_file, py::arg("filename"),
+              "Reads a CSV file of reaction uncertainties: target,mt,relative_uncertainty[,product], i.e. Co59,102,0.05. "
+              "The product is only for MT=4 (an isomer of the target) and MT=5, and they need it. Lines that start "
+              "with # are comments, and a first line that starts with target is a header. A line that is not correct, "
+              "or a reaction that is given 2 times, raises ValueError with the line number.");
+
+        m.def("uncertain_parameters",
+              [](const core::BasicModel<double>& model, const data::DecayData& decay_data,
+                 const data::ReactionData* reaction_data, const data::FissionYieldData* fission_yields,
+                 const data::FissionYieldData* sf_yields, const std::optional<u::ReactionCovarianceData>& reaction_covariances,
+                 const u::Options& options){
+                  return u::uncertain_parameters(model, _nuclear_data(decay_data, reaction_data, fission_yields,
+                                                                      sf_yields, reaction_covariances ? &reaction_covariances.value() : nullptr), options);
+              }, py::arg("model"), py::arg("decay_data"), py::arg("reaction_data") = nullptr,
+              py::arg("fission_yields") = nullptr, py::arg("sf_yields") = nullptr,
+              py::arg("reaction_covariances") = py::none(), py::arg("options") = u::Options(),
+              "the uncertain parameters of the problem (the columns of normal_samples of propagate_monte_carlo)");
+
+        m.def("propagate_linear",
+              [](const core::BasicModel<double>& model, const data::DecayData& decay_data,
+                 const data::ReactionData* reaction_data, const data::FissionYieldData* fission_yields,
+                 const data::FissionYieldData* sf_yields, const std::optional<u::ReactionCovarianceData>& reaction_covariances,
+                 const u::Options& options){
+                  py::gil_scoped_release release;
+                  return u::propagate_linear(model, _nuclear_data(decay_data, reaction_data, fission_yields,
+                                                                  sf_yields, reaction_covariances ? &reaction_covariances.value() : nullptr), options);
+              }, py::arg("model"), py::arg("decay_data"), py::arg("reaction_data") = nullptr,
+              py::arg("fission_yields") = nullptr, py::arg("sf_yields") = nullptr,
+              py::arg("reaction_covariances") = py::none(), py::arg("options") = u::Options(),
+              R"pbdoc(
+                  First order uncertainty propagation (the sandwich rule) with the exact derivatives of the CRAM48
+                  solution of each step. Gives the standard deviation of each nuclide, of the activity and of the
+                  decay heat, and the budget (the parameters that give the most variance).
+                  The reactions need model.spectrum and reaction_data, as compute_steps.
+              )pbdoc");
+
+        m.def("propagate_monte_carlo",
+              [](const core::BasicModel<double>& model, const data::DecayData& decay_data,
+                 const data::ReactionData* reaction_data, const data::FissionYieldData* fission_yields,
+                 const data::FissionYieldData* sf_yields, const std::optional<u::ReactionCovarianceData>& reaction_covariances,
+                 const u::Options& options, std::optional<Eigen::MatrixXd> normal_samples){
+                  py::gil_scoped_release release;
+                  const auto nuclear_data = _nuclear_data(decay_data, reaction_data, fission_yields, sf_yields,
+                                                          reaction_covariances ? &reaction_covariances.value() : nullptr);
+                  if(normal_samples.has_value()){
+                      return u::propagate_monte_carlo(model, nuclear_data, options, normal_samples.value());
+                  }
+                  if(options.sampling == "sobol"){
+                      const unsigned long long seed = options.seed;
+                      const u::NormalSampler sobol = [seed](int samples, int parameters){
+                          py::gil_scoped_acquire acquire;
+                          return _sobol_normal_samples(samples, parameters, py::cast(seed)).cast<Eigen::MatrixXd>();
+                      };
+                      return u::propagate_monte_carlo(model, nuclear_data, options, sobol);
+                  }
+                  return u::propagate_monte_carlo(model, nuclear_data, options);
+              }, py::arg("model"), py::arg("decay_data"), py::arg("reaction_data") = nullptr,
+              py::arg("fission_yields") = nullptr, py::arg("sf_yields") = nullptr,
+              py::arg("reaction_covariances") = py::none(), py::arg("options") = u::Options(),
+              py::arg("normal_samples") = py::none(),
+              R"pbdoc(
+                  Monte Carlo uncertainty propagation with correlated lognormal parameters (the mean of each is its
+                  nominal value). options.samples samples of options.sampling (Latin hypercube by default, or random,
+                  or sobol), or give normal_samples: one row for each sample and one column for each parameter of
+                  uncertain_parameters, standard normal. The std_error of the results is for independent samples: for
+                  lhs it is an upper limit, for sobol it does not apply (use independent repeats with other seeds).
+              )pbdoc");
+
+        m.def("normal_quantile", &u::normal_quantile, py::arg("p"));
+        m.def("sobol_normal_samples", [](int samples, int dimensions, std::optional<unsigned long long> seed){
+                return _sobol_normal_samples(samples, dimensions, seed.has_value() ? py::cast(*seed) : py::none());
+              }, py::arg("samples"), py::arg("dimensions"), py::arg("seed") = py::none(),
+              "standard normal samples from a scrambled Sobol sequence (scipy), for propagate_monte_carlo. "
+              "Use a power of 2 for the number of samples.");
     }
 }
 
@@ -322,6 +548,9 @@ PYBIND11_MODULE(pynis, m) {
 
     bind_nuclear_data(m_core);
 
+    py::module m_uncertainty = m.def_submodule("uncertainty", "uncertainty propagation of the nuclear data");
+    bind_uncertainty(m_uncertainty);
+
     // solvers
     m_core.def("solver_cram48", &core::cram48::solve<double>);
     m_core.def("reachable_indices", &solver::reachable_indices<double>);
@@ -339,15 +568,8 @@ PYBIND11_MODULE(pynis, m) {
                                    std::optional<double> spectrum_total,
                                    std::optional<solver::solver_func<double>> solver){
                    // no spectrum total given: the total of model.spectrum, the reaction matrix is made from it
-                   double total = 0.0;
-                   if(spectrum_total.has_value()){
-                       total = spectrum_total.value();
-                   }
-                   else if(model.spectrum != nullptr){
-                       for(const auto v: model.spectrum->y()){
-                           total += v;
-                       }
-                   }
+                   const double total = spectrum_total.has_value() ? spectrum_total.value()
+                                                                   : solver::spectrum_total(model);
                    // an empty matrix is no reactions
                    const Eigen::SparseMatrix<double> no_reactions;
                    return solver::compute_steps<double>(model, decay_mat,

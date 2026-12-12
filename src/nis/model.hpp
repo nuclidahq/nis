@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "nis/spectrum.hpp"
@@ -23,6 +24,39 @@ namespace nis{
             std::optional<T> flux;
         };
 
+        // one "reaction <target> <mt> <relative_uncertainty> [product]" line of the uncertainty section,
+        // the uncertainty library checks it (uncertainty::reaction_uncertainties)
+        struct ReactionUncertaintyLine {
+            // the line number in the input
+            int line = 0;
+            std::vector<std::string> fields;
+        };
+
+        // the "uncertainty" section of the input. With no section, the uncertainties of the nuclear data are
+        // propagated with the linear method (it is quick); "method monte-carlo" samples them (slower), and
+        // "method none" gives the values only. No value uses the default of uncertainty::Options.
+        template<typename T=double>
+        struct UncertaintyInput {
+            // "linear", "monte-carlo" or "none"
+            std::string method = "linear";
+            // the relative standard deviation of the flux of all the irradiation steps, i.e. 0.05
+            T flux = T(0);
+            // the relative standard deviation of each reaction that has no "reaction" line
+            T default_reaction = T(0);
+            std::vector<ReactionUncertaintyLine> reactions;
+            // linear: the number of items in the budget of the activity and of the decay heat
+            std::optional<int> budget;
+            // monte-carlo
+            std::optional<int> samples;
+            std::optional<unsigned long long> seed;
+            std::optional<std::string> sampling;
+            // 0 is all the cores
+            std::optional<int> threads;
+            // true if the input has an uncertainty section. With no section the method is linear, and if the data is
+            // not correct the nis program gives a warning and the values only (see tools/nis/fallback.hpp).
+            bool given = false;
+        };
+
         template<typename T=double>
         struct BasicModel {
             // the step length for compute_inventory, the first step of the input
@@ -34,6 +68,7 @@ namespace nis{
             std::shared_ptr<Spectrum<T>> spectrum = nullptr;
             // all the steps of the input, in order
             std::vector<TimeStep<T>> steps;
+            UncertaintyInput<T> uncertainty;
         };
 
         template<typename T=double>

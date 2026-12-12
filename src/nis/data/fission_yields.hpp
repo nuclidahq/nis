@@ -17,6 +17,9 @@ namespace nis {
             std::vector<double> energies;
             // one set for each energy: product ZAI -> independent yield (products per fission)
             std::vector<std::map<int, double>> yields;
+            // the standard deviation of each yield (absolute), the same layout as yields.
+            // Empty, or a product that is not there, is no uncertainty.
+            std::vector<std::map<int, double>> uncertainties;
         };
 
         // by parent ZAI
@@ -28,6 +31,12 @@ namespace nis {
 
         // the yields for a fission at this energy
         std::map<int, double> yields_at_energy(const FissionYields& yields, double energy);
+
+        // The weight of each yield energy for fissions spread over energy groups (see weighted_yields):
+        // the weighted yields are the sum over the energies of weight times yields.
+        std::vector<double> group_energy_weights(const FissionYields& yields,
+                                                 const std::vector<double>& bounds,
+                                                 const std::vector<double>& group_rates);
 
         // The yields for fissions spread over energy groups: group_rates[g] is the fission rate in the group
         // from bounds[g] to bounds[g+1] (eV). Each group uses the yields at its mid energy (in lethargy),

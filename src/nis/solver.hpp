@@ -126,6 +126,18 @@ namespace nis {
             return model.steps;
         }
 
+        // the total of the spectrum of the model (n/cm^2/s), 0 if it has none
+        template<typename T>
+        T spectrum_total(const core::BasicModel<T>& model){
+            T total = T(0);
+            if(model.spectrum != nullptr){
+                for(const auto v: model.spectrum->y()){
+                    total += v;
+                }
+            }
+            return total;
+        }
+
         // the factor to scale the reaction matrix by for a step. The reaction matrix is made from
         // the spectrum as it is given (n/cm^2/s, with a total of spectrum_total), the step flux is in n/m^2/s.
         // No flux uses the spectrum as it is given (1), a flux of 0 is a cooling step (0).
