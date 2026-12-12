@@ -529,6 +529,20 @@ def co59_problem(mts=(102, 16)):
     return model, core.DecayData(), reactions
 
 
+class ThresholdTests(unittest.TestCase):
+    def test_a_nuclide_at_the_threshold_is_in_the_results(self) -> None:
+        # as core.filter_nuclides (the values only results): the nuclides with the threshold or more atoms
+        model, data = thorium_model(), thorium_chain()
+        for propagate in (unc.propagate_linear, unc.propagate_monte_carlo):
+            options = unc.Options()
+            options.samples = 4
+            name, estimate = next(iter(propagate(model, data, options=options).steps[-1].nuclides.items()))
+            options.threshold = estimate.value
+            self.assertIn(name, propagate(model, data, options=options).steps[-1].nuclides, msg=propagate.__name__)
+            options.threshold = math.nextafter(estimate.value, math.inf)
+            self.assertNotIn(name, propagate(model, data, options=options).steps[-1].nuclides, msg=propagate.__name__)
+
+
 class ValidationTests(unittest.TestCase):
     """covariance data that is not correct stops with ValueError, data that is not used gives a warning"""
 
@@ -690,6 +704,23 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(values.findall(default.stdout.split("step 1", 1)[1]),
                          values.findall(none.stdout.split("step 1", 1)[1]))
         self.assertTrue(all(len(line.split()) == 2 for line in none.stdout.splitlines() if line.startswith("    ")))
+
+    def test_engine_reaction_csv(self) -> None:
+        import tempfile
+        from nisbench.engines import _csv_reactions, _deck_error
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "reactions.csv"
+            # a comma at the end gives no empty field, as the CSV reader of pynis
+            path.write_text("target,mt,relative_uncertainty,product\nCo59,102,0.05,\nFe56, 5, 0.2, Mn54\n")
+            self.assertEqual(_csv_reactions(path), [["Co59", "102", "0.05"], ["Fe56", "5", "0.2", "Mn54"]])
+            # a field that is empty or has a space would be read differently on a reaction line of the deck
+            for line in ("Co59,,102,0.05", "Co 59,102,0.05"):
+                path.write_text(line + "\n")
+                with self.assertRaisesRegex(ValueError, "line 1: a field is empty or has a space"):
+                    _csv_reactions(path)
+        # the deck of the engine is temporary, so the error has the text of the line
+        self.assertEqual(_deck_error("input line 2: give reaction", "dt 1\n    reaction Co59 102\n"),
+                         "input line 2 (reaction Co59 102): give reaction")
 
     @unittest.skipUnless(NIS_BIN.exists(), f"needs the nis program ({NIS_BIN}), build it with CMake or give NIS_BIN")
     def test_nis_program_errors_and_warnings(self) -> None:

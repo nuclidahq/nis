@@ -356,7 +356,8 @@ namespace nis {
                 std::vector<Eigen::MatrixXd> values(nominal.size());
                 for(std::size_t k = 0; k < nominal.size(); ++k){
                     for(const auto& [name, atoms]: nominal[k].nuclides){
-                        if(atoms > options.threshold){
+                        // as core::filter_nuclides (the nominal inventory only has values above zero)
+                        if(atoms >= options.threshold){
                             names[k].push_back(name);
                         }
                     }

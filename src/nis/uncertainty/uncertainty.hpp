@@ -112,7 +112,7 @@ namespace nis {
             unsigned long long seed = 1;
             // "lhs" (Latin hypercube) or "random" ("sobol" is only in Python: see the NormalSampler overload)
             std::string sampling = "lhs";
-            // 0 uses all the cores
+            // 0 uses all the cores. More threads than cores are not used.
             int threads = 0;
         };
 

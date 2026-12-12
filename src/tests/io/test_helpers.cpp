@@ -126,6 +126,7 @@ TEST_CASE( "Input with no uncertainty section", "[input][uncertainty]" ) {
     REQUIRE( model.uncertainty.flux == 0.0 );
     REQUIRE( model.uncertainty.reactions.empty() );
     REQUIRE_FALSE( model.uncertainty.samples.has_value() );
+    REQUIRE_FALSE( model.uncertainty.given );
     // and the deck stays as it is
     std::ostringstream os;
     os << model;
@@ -177,6 +178,29 @@ TEST_CASE( "Input with an uncertainty section", "[input][uncertainty]" ) {
     core::BasicModel<double> copy;
     again >> copy;
     check(copy.uncertainty);
+}
+
+TEST_CASE( "Input with an uncertainty section is the same when it is written and read again", "[input][uncertainty]" ) {
+    const auto round_trip = [](const std::string& section){
+        std::istringstream is("dt 10\n\nnuclides\n    H3 1e+10\n\nuncertainty\n" + section);
+        core::BasicModel<double> model;
+        is >> model;
+        REQUIRE( model.uncertainty.given );
+        std::ostringstream os;
+        os << model;
+        std::istringstream again(os.str());
+        core::BasicModel<double> read;
+        again >> read;
+        REQUIRE( read.uncertainty.given );
+        return std::make_pair(model.uncertainty, read.uncertainty);
+    };
+    // all the digits of the values
+    const auto [first, second] = round_trip("    flux 0.0123456789012345\n    default_reaction 0.987654321098765\n");
+    REQUIRE( second.flux == first.flux );
+    REQUIRE( second.default_reaction == first.default_reaction );
+    // a section with only the default values is also written
+    const auto [given, read] = round_trip("    method linear\n");
+    REQUIRE( read.method == "linear" );
 }
 
 TEST_CASE( "Input with an uncertainty section that is not correct", "[input][uncertainty]" ) {

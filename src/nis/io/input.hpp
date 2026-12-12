@@ -122,16 +122,19 @@ namespace nis{
                                          (input.default_reaction != defaults.default_reaction) ||
                                          !input.reactions.empty() || input.budget || input.samples || input.seed ||
                                          input.sampling || input.threads;
-                    if(!changed){
+                    if(!changed && !input.given){
                         return;
                     }
                     os << "\nuncertainty\n    method " << input.method << "\n";
+                    // all the digits, so that the values are the same when they are read again
+                    const auto precision = os.precision(std::numeric_limits<T>::max_digits10);
                     if(input.flux != T(0)){
                         os << "    flux " << input.flux << "\n";
                     }
                     if(input.default_reaction != T(0)){
                         os << "    default_reaction " << input.default_reaction << "\n";
                     }
+                    os.precision(precision);
                     for(const auto& reaction: input.reactions){
                         os << "    reaction";
                         for(const auto& field: reaction.fields){
@@ -256,6 +259,7 @@ namespace nis{
                                                         ": the uncertainty section is given two times");
                         }
                         has_uncertainty = true;
+                        data.uncertainty.given = true;
                         // until an empty line, a line with only spaces is also empty
                         std::set<std::string> given;
                         while (next() && (line.find_first_not_of(" \t\r") != std::string::npos)) {

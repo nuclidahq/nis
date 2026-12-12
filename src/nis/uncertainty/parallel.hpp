@@ -2,7 +2,9 @@
 #define NIS_UNCERTAINTY_PARALLEL_HPP
 
 #include <algorithm>
+#include <condition_variable>
 #include <exception>
+#include <functional>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -13,17 +15,160 @@ namespace nis {
     namespace uncertainty {
         namespace detail {
 
-            // 0 is all the cores
+            // 0 is all the cores. More threads than cores do not make the work faster, so that is the limit.
             inline int number_of_threads(int requested){
+                const int cores = static_cast<int>(std::thread::hardware_concurrency());
                 if(requested > 0){
-                    return requested;
+                    return (cores > 0) ? std::min(requested, cores) : requested;
                 }
-                return std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
+                return std::max(1, cores);
             }
 
-            // Runs work(first, last) for the parts [first, last) of [0, size), each at most chunk long, on at most
-            // `threads` threads. Each part is done one time, by one thread. The first error stops the other parts
-            // and is thrown again here.
+            // Threads that are made one time and then do many parallel loops, i.e. one loop for each CRAM pole of
+            // the linear method. The thread that calls run() is worker 0 and also does parts of the work.
+            class ThreadPool{
+                public:
+                    explicit ThreadPool(int threads){
+                        const int count = std::max(1, threads);
+                        workers_.reserve(count - 1);
+                        try{
+                            for(int t = 1; t < count; ++t){
+                                workers_.emplace_back([this, t](){ _loop(t); });
+                            }
+                        }
+                        catch(...){
+                            // stop and join the threads that were made, else their destructors call std::terminate
+                            _stop();
+                            throw;
+                        }
+                    }
+
+                    ~ThreadPool(){
+                        _stop();
+                    }
+
+                    ThreadPool(const ThreadPool&) = delete;
+                    ThreadPool& operator=(const ThreadPool&) = delete;
+
+                    // the number of workers, with the thread that calls run()
+                    int size() const{
+                        return static_cast<int>(workers_.size()) + 1;
+                    }
+
+                    // Runs work(worker, first, last) for the parts [first, last) of [0, size), each at most chunk
+                    // long. worker is from 0 to size() - 1, and one worker does one part at a time, so it can use
+                    // its own buffers. Each part is done one time. The first error stops the other parts and is
+                    // thrown again here.
+                    template<typename F>
+                    void run(int size, int chunk, const F& work){
+                        if(size <= 0){
+                            return;
+                        }
+                        chunk = std::max(1, chunk);
+                        const int parts = (size + chunk - 1)/chunk;
+                        const Job job = [&](int worker, int part){
+                            work(worker, part*chunk, std::min(size, (part + 1)*chunk));
+                        };
+                        {
+                            std::lock_guard<std::mutex> lock(mutex_);
+                            job_ = &job;
+                            parts_ = parts;
+                            next_ = 0;
+                            error_ = nullptr;
+                            busy_ = static_cast<int>(workers_.size());
+                            ++generation_;
+                        }
+                        start_.notify_all();
+                        _work(0);
+                        std::exception_ptr error;
+                        {
+                            std::unique_lock<std::mutex> lock(mutex_);
+                            done_.wait(lock, [this](){ return busy_ == 0; });
+                            job_ = nullptr;
+                            error = error_;
+                            error_ = nullptr;
+                        }
+                        if(error){
+                            std::rethrow_exception(error);
+                        }
+                    }
+
+                private:
+                    using Job = std::function<void(int, int)>;
+
+                    void _work(int worker){
+                        while(true){
+                            int part;
+                            const Job* job;
+                            {
+                                std::lock_guard<std::mutex> lock(mutex_);
+                                if((next_ >= parts_) || error_){
+                                    return;
+                                }
+                                part = next_++;
+                                job = job_;
+                            }
+                            try{
+                                (*job)(worker, part);
+                            }
+                            catch(...){
+                                std::lock_guard<std::mutex> lock(mutex_);
+                                if(!error_){
+                                    error_ = std::current_exception();
+                                }
+                            }
+                        }
+                    }
+
+                    void _loop(int worker){
+                        unsigned long long seen = 0;
+                        while(true){
+                            {
+                                std::unique_lock<std::mutex> lock(mutex_);
+                                start_.wait(lock, [&](){ return stop_ || (generation_ != seen); });
+                                if(stop_){
+                                    return;
+                                }
+                                seen = generation_;
+                            }
+                            _work(worker);
+                            {
+                                std::lock_guard<std::mutex> lock(mutex_);
+                                if(--busy_ == 0){
+                                    done_.notify_one();
+                                }
+                            }
+                        }
+                    }
+
+                    void _stop(){
+                        {
+                            std::lock_guard<std::mutex> lock(mutex_);
+                            stop_ = true;
+                        }
+                        start_.notify_all();
+                        for(auto& worker: workers_){
+                            if(worker.joinable()){
+                                worker.join();
+                            }
+                        }
+                    }
+
+                    std::mutex mutex_;
+                    std::condition_variable start_;
+                    std::condition_variable done_;
+                    const Job* job_ = nullptr;
+                    int parts_ = 0;
+                    int next_ = 0;
+                    int busy_ = 0;
+                    unsigned long long generation_ = 0;
+                    bool stop_ = false;
+                    std::exception_ptr error_;
+                    std::vector<std::thread> workers_;
+            };
+
+            // One parallel loop: work(first, last) for the parts [first, last) of [0, size), each at most chunk
+            // long, on at most `threads` threads. The first error stops the other parts and is thrown again here.
             template<typename F>
             void parallel_for(int size, int threads, int chunk, const F& work){
                 if(size <= 0){
@@ -31,47 +176,8 @@ namespace nis {
                 }
                 chunk = std::max(1, chunk);
                 const int parts = (size + chunk - 1)/chunk;
-                std::mutex mutex;
-                int next = 0;
-                std::exception_ptr error;
-                const auto worker = [&](){
-                    while(true){
-                        int part;
-                        {
-                            std::lock_guard<std::mutex> lock(mutex);
-                            if((next >= parts) || error){
-                                return;
-                            }
-                            part = next++;
-                        }
-                        try{
-                            work(part*chunk, std::min(size, (part + 1)*chunk));
-                        }
-                        catch(...){
-                            std::lock_guard<std::mutex> lock(mutex);
-                            if(!error){
-                                error = std::current_exception();
-                            }
-                        }
-                    }
-                };
-                const int count = std::max(1, std::min(threads, parts));
-                if(count == 1){
-                    worker();
-                }
-                else{
-                    std::vector<std::thread> pool;
-                    pool.reserve(count);
-                    for(int t = 0; t < count; ++t){
-                        pool.emplace_back(worker);
-                    }
-                    for(auto& thread: pool){
-                        thread.join();
-                    }
-                }
-                if(error){
-                    std::rethrow_exception(error);
-                }
+                ThreadPool pool(std::min(threads, parts));
+                pool.run(size, chunk, [&](int, int first, int last){ work(first, last); });
             }
         }
     }

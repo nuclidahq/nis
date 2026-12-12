@@ -336,7 +336,7 @@ namespace {
                            "relative standard deviation of the flux of all the irradiation steps, i.e. 0.05")
             .def_readwrite("default_reaction_uncertainty", &u::Options::default_reaction_uncertainty,
                            "relative standard deviation of each reaction with no covariance data, 0 is none")
-            .def_readwrite("threshold", &u::Options::threshold, "the results have the nuclides with more atoms")
+            .def_readwrite("threshold", &u::Options::threshold, "the results have the nuclides (above zero) with this number of atoms or more, as the values only results")
             .def_readwrite("budget_size", &u::Options::budget_size)
             .def_readwrite("budget_nuclides", &u::Options::budget_nuclides)
             .def_readwrite("samples", &u::Options::samples)
@@ -344,7 +344,7 @@ namespace {
             .def_readwrite("sampling", &u::Options::sampling,
                            "lhs (Latin hypercube), random, or sobol (a scrambled Sobol sequence, needs scipy; use a power "
                            "of 2 for the number of samples)")
-            .def_readwrite("threads", &u::Options::threads, "0 uses all the cores");
+            .def_readwrite("threads", &u::Options::threads, "0 uses all the cores. More threads than cores are not used");
 
         py::class_<u::ParameterInfo>(m, "ParameterInfo")
             .def_readonly("name", &u::ParameterInfo::name)

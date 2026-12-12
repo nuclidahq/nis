@@ -22,6 +22,7 @@ from the uncertainties of the nuclear data (pynis.uncertainty, or the uncertaint
 
 import multiprocessing
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -396,14 +397,22 @@ def parse_nis_output(output: str) -> list:
 
 
 def _csv_reactions(path: Path) -> list:
-    """The fields of each reaction of the CSV file (target,mt,relative_uncertainty[,product]). The nis program
-    checks them."""
+    """The fields of each reaction of the CSV file (target,mt,relative_uncertainty[,product]), split as the CSV
+    reader of pynis does. The nis program checks the values, but a field that is empty or has a space would be
+    read differently on a "reaction" line of the deck, so that is an error here."""
     rows = []
     for number, line in enumerate(Path(path).read_text().splitlines(), start=1):
         line = line.strip()
         if not line or line.startswith("#") or (number == 1 and line.startswith("target")):
             continue
-        rows.append([field.strip() for field in line.split(",")])
+        fields = [field.strip() for field in line.split(",")]
+        if line.endswith(","):
+            # as std::getline in the CSV reader of pynis: a comma at the end gives no empty field
+            fields.pop()
+        if any(not field or any(c.isspace() for c in field) for field in fields):
+            raise ValueError(f"{path} line {number}: a field is empty or has a space, give "
+                             f"target,mt,relative_uncertainty[,product]")
+        rows.append(fields)
     return rows
 
 
@@ -436,11 +445,23 @@ def _run_program(case: Case, nis: Path, data: NuclearData, uncertainty: Uncertai
         deck.write_text(text)
         result = _run_deck(deck, nis, data)
     if result.returncode != 0:
-        raise RuntimeError(f"{case.name}: {result.stderr.strip()}")
+        raise RuntimeError(f"{case.name}: {_deck_error(result.stderr.strip(), text)}")
     results = parse_nis_output(result.stdout)
     if len(results) != len(case.steps):
         raise RuntimeError(f"{case.name}: the nis output has {len(results)} steps, the case has {len(case.steps)}")
     return results
+
+
+def _deck_error(message: str, text: str) -> str:
+    """The deck of the run is temporary, so add the text of each "input line N" of the error message."""
+    lines = text.splitlines()
+
+    def add_text(match):
+        number = int(match.group(1))
+        if 1 <= number <= len(lines):
+            return f"{match.group(0)} ({lines[number - 1].strip()})"
+        return match.group(0)
+    return re.sub(r"input line (\d+)", add_text, message)
 
 
 def _run_deck(deck: Path, nis: Path, data: NuclearData) -> subprocess.CompletedProcess:

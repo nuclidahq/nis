@@ -156,6 +156,38 @@ namespace {
         }
     }
 
+    // the uncertainty run. It prints nothing if there is an error.
+    void run_uncertainty(const core::BasicModel<double>& model, const core::UncertaintyInput<double>& input,
+                         const Options& options, const data::DecayData& decay_data,
+                         const std::optional<data::ReactionData>& reaction_data,
+                         const std::optional<data::FissionYieldData>& fission_yields,
+                         const std::optional<data::FissionYieldData>& sf_yields,
+                         const std::vector<core::TimeStep<double>>& steps, double spectrum_total){
+        const uncertainty::Options u_options = uncertainty_options(input, options.threshold);
+        std::optional<uncertainty::ReactionCovarianceData> covariances;
+        if(!input.reactions.empty()){
+            covariances = uncertainty::reaction_uncertainties(input.reactions);
+        }
+        const uncertainty::NuclearData nuclear_data{&decay_data, pointer(reaction_data), pointer(fission_yields),
+                                                    pointer(sf_yields), pointer(covariances)};
+        const auto result = input.method == "linear"
+            ? uncertainty::propagate_linear(model, nuclear_data, u_options)
+            : uncertainty::propagate_monte_carlo(model, nuclear_data, u_options);
+        for(const auto& warning: result.warnings){
+            std::cerr << "warning: " << warning << "\n";
+        }
+        std::cout << "uncertainty\n    method " << result.method << "\n    parameters " << result.parameters.size() << "\n";
+        if(result.method == "monte_carlo"){
+            std::cout << "    samples " << result.samples << "\n";
+        }
+        double time = 0.0;
+        for(std::size_t i = 0; i < steps.size(); ++i){
+            time += steps[i].dt;
+            print_step_header(steps, i, time, spectrum_total);
+            print_uncertainty(result.steps[i], u_options.budget_size);
+        }
+    }
+
     void run(const Options& options){
         const auto model = io::helpers::from_file<double, core::BasicModel>(options.input);
 
@@ -168,30 +200,26 @@ namespace {
 
         const auto& input = model.uncertainty;
         warn_unused_settings(input);
+        // With no uncertainty section the method is linear. If that fails (i.e. data that the uncertainty needs is
+        // not correct) a deck that worked before the uncertainty was added must still work, so give a warning and the
+        // values only. With a section, the error stops the program.
+        bool done = false;
         if(input.method != "none"){
-            const uncertainty::Options u_options = uncertainty_options(input, options.threshold);
-            std::optional<uncertainty::ReactionCovarianceData> covariances;
-            if(!input.reactions.empty()){
-                covariances = uncertainty::reaction_uncertainties(input.reactions);
+            try{
+                run_uncertainty(model, input, options, decay_data, reaction_data, fission_yields, sf_yields,
+                                steps, spectrum_total);
+                done = true;
             }
-            const uncertainty::NuclearData nuclear_data{&decay_data, pointer(reaction_data), pointer(fission_yields),
-                                                        pointer(sf_yields), pointer(covariances)};
-            const auto result = input.method == "linear"
-                ? uncertainty::propagate_linear(model, nuclear_data, u_options)
-                : uncertainty::propagate_monte_carlo(model, nuclear_data, u_options);
-            for(const auto& warning: result.warnings){
-                std::cerr << "warning: " << warning << "\n";
+            catch(const std::exception& ex){
+                if(input.given){
+                    throw;
+                }
+                std::cerr << "warning: the uncertainty is not given, because: " << ex.what()
+                          << "\nwarning: the results are the values only (add an uncertainty section with method none "
+                             "to not see this warning)\n";
             }
-            std::cout << "uncertainty\n    method " << result.method << "\n    parameters " << result.parameters.size() << "\n";
-            if(result.method == "monte_carlo"){
-                std::cout << "    samples " << result.samples << "\n";
-            }
-            double time = 0.0;
-            for(std::size_t i = 0; i < steps.size(); ++i){
-                time += steps[i].dt;
-                print_step_header(steps, i, time, spectrum_total);
-                print_uncertainty(result.steps[i], u_options.budget_size);
-            }
+        }
+        if(done){
             return;
         }
 

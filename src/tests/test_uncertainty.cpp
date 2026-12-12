@@ -2,16 +2,22 @@
 // lognormal moments, the inverse normal distribution, and the uncertainties of the ENDF decay data.
 // The Python tests (src/tests/python/uncertaintytests.py) compare the derivatives with a 60 digit matrix exponential.
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "nis/endf/decay.hpp"
+#include "nis/uncertainty/parallel.hpp"
 #include "nis/uncertainty/uncertainty.hpp"
 #include "nis/zai.hpp"
 
@@ -139,4 +145,44 @@ TEST_CASE("reaction uncertainty file", "[uncertainty]"){
         REQUIRE_THROWS_WITH(uncertainty::reaction_uncertainties({{3, {"Co59", "102"}}}),
                             ContainsSubstring("input line 3: give reaction <target> <mt> <relative_uncertainty> [product]"));
     }
+}
+
+TEST_CASE("the thread pool", "[uncertainty]"){
+    using nis::uncertainty::detail::ThreadPool;
+    ThreadPool pool(4);
+    REQUIRE(pool.size() == 4);
+    // many loops on the same threads, each part done one time
+    for(int loop = 0; loop < 200; ++loop){
+        std::vector<int> done(1000, 0);
+        std::atomic<bool> bad_worker{false};
+        pool.run(1000, 7, [&](int worker, int first, int last){
+            if((worker < 0) || (worker >= pool.size())){
+                bad_worker = true;
+            }
+            for(int i = first; i < last; ++i){
+                ++done[i];
+            }
+        });
+        REQUIRE_FALSE(bad_worker);
+        REQUIRE(std::all_of(done.begin(), done.end(), [](int d){ return d == 1; }));
+    }
+    // an error is thrown again, and the pool still works after it
+    REQUIRE_THROWS_WITH(pool.run(100, 1, [](int, int first, int){
+        if(first == 50){
+            throw std::runtime_error("part 50");
+        }
+    }), "part 50");
+    int sum = 0;
+    std::mutex mutex;
+    pool.run(10, 1, [&](int, int first, int){
+        std::lock_guard<std::mutex> lock(mutex);
+        sum += first;
+    });
+    REQUIRE(sum == 45);
+    // more threads than cores are not used
+    const int cores = static_cast<int>(std::thread::hardware_concurrency());
+    if(cores > 0){
+        REQUIRE(nis::uncertainty::detail::number_of_threads(100000) == cores);
+    }
+    REQUIRE(nis::uncertainty::detail::number_of_threads(1) == 1);
 }

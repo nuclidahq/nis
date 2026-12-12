@@ -124,8 +124,16 @@ namespace nis {
 
             // One step: gives the nominal inventory at the end of the step, and changes dn (the derivative of the
             // inventory for each parameter, one column each) from the start to the end of the step.
+            // The buffers of one worker of the thread pool, used again for each part, so that the large matrices
+            // are not made again for each part of each pole.
+            struct WorkerBuffers{
+                Eigen::MatrixXcd rhs;
+                Eigen::MatrixXcd solution;
+            };
+
             Eigen::VectorXd _solve_step(const ReducedProblem& problem, const Eigen::VectorXd& n, Eigen::MatrixXd& dn,
-                                        double dt, double scale, int threads){
+                                        double dt, double scale, detail::ThreadPool& pool,
+                                        std::vector<WorkerBuffers>& buffers){
                 const int m = problem.size;
                 const int n_params = static_cast<int>(dn.cols());
                 if(m == 0){
@@ -137,7 +145,8 @@ namespace nis {
 
                 dn *= core::cram48::ALPHA_0;
                 std::vector<Eigen::VectorXcd> yield_x(problem.yield_sets.size());
-                const int chunk = std::max(1, std::min(32, (n_params + threads - 1)/std::max(1, threads)));
+                const int threads = pool.size();
+                const int chunk = std::max(1, std::min(32, (n_params + threads - 1)/threads));
 
                 const auto derivatives = [&](int i, const core::cram48::LU& lu, const Eigen::VectorXcd& x){
                     const Complex alpha = core::cram48::ALPHA[i];
@@ -147,9 +156,11 @@ namespace nis {
                         yield_x[s] = Eigen::VectorXcd::Zero(m);
                         _subtract(yield_x[s], set.production, -(set.reaction ? reaction_dt : dt), x);
                     }
-                    detail::parallel_for(n_params, threads, chunk, [&](int first, int last){
+                    pool.run(n_params, chunk, [&](int worker, int first, int last){
                         const int cols = last - first;
-                        Eigen::MatrixXcd rhs = dn.middleCols(first, cols).cast<Complex>();
+                        Eigen::MatrixXcd& rhs = buffers[worker].rhs;
+                        Eigen::MatrixXcd& solution = buffers[worker].solution;
+                        rhs = dn.middleCols(first, cols).cast<Complex>();
                         for(int c = 0; c < cols; ++c){
                             const ReducedParameter& p = problem.parameters[first + c];
                             auto column = rhs.col(c);
@@ -161,7 +172,7 @@ namespace nis {
                                 column -= p.yield_coefficient*yield_x[p.yield_set];
                             }
                         }
-                        const Eigen::MatrixXcd solution = lu.solve(rhs);
+                        solution = lu.solve(rhs);
                         dn.middleCols(first, cols) += 2.0*(alpha*solution).real();
                     });
                 };
@@ -263,7 +274,8 @@ namespace nis {
                     var_nuclides += (dn(Eigen::placeholders::all, block.parameters)*block.factor).rowwise().squaredNorm();
                 }
                 for(int j = 0; j < m; ++j){
-                    if(n(j) > options.threshold){
+                    // as core::filter_nuclides: the nuclides of the inventory (above zero) at or above the threshold
+                    if((n(j) > 0.0) && (n(j) >= options.threshold)){
                         step.nuclides[zai::get_name_from(data::ALL_ZAIS[setup.relevant[j]])] = _estimate(n(j), var_nuclides(j));
                     }
                 }
@@ -282,7 +294,10 @@ namespace nis {
                                            const Options& options){
             const detail::Setup setup = detail::make_setup(model, nuclear_data, options);
             const ReducedProblem problem = _reduced_problem(setup, model);
-            const int threads = detail::number_of_threads(options.threads);
+            // the threads are made one time for all the steps and poles
+            const int n_params = static_cast<int>(setup.parameters.size());
+            detail::ThreadPool pool(std::max(1, std::min(detail::number_of_threads(options.threads), n_params)));
+            std::vector<WorkerBuffers> buffers(pool.size());
 
             UncertaintyResult result;
             result.method = "linear";
@@ -293,7 +308,7 @@ namespace nis {
             Eigen::MatrixXd dn = Eigen::MatrixXd::Zero(problem.size, static_cast<Eigen::Index>(setup.parameters.size()));
             for(const auto& step: solver::time_steps(model)){
                 const double scale = setup.has_reactions ? solver::flux_scale(step, setup.spectrum_total) : 0.0;
-                n = _solve_step(problem, n, dn, step.dt, scale, threads);
+                n = _solve_step(problem, n, dn, step.dt, scale, pool, buffers);
                 _clean(setup, n, dn);
                 result.steps.push_back(_step_result(setup, problem, n, dn, options));
             }
