@@ -202,14 +202,12 @@ namespace {
         const auto& input = model.uncertainty;
         warn_unused_settings(input);
         // with no uncertainty section, an error in the data gives a warning and the values only (see fallback.hpp)
-        if(input.method != "none"){
-            const auto uncertainty_run = [&](){
-                run_uncertainty(model, input, options, decay_data, reaction_data, fission_yields, sf_yields,
-                                steps, spectrum_total);
-            };
-            if(tools::run_with_fallback(input.given, uncertainty_run, std::cerr)){
-                return;
-            }
+        const auto uncertainty_run = [&](){
+            run_uncertainty(model, input, options, decay_data, reaction_data, fission_yields, sf_yields,
+                            steps, spectrum_total);
+        };
+        if(tools::uncertainty_with_fallback(input, uncertainty_run, std::cerr)){
+            return;
         }
 
         const Eigen::SparseMatrix<double> decay_mat = data::construct_decay_matrix(decay_data, pointer(sf_yields));

@@ -5,7 +5,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -17,6 +20,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "nis/endf/decay.hpp"
+#include "nis/io/input.hpp"
 #include "nis/uncertainty/parallel.hpp"
 #include "nis/uncertainty/uncertainty.hpp"
 #include "nis/zai.hpp"
@@ -202,6 +206,38 @@ TEST_CASE("the thread pool", "[uncertainty]"){
     REQUIRE(nis::uncertainty::detail::number_of_threads(1) == 1);
 }
 
+#ifdef __linux__
+TEST_CASE("the quota of a cgroup", "[uncertainty]"){
+    using nis::uncertainty::detail::cgroup_quota_cpus;
+    const std::filesystem::path directory = std::filesystem::temp_directory_path()
+        / ("nis_cgroup_test_" + std::to_string(std::random_device{}()));
+    std::filesystem::create_directories(directory);
+    const auto write = [&](const std::string& name, const std::string& text){
+        std::ofstream(directory / name) << text;
+    };
+    // no files: no quota
+    REQUIRE(cgroup_quota_cpus(directory.string(), true) == 0);
+    REQUIRE(cgroup_quota_cpus(directory.string(), false) == 0);
+    // v2: 2.5 CPUs is 3 threads, max is no quota
+    write("cpu.max", "250000 100000\n");
+    REQUIRE(cgroup_quota_cpus(directory.string(), true) == 3);
+    write("cpu.max", "max 100000\n");
+    REQUIRE(cgroup_quota_cpus(directory.string(), true) == 0);
+    // v1: -1 is no quota
+    write("cpu.cfs_quota_us", "200000\n");
+    write("cpu.cfs_period_us", "100000\n");
+    REQUIRE(cgroup_quota_cpus(directory.string(), false) == 2);
+    write("cpu.cfs_quota_us", "-1\n");
+    REQUIRE(cgroup_quota_cpus(directory.string(), false) == 0);
+    std::filesystem::remove_all(directory);
+    // the quota of this process is a limit of the cores
+    const int quota = nis::uncertainty::detail::cgroup_cpus();
+    if(quota > 0){
+        REQUIRE(nis::uncertainty::detail::available_cores() <= quota);
+    }
+}
+#endif
+
 TEST_CASE("the nis program: the fallback with no uncertainty section", "[uncertainty]"){
     using Catch::Matchers::ContainsSubstring;
     using nis::tools::run_with_fallback;
@@ -221,4 +257,31 @@ TEST_CASE("the nis program: the fallback with no uncertainty section", "[uncerta
     REQUIRE(run_with_fallback(false, [&](){ done = true; }, none));
     REQUIRE(done);
     REQUIRE(none.str().empty());
+}
+
+TEST_CASE("the nis program: the uncertainty run of a deck", "[uncertainty]"){
+    using nis::tools::uncertainty_with_fallback;
+    const auto read = [](const std::string& section){
+        using namespace nis::io::input;
+        std::istringstream is("dt 10\n\nnuclides\n    H3 1e+10\n" + section);
+        core::BasicModel<double> model;
+        is >> model;
+        return model.uncertainty;
+    };
+    const auto data_error = [](){ throw std::invalid_argument("The variance of X is negative"); };
+    std::ostringstream warnings;
+    // no section: a warning, and the values only
+    REQUIRE_FALSE(uncertainty_with_fallback(read(""), data_error, warnings));
+    REQUIRE_FALSE(warnings.str().empty());
+    // a section: an error, also with only the method
+    REQUIRE_THROWS_AS(uncertainty_with_fallback(read("\nuncertainty\n    method linear\n"), data_error, warnings),
+                      std::invalid_argument);
+    REQUIRE_THROWS_AS(uncertainty_with_fallback(read("\nuncertainty\n    flux 0.1\n"), data_error, warnings),
+                      std::invalid_argument);
+    // method none: no run
+    bool called = false;
+    REQUIRE_FALSE(uncertainty_with_fallback(read("\nuncertainty\n    method none\n"), [&](){ called = true; }, warnings));
+    REQUIRE_FALSE(called);
+    REQUIRE(uncertainty_with_fallback(read(""), [&](){ called = true; }, warnings));
+    REQUIRE(called);
 }

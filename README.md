@@ -453,7 +453,7 @@ uncertainty
     seed 1                        # monte-carlo: the seed of the random numbers
     sampling lhs                  # monte-carlo: lhs (Latin hypercube, the default) or random
     threads 0                     # the number of threads, 0 (the default) is all the cores that nis can use
-                                  # (also the maximum; on Linux, with the CPU affinity and a container quota)
+                                  # (also the maximum; on Linux, with the CPU affinity and a cgroup CPU quota)
 ```
 
 The section ends at an empty line, and lines that start with `#` are comments. A setting that is not known, a

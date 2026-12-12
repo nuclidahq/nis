@@ -333,6 +333,16 @@ class ResultsTests(unittest.TestCase):
         self.assertEqual(calculations, ["NIS (X)", "Other code"])
         self.assertEqual([r["nis uncertainty"] for r in rows], [0.3, 0.2])
         self.assertEqual([r["NIS (X) uncertainty"] for r in rows], [0.3, 0.2])
+        # a later file of the same run with no uncertainty: the old uncertainty is not kept with the new value
+        with tempfile.TemporaryDirectory() as directory:
+            with_std = Path(directory) / "a.csv"
+            column = results.nis_column()
+            results.write_results(with_std, results.case_rows(case, steps, column), results.calculation_names([case]),
+                                  column)
+            without = self._write_run(directory, "b.csv", (9e-6, 3e-6, 1e-6))
+            rows, _, _ = results.read_runs([with_std, without])
+        self.assertEqual([r["nis"] for r in rows], [1.5, 0.5])
+        self.assertTrue(all("nis uncertainty" not in r for r in rows))
 
     def test_label_check(self) -> None:
         self.assertEqual(results.nis_column(), "nis")

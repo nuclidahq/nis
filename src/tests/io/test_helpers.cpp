@@ -208,6 +208,9 @@ TEST_CASE( "Input with an uncertainty section is the same when it is written and
     std::ostringstream os;
     os << model;
     REQUIRE( os.str().find("    flux 0.1\n") != std::string::npos );
+    // a subnormal value (i.e. set in C++) is also written
+    const std::string subnormal = io::input::detail::exact_number(1e-310);
+    REQUIRE( std::strtod(subnormal.c_str(), nullptr) == 1e-310 );
     // a section with only the default values is also written
     const auto [given, read] = round_trip("    method linear\n");
     REQUIRE( read.method == "linear" );

@@ -2,6 +2,7 @@
 #define IO_INPUT_HPP
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <iostream>
 #include <fstream>
@@ -64,7 +65,8 @@ namespace nis{
                     throw std::invalid_argument(where + key + " must be one of " + names + ", not " + text);
                 }
 
-                // the shortest text (15, 16 or 17 digits) that the reader (std::stod) reads as the same value
+                // the shortest text (15, 16 or 17 digits) that the reader reads as the same value. std::strtod, as
+                // std::stod throws for a subnormal value (i.e. 1e-310).
                 inline std::string exact_number(double value){
                     std::string text;
                     for(int digits = std::numeric_limits<double>::digits10;
@@ -73,7 +75,7 @@ namespace nis{
                         os.precision(digits);
                         os << value;
                         text = os.str();
-                        if(std::stod(text) == value){
+                        if(std::strtod(text.c_str(), nullptr) == value){
                             break;
                         }
                     }

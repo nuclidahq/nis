@@ -178,6 +178,9 @@ def read_runs(paths: list) -> tuple:
                 row[key] = r[nis_columns[0]]
                 if uncertainty_columns:
                     row[f"{key} uncertainty"] = r[uncertainty_columns[0]]
+                else:
+                    # the value of an earlier file is replaced, so its uncertainty is not used
+                    row.pop(f"{key} uncertainty", None)
                 row.update({c: r[c] for c in fieldnames if c in calculations})
 
     calculations = runs[1:] + calculations

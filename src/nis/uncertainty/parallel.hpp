@@ -23,13 +23,17 @@ namespace nis {
         namespace detail {
 
 #ifdef __linux__
-            // the CPUs of a cgroup quota (i.e. docker --cpus 2), 0 for no quota. cgroup v2, then v1.
-            inline int cgroup_cpus(){
+            // the CPUs of the quota of one cgroup directory, 0 for no quota: cpu.max (cgroup v2), or
+            // cpu.cfs_quota_us and cpu.cfs_period_us (v1)
+            inline int cgroup_quota_cpus(const std::string& directory, bool v2){
                 long long quota = -1;
                 long long period = 0;
-                std::ifstream v2("/sys/fs/cgroup/cpu.max");
                 std::string text;
-                if(v2 >> text >> period){
+                if(v2){
+                    std::ifstream max(directory + "/cpu.max");
+                    if(!(max >> text >> period)){
+                        return 0;
+                    }
                     if(text == "max"){
                         return 0;
                     }
@@ -41,8 +45,8 @@ namespace nis {
                     }
                 }
                 else{
-                    std::ifstream v1_quota("/sys/fs/cgroup/cpu/cpu.cfs_quota_us");
-                    std::ifstream v1_period("/sys/fs/cgroup/cpu/cpu.cfs_period_us");
+                    std::ifstream v1_quota(directory + "/cpu.cfs_quota_us");
+                    std::ifstream v1_period(directory + "/cpu.cfs_period_us");
                     if(!(v1_quota >> quota) || !(v1_period >> period)){
                         return 0;
                     }
@@ -51,6 +55,55 @@ namespace nis {
                     return 0;
                 }
                 return static_cast<int>(std::max(1LL, (quota + period - 1)/period));
+            }
+
+            // the CPUs of the smallest cgroup quota of this process (i.e. docker --cpus 2, or CPUQuota of a systemd
+            // service), 0 for no quota. The cgroup of the process (/proc/self/cgroup) and its parents, as a quota of
+            // a parent also limits the process. In a container the path is "/", so that is the root.
+            inline int cgroup_cpus(){
+                std::string v2_path, v1_path;
+                std::ifstream self("/proc/self/cgroup");
+                std::string line;
+                while(std::getline(self, line)){
+                    // hierarchy-ID:controllers:path
+                    const auto first = line.find(':');
+                    const auto second = (first == std::string::npos) ? first : line.find(':', first + 1);
+                    if(second == std::string::npos){
+                        continue;
+                    }
+                    const std::string controllers = line.substr(first + 1, second - first - 1);
+                    const std::string path = line.substr(second + 1);
+                    if(line.compare(0, first, "0") == 0 && controllers.empty()){
+                        v2_path = path;
+                    }
+                    else if(("," + controllers + ",").find(",cpu,") != std::string::npos){
+                        v1_path = path;
+                    }
+                }
+                int cpus = 0;
+                const auto take = [&](int quota){
+                    if(quota > 0){
+                        cpus = (cpus > 0) ? std::min(cpus, quota) : quota;
+                    }
+                };
+                // from the cgroup of the process to the root
+                const auto walk = [&](std::string path, bool v2){
+                    while(true){
+                        while((path.size() > 1) && (path.back() == '/')){
+                            path.pop_back();
+                        }
+                        const std::string sub = (path == "/") ? "" : path;
+                        take(cgroup_quota_cpus((v2 ? "/sys/fs/cgroup" : "/sys/fs/cgroup/cpu") + sub, v2));
+                        if(path.empty() || (path == "/")){
+                            break;
+                        }
+                        const auto slash = path.rfind('/');
+                        path = (slash == std::string::npos || slash == 0) ? "/" : path.substr(0, slash);
+                    }
+                };
+                walk(v2_path.empty() ? "/" : v2_path, true);
+                walk(v1_path.empty() ? "/" : v1_path, false);
+                return cpus;
             }
 #endif
 
