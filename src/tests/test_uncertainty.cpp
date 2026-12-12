@@ -20,6 +20,7 @@
 #include "nis/uncertainty/parallel.hpp"
 #include "nis/uncertainty/uncertainty.hpp"
 #include "nis/zai.hpp"
+#include "tools/nis/fallback.hpp"
 
 using namespace nis;
 using Catch::Matchers::WithinRel;
@@ -179,10 +180,45 @@ TEST_CASE("the thread pool", "[uncertainty]"){
         sum += first;
     });
     REQUIRE(sum == 45);
-    // more threads than cores are not used
-    const int cores = static_cast<int>(std::thread::hardware_concurrency());
-    if(cores > 0){
-        REQUIRE(nis::uncertainty::detail::number_of_threads(100000) == cores);
+    // only one loop at a time: a loop from inside a loop is an error, and the pool still works after it
+    REQUIRE_THROWS_AS(pool.run(10, 1, [&](int, int, int){
+        pool.run(1, 1, [](int, int, int){});
+    }), std::logic_error);
+    sum = 0;
+    pool.run(10, 1, [&](int, int first, int){
+        std::lock_guard<std::mutex> lock(mutex);
+        sum += first;
+    });
+    REQUIRE(sum == 45);
+    // more threads than the cores that the process can use are not used
+    const int cores = nis::uncertainty::detail::available_cores();
+    REQUIRE(cores >= 1);
+    const int machine = static_cast<int>(std::thread::hardware_concurrency());
+    if(machine > 0){
+        REQUIRE(cores <= machine);
     }
+    REQUIRE(nis::uncertainty::detail::number_of_threads(100000) == cores);
+    REQUIRE(nis::uncertainty::detail::number_of_threads(0) == cores);
     REQUIRE(nis::uncertainty::detail::number_of_threads(1) == 1);
+}
+
+TEST_CASE("the nis program: the fallback with no uncertainty section", "[uncertainty]"){
+    using Catch::Matchers::ContainsSubstring;
+    using nis::tools::run_with_fallback;
+    std::ostringstream warnings;
+    const auto data_error = [](){ throw std::invalid_argument("The variance of X is negative\n"); };
+    // no section: an error in the data gives a warning, and the values only
+    REQUIRE_FALSE(run_with_fallback(false, data_error, warnings));
+    REQUIRE_THAT(warnings.str(), ContainsSubstring("warning: no uncertainty, because of an error in the data: "
+                                                   "The variance of X is negative\nwarning: the results are the values only"));
+    // with a section it is an error
+    REQUIRE_THROWS_AS(run_with_fallback(true, data_error, warnings), std::invalid_argument);
+    // other errors (i.e. a bug) are not hidden
+    REQUIRE_THROWS_AS(run_with_fallback(false, [](){ throw std::out_of_range("bug"); }, warnings), std::out_of_range);
+    // no error: no warning
+    std::ostringstream none;
+    bool done = false;
+    REQUIRE(run_with_fallback(false, [&](){ done = true; }, none));
+    REQUIRE(done);
+    REQUIRE(none.str().empty());
 }

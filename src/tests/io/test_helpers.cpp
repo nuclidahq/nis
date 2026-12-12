@@ -198,6 +198,16 @@ TEST_CASE( "Input with an uncertainty section is the same when it is written and
     const auto [first, second] = round_trip("    flux 0.0123456789012345\n    default_reaction 0.987654321098765\n");
     REQUIRE( second.flux == first.flux );
     REQUIRE( second.default_reaction == first.default_reaction );
+    // the shortest text that gives the same value
+    const auto [short_first, short_second] = round_trip("    flux 0.1\n    default_reaction 3e-05\n");
+    REQUIRE( short_second.flux == 0.1 );
+    REQUIRE( short_second.default_reaction == 3e-05 );
+    std::istringstream is("dt 10\n\nnuclides\n    H3 1e+10\n\nuncertainty\n    flux 0.1\n");
+    core::BasicModel<double> model;
+    is >> model;
+    std::ostringstream os;
+    os << model;
+    REQUIRE( os.str().find("    flux 0.1\n") != std::string::npos );
     // a section with only the default values is also written
     const auto [given, read] = round_trip("    method linear\n");
     REQUIRE( read.method == "linear" );

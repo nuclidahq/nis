@@ -430,14 +430,14 @@ writes it to stderr, and in Python it is in `result.warnings`.
 **The `nis` program.** By default, `nis` uses the linear method, because it is much quicker than Monte Carlo.
 The time of the linear method increases with the number of uncertain parameters: with only decay data, it is about
 the same time as the values only, but with fission yields there are thousands of parameters, and it can take some
-seconds (i.e. 1.8 s on 4 cores for Cf252 and U235 with spontaneous fission yields, 3 steps, 0.24 s for the values
-only). To get the values only, use `method none`.
+seconds (i.e. for Cf252 and U235 with spontaneous fission yields there are 3611 parameters, and with 4 cores the
+linear method takes about 8 times the time of the values only). To get the values only, use `method none`.
 
 The output with uncertainties is not the same as before: it starts with an `uncertainty` section (the method and
 the number of parameters), and each value has its standard deviation after it. A program that reads the output of
 `nis` must allow for this, or the deck must have `method none`. If a deck has no `uncertainty` section and the
-uncertainty can not be found (for example, data that is not correct), `nis` gives a warning and the values only,
-as before. With an `uncertainty` section, that is an error.
+uncertainty can not be found because data is not correct, `nis` gives a warning and the values only, as before.
+With an `uncertainty` section, that is an error. Other errors of the uncertainty propagation always stop `nis`.
 
 The uncertainty settings are in the input deck, in an `uncertainty` section. All the settings are optional:
 
@@ -452,7 +452,8 @@ uncertainty
     samples 1000                  # monte-carlo: the number of samples (default 500)
     seed 1                        # monte-carlo: the seed of the random numbers
     sampling lhs                  # monte-carlo: lhs (Latin hypercube, the default) or random
-    threads 0                     # the number of threads, 0 (the default) is all the cores (also the maximum)
+    threads 0                     # the number of threads, 0 (the default) is all the cores that nis can use
+                                  # (also the maximum; on Linux, with the CPU affinity and a container quota)
 ```
 
 The section ends at an empty line, and lines that start with `#` are comments. A setting that is not known, a

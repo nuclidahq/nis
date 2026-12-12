@@ -21,6 +21,7 @@
 #include "nis/endf/reaction_cache.hpp"
 #include "nis/io/helpers.hpp"
 #include "nis/uncertainty/uncertainty.hpp"
+#include "tools/nis/fallback.hpp"
 
 using namespace nis;
 
@@ -200,27 +201,15 @@ namespace {
 
         const auto& input = model.uncertainty;
         warn_unused_settings(input);
-        // With no uncertainty section the method is linear. If that fails (i.e. data that the uncertainty needs is
-        // not correct) a deck that worked before the uncertainty was added must still work, so give a warning and the
-        // values only. With a section, the error stops the program.
-        bool done = false;
+        // with no uncertainty section, an error in the data gives a warning and the values only (see fallback.hpp)
         if(input.method != "none"){
-            try{
+            const auto uncertainty_run = [&](){
                 run_uncertainty(model, input, options, decay_data, reaction_data, fission_yields, sf_yields,
                                 steps, spectrum_total);
-                done = true;
+            };
+            if(tools::run_with_fallback(input.given, uncertainty_run, std::cerr)){
+                return;
             }
-            catch(const std::exception& ex){
-                if(input.given){
-                    throw;
-                }
-                std::cerr << "warning: the uncertainty is not given, because: " << ex.what()
-                          << "\nwarning: the results are the values only (add an uncertainty section with method none "
-                             "to not see this warning)\n";
-            }
-        }
-        if(done){
-            return;
         }
 
         const Eigen::SparseMatrix<double> decay_mat = data::construct_decay_matrix(decay_data, pointer(sf_yields));

@@ -122,8 +122,6 @@ namespace nis {
                 return problem;
             }
 
-            // One step: gives the nominal inventory at the end of the step, and changes dn (the derivative of the
-            // inventory for each parameter, one column each) from the start to the end of the step.
             // The buffers of one worker of the thread pool, used again for each part, so that the large matrices
             // are not made again for each part of each pole.
             struct WorkerBuffers{
@@ -131,6 +129,8 @@ namespace nis {
                 Eigen::MatrixXcd solution;
             };
 
+            // One step: gives the nominal inventory at the end of the step, and changes dn (the derivative of the
+            // inventory for each parameter, one column each) from the start to the end of the step.
             Eigen::VectorXd _solve_step(const ReducedProblem& problem, const Eigen::VectorXd& n, Eigen::MatrixXd& dn,
                                         double dt, double scale, detail::ThreadPool& pool,
                                         std::vector<WorkerBuffers>& buffers){

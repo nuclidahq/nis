@@ -6,8 +6,15 @@
 #include <exception>
 #include <functional>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <vector>
+
+#ifdef __linux__
+#include <fstream>
+#include <sched.h>
+#include <string>
+#endif
 
 // The threads of the linear and the Monte Carlo methods. Not part of the public API.
 
@@ -15,13 +22,63 @@ namespace nis {
     namespace uncertainty {
         namespace detail {
 
+#ifdef __linux__
+            // the CPUs of a cgroup quota (i.e. docker --cpus 2), 0 for no quota. cgroup v2, then v1.
+            inline int cgroup_cpus(){
+                long long quota = -1;
+                long long period = 0;
+                std::ifstream v2("/sys/fs/cgroup/cpu.max");
+                std::string text;
+                if(v2 >> text >> period){
+                    if(text == "max"){
+                        return 0;
+                    }
+                    try{
+                        quota = std::stoll(text);
+                    }
+                    catch(const std::exception&){
+                        return 0;
+                    }
+                }
+                else{
+                    std::ifstream v1_quota("/sys/fs/cgroup/cpu/cpu.cfs_quota_us");
+                    std::ifstream v1_period("/sys/fs/cgroup/cpu/cpu.cfs_period_us");
+                    if(!(v1_quota >> quota) || !(v1_period >> period)){
+                        return 0;
+                    }
+                }
+                if((quota <= 0) || (period <= 0)){
+                    return 0;
+                }
+                return static_cast<int>(std::max(1LL, (quota + period - 1)/period));
+            }
+#endif
+
+            // The cores that this process can use: std::thread::hardware_concurrency gives the cores of the machine,
+            // so on Linux also the CPU affinity (i.e. taskset, a cpuset) and a cgroup quota (i.e. a container).
+            inline int available_cores(){
+                int cores = static_cast<int>(std::thread::hardware_concurrency());
+#ifdef __linux__
+                cpu_set_t set;
+                CPU_ZERO(&set);
+                if(sched_getaffinity(0, sizeof(set), &set) == 0){
+                    const int affinity = CPU_COUNT(&set);
+                    if(affinity > 0){
+                        cores = (cores > 0) ? std::min(cores, affinity) : affinity;
+                    }
+                }
+                const int quota = cgroup_cpus();
+                if(quota > 0){
+                    cores = (cores > 0) ? std::min(cores, quota) : quota;
+                }
+#endif
+                return std::max(1, cores);
+            }
+
             // 0 is all the cores. More threads than cores do not make the work faster, so that is the limit.
             inline int number_of_threads(int requested){
-                const int cores = static_cast<int>(std::thread::hardware_concurrency());
-                if(requested > 0){
-                    return (cores > 0) ? std::min(requested, cores) : requested;
-                }
-                return std::max(1, cores);
+                const int cores = available_cores();
+                return (requested > 0) ? std::min(requested, cores) : cores;
             }
 
             // Threads that are made one time and then do many parallel loops, i.e. one loop for each CRAM pole of
@@ -58,7 +115,8 @@ namespace nis {
                     // Runs work(worker, first, last) for the parts [first, last) of [0, size), each at most chunk
                     // long. worker is from 0 to size() - 1, and one worker does one part at a time, so it can use
                     // its own buffers. Each part is done one time. The first error stops the other parts and is
-                    // thrown again here.
+                    // thrown again here. Only one loop at a time: a call while a loop runs (from another thread, or
+                    // from work) throws std::logic_error.
                     template<typename F>
                     void run(int size, int chunk, const F& work){
                         if(size <= 0){
@@ -71,6 +129,10 @@ namespace nis {
                         };
                         {
                             std::lock_guard<std::mutex> lock(mutex_);
+                            if(running_){
+                                throw std::logic_error("ThreadPool::run is called while a loop runs");
+                            }
+                            running_ = true;
                             job_ = &job;
                             parts_ = parts;
                             next_ = 0;
@@ -85,6 +147,7 @@ namespace nis {
                             std::unique_lock<std::mutex> lock(mutex_);
                             done_.wait(lock, [this](){ return busy_ == 0; });
                             job_ = nullptr;
+                            running_ = false;
                             error = error_;
                             error_ = nullptr;
                         }
@@ -163,6 +226,7 @@ namespace nis {
                     int busy_ = 0;
                     unsigned long long generation_ = 0;
                     bool stop_ = false;
+                    bool running_ = false;
                     std::exception_ptr error_;
                     std::vector<std::thread> workers_;
             };

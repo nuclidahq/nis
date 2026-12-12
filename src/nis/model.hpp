@@ -52,8 +52,8 @@ namespace nis{
             std::optional<std::string> sampling;
             // 0 is all the cores
             std::optional<int> threads;
-            // true if the input has an uncertainty section. With no section the method is linear, and if that fails
-            // the nis program gives a warning and the values only, as before there was an uncertainty section.
+            // true if the input has an uncertainty section. With no section the method is linear, and if the data is
+            // not correct the nis program gives a warning and the values only (see tools/nis/fallback.hpp).
             bool given = false;
         };
 

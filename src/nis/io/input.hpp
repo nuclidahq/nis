@@ -64,6 +64,22 @@ namespace nis{
                     throw std::invalid_argument(where + key + " must be one of " + names + ", not " + text);
                 }
 
+                // the shortest text (15, 16 or 17 digits) that the reader (std::stod) reads as the same value
+                inline std::string exact_number(double value){
+                    std::string text;
+                    for(int digits = std::numeric_limits<double>::digits10;
+                        digits <= std::numeric_limits<double>::max_digits10; ++digits){
+                        std::ostringstream os;
+                        os.precision(digits);
+                        os << value;
+                        text = os.str();
+                        if(std::stod(text) == value){
+                            break;
+                        }
+                    }
+                    return text;
+                }
+
                 // one line of the uncertainty section, "<setting> <value>" or "reaction <target> <mt> <value> [product]"
                 template<typename T>
                 void read_uncertainty_line(core::UncertaintyInput<T>& input, std::set<std::string>& given,
@@ -126,15 +142,13 @@ namespace nis{
                         return;
                     }
                     os << "\nuncertainty\n    method " << input.method << "\n";
-                    // all the digits, so that the values are the same when they are read again
-                    const auto precision = os.precision(std::numeric_limits<T>::max_digits10);
+                    // the values are the same when they are read again
                     if(input.flux != T(0)){
-                        os << "    flux " << input.flux << "\n";
+                        os << "    flux " << exact_number(static_cast<double>(input.flux)) << "\n";
                     }
                     if(input.default_reaction != T(0)){
-                        os << "    default_reaction " << input.default_reaction << "\n";
+                        os << "    default_reaction " << exact_number(static_cast<double>(input.default_reaction)) << "\n";
                     }
-                    os.precision(precision);
                     for(const auto& reaction: input.reactions){
                         os << "    reaction";
                         for(const auto& field: reaction.fields){
