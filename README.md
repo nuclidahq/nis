@@ -393,6 +393,12 @@ its `dt` and its flux. `--on-failure` decides what to do:
 - `continue`: set the atoms that are nan or inf to 0, give a warning, and go on. If the solver fails, it is the same as `stop`.
 
 In Python, `nis.core.model_from_json`, `nis.core.model_to_json` and `nis.core.check_input` do the same.
+
+`nis.core.read_input_file(filename)` gives `(model, threshold)` from a text or JSON input file, and
+`nis.core.write_input_file(model, filename, threshold=None)` writes one (JSON if the name ends in `.json`).
+`model_from_text` and `model_to_text` do the same for the text format. They use the same code as the `nis`
+program, so a case made in Python runs with `nis -i`, and the results are the same
+(see `src/tests/python/paritytests.py`).
 `compute_steps(..., on_failure=f)` calls `f(failure)` when a step fails. `failure` is a `StepFailure` (`kind`,
 `step`, `steps`, `time_step`, `not_finite`, `message`), and `f` gives a `FailureAction`: `Throw` (a `RuntimeError`),
 `Stop` (the results of the steps before), `Continue` (set the nan and inf atoms to 0) or `Keep` (use the result as it

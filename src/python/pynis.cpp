@@ -340,6 +340,29 @@ PYBIND11_MODULE(pynis, m) {
                    return os.str();
                }, py::arg("model"), py::arg("threshold") = py::none(),
                "The model as JSON, so it can be read again with model_from_json.");
+    // the text format of the nis program (the .inp decks), and the files of both formats,
+    // with the same code as the program, so a case gives the same model in python and in nis
+    m_core.def("model_from_text", [](const std::string& text){
+                   std::istringstream is(text);
+                   BasicModelPyType model;
+                   is >> model;
+                   return model;
+               }, py::arg("text"), "The model of an input in the text format of the nis program (an .inp deck).");
+    m_core.def("model_to_text", [](const BasicModelPyType& model){
+                   std::ostringstream os;
+                   os.precision(std::numeric_limits<double>::max_digits10);
+                   os << model;
+                   return os.str();
+               }, py::arg("model"), "The model in the text format of the nis program, with all the digits.");
+    m_core.def("read_input_file", [](const std::string& filename){
+                   const auto input = io::helpers::read_input_file<double>(filename);
+                   return std::make_pair(input.model, input.threshold);
+               }, py::arg("filename"),
+               "The model and the threshold (None if not given) of an input file of the nis program, JSON or text, as nis -i reads it.");
+    m_core.def("write_input_file", [](const BasicModelPyType& model, const std::string& filename, std::optional<double> threshold){
+                   io::helpers::write_input_file<double>(io::json::Input<double>{model, threshold}, filename);
+               }, py::arg("model"), py::arg("filename"), py::arg("threshold") = py::none(),
+               "Writes the model as nis --write-input does: JSON if the name ends in .json, else the text format (no threshold).");
     m_core.def("check_input", [](const BasicModelPyType& model, double high_flux){
                    validate::Options options;
                    options.high_flux = high_flux;
