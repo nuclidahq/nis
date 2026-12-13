@@ -147,7 +147,8 @@ def optimise(problem, start):
     """The group fractions that make the most Au197. The fractions are x = softmax(theta), so they are >= 0 and
     sum to 1 for any theta. NIS normalises the spectrum to the step flux, so dJ/dx (d_spectrum) has no part along x,
     and dJ/dtheta = x * dJ/dx."""
-    scale = problem.value(start)
+    # scale J to about 1 for the optimiser; a start with no gold (J = 0) is scaled by 1 atom
+    scale = max(problem.value(start), 1.0)
     cache = {}
 
     def evaluate(theta):
@@ -159,7 +160,9 @@ def optimise(problem, start):
             cache[key] = (-g.steps.value/scale, -(x*(d_x - np.dot(x, d_x)))/scale)
         return cache[key]
 
-    result = optimize.minimize(lambda t: evaluate(t)[0], np.log(start), jac=lambda t: evaluate(t)[1],
+    # a group with no flux has theta = log(1e-300): it can still get flux, as its gradient is not 0 for theta
+    theta0 = np.log(np.maximum(np.asarray(start, dtype=float), 1e-300))
+    result = optimize.minimize(lambda t: evaluate(t)[0], theta0, jac=lambda t: evaluate(t)[1],
                                method="L-BFGS-B", options={"maxiter": 200, "gtol": 1e-9})
     result.x = softmax(result.x)
     return result
