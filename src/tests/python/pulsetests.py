@@ -16,7 +16,7 @@ import unittest
 
 import numpy as np
 
-import pynis as nis
+import nispy as nis
 
 from .testdata import ENDFBVII_DECAY, JEFF311_DECAY, JEFF311_NFY, JEFF4_REACTION, has_data
 
@@ -110,7 +110,7 @@ class FissionPulseTests(unittest.TestCase):
     def test_fission_source_engine_is_exact(self) -> None:
         # an irradiation case of the benchmark tools (a fission source at 1 fission/s for T, then cooling) gives
         # the energy the pulse releases from t to t + T
-        from nisbench.engines import _PynisData, NuclearData, _run_pynis
+        from nisbench.engines import _NispyData, NuclearData, _run_nispy
         from nisbench.format import parse_case
         T, cooling = 1000.0, [10.0, 300.0, 1e4]
         dts = [T] + [b - a for a, b in zip([0.0] + cooling, cooling)]
@@ -121,7 +121,7 @@ class FissionPulseTests(unittest.TestCase):
             "measurements": [{"quantity": "beta_heat", "unit": "MeV/(fission/s)", "steps": [1, 2, 3],
                               "values": [1.0, 1.0, 1.0], "uncertainties": [0.0, 0.0, 0.0]}]})
         self.assertEqual(case.fissions, T)
-        results = _run_pynis(case, _PynisData(NuclearData(decay=JEFF311_DECAY, fission_yields=JEFF311_NFY)))
+        results = _run_nispy(case, _NispyData(NuclearData(decay=JEFF311_DECAY, fission_yields=JEFF311_NFY)))
         decay_mat, energy = self.libraries["jeff311"]
         inventory = pulse_inventory(self.yields, "U235")
         for t, result in zip(cooling, results[1:]):

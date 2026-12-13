@@ -2,7 +2,7 @@
 Fission decay heat benchmark (benchmarks/fission_decay_heat, from the IAEA CoNDERC fission archive):
 
     - the case files: all the cases load, each is a fission source with no deck, the reference has all of them
-    - regression: runs all the cases with pynis and compares with benchmarks/fission_decay_heat/results/
+    - regression: runs all the cases with nispy and compares with benchmarks/fission_decay_heat/results/
       nis_reference.csv. Any change to the results fails the test. If the change is intended, make the
       reference again:
 
@@ -81,7 +81,7 @@ class FissionDecayHeatRegressionTests(unittest.TestCase):
         cases = load_benchmark(FISSION_DIR).cases
         data = NuclearData(decay=JEFF311_DECAY, fission_yields=JEFF311_NFY)
         cls.rows = []
-        for case, step_results in zip(cases, run(cases, data, "pynis", jobs=os.cpu_count() or 1)):
+        for case, step_results in zip(cases, run(cases, data, "nispy", jobs=os.cpu_count() or 1)):
             cls.rows += case_rows(case, step_results)
 
     def test_same_as_reference(self) -> None:

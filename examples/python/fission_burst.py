@@ -19,7 +19,7 @@ from matplotlib.animation import FuncAnimation, PillowWriter
 from matplotlib.colors import LogNorm
 
 import plot_style
-import pynis as nis
+import nispy as nis
 
 core = nis.core
 zai = nis.zai

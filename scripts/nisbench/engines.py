@@ -1,11 +1,11 @@
 """
 Run the cases of a benchmark with NIS. Two engines give the same results:
 
-    pynis   the python bindings, in this process. The nuclear data is read one time for all the cases.
+    nispy   the python bindings, in this process. The nuclear data is read one time for all the cases.
     nis     the nis program, one run of the deck (<case>.inp) for each case.
 
 Each run gives, at the end of each step, the decay heat (W, total and by type) and the activity (Bq). For a
-case with cross sections, pynis also gives, for each step with a flux, the spectrum-averaged cross section (cm2) of
+case with cross sections, nispy also gives, for each step with a flux, the spectrum-averaged cross section (cm2) of
 each (target, product, all_states) of the case: the rate from the target to the product in the reaction matrix of the
 spectrum, over the total of the spectrum. This is the sum of all the reactions of the target that make the product
 (and with all_states, its isomers too). A product with a half-life below FAST_DECAY_S is followed to its decay
@@ -80,18 +80,18 @@ def reaction_cache(reaction_data: Path, nis_cache: Path = None) -> Path:
         subprocess.run([str(nis_cache), "-r", str(reaction_data), "-o", str(temporary)], check=True,
                        stdout=subprocess.DEVNULL)
     else:
-        import pynis as nis
+        import nispy as nis
         nis.core.write_reaction_cache(nis.core.reaction_data_from_file(str(reaction_data)), str(temporary))
     os.replace(temporary, cache)
     print(f"reaction cache made in {time.time() - start:.1f} s", file=sys.stderr)
     return cache
 
 
-# ---------------------------------------------------------------- pynis
+# ---------------------------------------------------------------- nispy
 
-class _PynisData:
+class _NispyData:
     def __init__(self, data: NuclearData):
-        import pynis as nis
+        import nispy as nis
         self.nis = nis
         self.fission_yields = nis.core.fission_yields_from_file(str(data.fission_yields)) if data.fission_yields else None
         sf_yields = nis.core.fission_yields_from_file(str(data.sf_yields)) if data.sf_yields else None
@@ -188,7 +188,7 @@ class CaseResults(list):
         return CaseResults, (list(self), self.at_energy)
 
 
-def energy_cross_sections(case: Case, d: "_PynisData") -> dict:
+def energy_cross_sections(case: Case, d: "_NispyData") -> dict:
     """(target, product, all_states, energy) -> the cross section (cm2) at each energy of the measurements with
     energies_ev. One reaction matrix for each energy, kept for the next cases (the same energies come again)."""
     nis = d.nis
@@ -216,7 +216,7 @@ def _inventory_from_vector(nis, vector) -> dict:
     return {nis.zai.get_name_from(zais[i]): float(v) for i, v in enumerate(vector[:len(zais)]) if v > 0}
 
 
-def _run_pynis(case: Case, d: _PynisData) -> list:
+def _run_nispy(case: Case, d: _NispyData) -> list:
     nis = d.nis
     source_yields = None
     if case.fission_source is not None:
@@ -278,13 +278,13 @@ _SHARED = {}
 
 
 def _run_shared(index: int) -> list:
-    return _run_pynis(_SHARED["cases"][index], _SHARED["data"])
+    return _run_nispy(_SHARED["cases"][index], _SHARED["data"])
 
 
-def run_pynis(cases: list, data: NuclearData, jobs: int = 1):
+def run_nispy(cases: list, data: NuclearData, jobs: int = 1):
     """Yields the results of each case, in the same order as the cases."""
     start = time.time()
-    _SHARED.update(cases=cases, data=_PynisData(data))
+    _SHARED.update(cases=cases, data=_NispyData(data))
     print(f"nuclear data read in {time.time() - start:.1f} s", file=sys.stderr)
     if jobs <= 1 or len(cases) <= 1:
         yield from (_run_shared(i) for i in range(len(cases)))
@@ -318,7 +318,7 @@ def parse_nis_output(output: str) -> list:
 def _run_program(case: Case, nis: Path, data: NuclearData) -> list:
     if not case.has_deck:
         raise RuntimeError(f"{case.name}: a case with a fission source or a cross section has no deck, "
-                           f"run it with --engine pynis")
+                           f"run it with --engine nispy")
     if not case.deck_path.exists():
         raise RuntimeError(f"{case.name}: no deck {case.deck_path}, make it with scripts/bench.py decks")
     # a large threshold, so the output has no nuclide list
@@ -344,9 +344,9 @@ def run_program(cases: list, nis: Path, data: NuclearData, jobs: int = 1):
         yield from pool.map(lambda c: _run_program(c, nis, data), cases)
 
 
-def run(cases: list, data: NuclearData, engine: str = "pynis", nis: Path = None, jobs: int = 1):
-    if engine == "pynis":
-        return run_pynis(cases, data, jobs)
+def run(cases: list, data: NuclearData, engine: str = "nispy", nis: Path = None, jobs: int = 1):
+    if engine == "nispy":
+        return run_nispy(cases, data, jobs)
     if engine == "nis":
         if nis is None or not Path(nis).exists():
             raise SystemExit(f"the nis program {nis} does not exist, build it or give --nis")
