@@ -43,6 +43,10 @@ namespace {
     constexpr int MN56 = 250560;
     constexpr int IN115 = 491150;
     constexpr int IN115M = 491151;
+    constexpr int IN114 = 491140;
+    constexpr int IN114M = 491141;
+    constexpr int IN116 = 491160;
+    constexpr int IN116M = 491161;
     constexpr int U235 = 922350;
     constexpr int XE135 = 541350;
     constexpr int SR90 = 380900;
@@ -80,6 +84,23 @@ namespace {
         he4.product_za = 2004;
         d.push_back(mn54);
         d.push_back(he4);
+        return d;
+    }
+
+    // The kinks of split_rate_by_state: reactions with MF=10 data where the spectrum has no flux.
+    // With KINK_SPECTRUM (no flux above 1e3 eV):
+    //  - In115 (n,g): ground and isomer, total rate 0, and the fraction of the isomer changes with energy
+    //  - In115 (n,2n): only the isomer, a total rate above 0 (from below 1e3 eV), but no isomer rate
+    const std::vector<double> GRID_C = {1e-5, 1e3, 1e5, 2e7};
+    const std::vector<double> KINK_SPECTRUM = {2e12, 5e12, 0.0, 0.0};
+
+    data::ReactionData kink_data(){
+        data::ReactionData d = reaction_data();
+        d.push_back({IN115, 102, GRID_C, {0.0, 0.4, 0.8, 0.8}});
+        d.push_back({IN115, 102, GRID_C, {0.0, 0.1, 0.6, 0.6}, 0});
+        d.push_back({IN115, 102, GRID_C, {0.0, 0.3, 0.2, 0.2}, 1});
+        d.push_back({IN115, 16, GRID_C, {0.3, 0.0, 0.5, 0.5}});
+        d.push_back({IN115, 16, GRID_C, {0.0, 0.0, 0.2, 0.2}, 1});
         return d;
     }
 
@@ -124,6 +145,10 @@ namespace {
         w(index(SR90)) = 6.0;
         w(index(CO59)) = 0.01;
         w(index(MN56)) = 0.2;
+        w(index(IN114)) = 0.9;
+        w(index(IN114M)) = 3.5;
+        w(index(IN116)) = 1.1;
+        w(index(IN116M)) = 4.5;
         return w;
     }
 
@@ -293,4 +318,48 @@ TEST_CASE( "compute_model_gradient with no spectrum is decay only" ) {
     REQUIRE( g.d_spectrum.empty() );
     REQUIRE( g.d_xs_values.empty() );
     REQUIRE_THAT( g.steps.d_n0(index(CO60)), WithinRel(1.0*std::exp(-std::log(2.0)/1.663e8*1e7) + 0.3*(1.0 - std::exp(-std::log(2.0)/1.663e8*1e7)), 1e-10) );
+}
+
+TEST_CASE( "compute_model_gradient: the kinks of the split by state, against a one-sided finite difference" ) {
+    // At the kinks J has no gradient (the change for more flux is not minus the change for less), so the gradient is
+    // the one-sided one, for more flux in one group or a larger value of one cross section.
+    const auto yields = fission_yields();
+    const auto data = kink_data();
+
+    for(const auto& steps: {std::vector<core::TimeStep<double>>{{3.0e6, std::nullopt}}, STEPS}){
+        const auto model = make_model(KINK_SPECTRUM, steps);
+        const auto g = solver::compute_model_gradient(model, decay_matrix(), data, weights(), &yields);
+        REQUIRE_THAT( g.steps.value, WithinRel(J(model, data), 1e-12) );
+        const double J0 = J(model, data);
+
+        {
+            // more flux in a group with none: the MF=10 fractions of that group
+            for(const std::size_t k: {std::size_t(2), std::size_t(3)}){
+                const double h = 1e8;
+                auto s = KINK_SPECTRUM;
+                s[k] = h;
+                const double fd = (J(make_model(s, steps), data) - J0)/h;
+                INFO( "group " << k << ", " << steps.size() << " steps" );
+                REQUIRE( fd != 0.0 );
+                REQUIRE_THAT( g.d_spectrum[k], WithinRel(fd, 1e-4) );
+            }
+        }
+
+        {
+            // a larger value of one cross section
+            for(std::size_t i=reaction_data().size(); i<data.size(); ++i){
+                for(std::size_t h=0; h+1<data[i].values.size(); ++h){
+                    const double v = data[i].values[h];
+                    const double step = (v > 0.0) ? 1e-4*v : 1e-4;
+                    auto d = data;
+                    d[i].values[h] = v + step;
+                    const double fd = (J(model, d) - J0)/step;
+                    const double noise = 1e-14*std::abs(J0)/step;
+                    INFO( "cross section " << i << " (MT " << data[i].mt_number << ", state " << data[i].final_state
+                          << "), group " << h << ", " << steps.size() << " steps" );
+                    REQUIRE_THAT( g.d_xs_values[i][h], WithinAbs(fd, 1e-4*std::abs(fd) + noise) );
+                }
+            }
+        }
+    }
 }

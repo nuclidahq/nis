@@ -216,6 +216,13 @@ class GoldExampleTest(unittest.TestCase):
         problem.nuclides = {"Hg198": problem.nuclides["Hg198"]}
         start = self.gold.group_flux(self.gold.thermal)
         self.assertEqual(problem.value(start), 0.0)
+        # the gradient check and the sensitivities do not divide by 0
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.gold.check_gradient(problem, start)
+            self.gold.sensitivities(problem, start)
+        self.assertIn("no gold is made", out.getvalue())
         best = self.gold.optimise(problem, start)
         # with J / 0 the objective was NaN
         self.assertTrue(np.isfinite(best.fun))
