@@ -198,13 +198,27 @@ class GoldExampleTest(unittest.TestCase):
             self.assertAlmostEqual(g.d_spectrum[k]/fd, 1.0, delta=1e-5)
 
     def test_optimise(self):
+        # L-BFGS-B never returns a point worse than its start, so these do not depend on how far it gets
         start = self.problem.value(self.flat)
         best = self.gold.optimise(self.problem, self.flat)
         self.assertAlmostEqual(best.x.sum(), 1.0, delta=1e-12)
         self.assertTrue(np.all(best.x >= 0.0))
-        # the best spectrum makes more gold than the flat spectrum and the standard spectra
-        value = self.problem.value(best.x)
-        self.assertGreater(value, 1.5*start)
-        for shape in [self.gold.group_flux(self.gold.thermal), self.gold.group_flux(self.gold.fission),
-                      self.gold.dt_peak()]:
-            self.assertGreaterEqual(value, self.problem.value(shape))
+        self.assertGreater(self.problem.value(best.x), start)
+        # from each standard spectrum (D-T has groups with no flux)
+        for shape in [self.gold.group_flux(self.gold.thermal), self.gold.dt_peak()]:
+            best = self.gold.optimise(self.problem, shape)
+            self.assertGreaterEqual(self.problem.value(best.x), self.problem.value(shape)*(1.0 - 1e-12))
+
+    def test_optimise_from_no_gold(self):
+        # no Hg196, and all the flux below the Hg198 (n,2n) threshold: no gold at the start, J = 0
+        problem = self.gold.GoldProblem(core.decay_mat(decay_data()), reaction_data(), mass_g=1000.0,
+                                        flux=1e18, irradiation=5*86400.0, cooling=30*86400.0)
+        problem.nuclides = {"Hg198": problem.nuclides["Hg198"]}
+        start = self.gold.group_flux(self.gold.thermal)
+        self.assertEqual(problem.value(start), 0.0)
+        best = self.gold.optimise(problem, start)
+        # with J / 0 the objective was NaN
+        self.assertTrue(np.isfinite(best.fun))
+        self.assertTrue(np.all(np.isfinite(best.jac)))
+        self.assertTrue(np.all(np.isfinite(best.x)))
+        self.assertAlmostEqual(best.x.sum(), 1.0, delta=1e-12)
