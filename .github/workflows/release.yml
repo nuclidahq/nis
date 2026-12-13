@@ -169,7 +169,7 @@ jobs:
             --title "NIS ${{ needs.version.outputs.version }}" \
             --generate-notes
 
-  # Trusted publishing (OIDC): no token. Set up once on pypi.org, see "Releases" in README.md
+  # trusted publishing (OIDC), no token
   pypi:
     name: PyPI
     if: github.ref_type == 'tag'
