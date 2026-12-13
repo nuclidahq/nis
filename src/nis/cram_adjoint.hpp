@@ -132,11 +132,14 @@ namespace nis {
                     return xbar*ALPHA_0;
                 }
 
-                // dJ/ddt = sum mat(p, d) dJ/dmat(p, d) / dt, because the matrix only enters as dt mat
+                // dJ/ddt = sum mat(p, d) dJ/dmat(p, d) / dt, because the matrix only enters as dt mat.
+                // At dt = 0 that is 0/0: then dJ/ddt = w . dn/dt = w . (mat^T n0), with w = dJ/dn(t) and
+                // n0 the inventory at the start of the solve.
                 template<typename T>
-                T d_dt_from_d_mat(const Eigen::SparseMatrix<T>& mat, const Eigen::SparseMatrix<T>& d_mat, double dt){
+                T d_dt_from_d_mat(const Eigen::SparseMatrix<T>& mat, const Eigen::SparseMatrix<T>& d_mat, double dt,
+                                  const Eigen::VectorX<T>& n0, const Eigen::VectorX<T>& w){
                     if(dt == 0.0){
-                        throw std::invalid_argument("CRAM48 gradient: dt must not be 0.\n");
+                        return w.dot(mat.transpose()*n0);
                     }
                     return mat.cwiseProduct(d_mat).sum() / static_cast<T>(dt);
                 }
@@ -168,7 +171,7 @@ namespace nis {
                 g.nt = detail::forward<T>(mat, n0, dt, tape);
                 g.value = w.dot(g.nt);
                 g.d_n0 = detail::reverse<T>(tape, w, dt, detail::pattern_of(mat), g.d_mat);
-                g.d_dt = detail::d_dt_from_d_mat<T>(mat, g.d_mat, dt);
+                g.d_dt = detail::d_dt_from_d_mat<T>(mat, g.d_mat, dt, n0, w);
                 return g;
             }
 
@@ -203,7 +206,8 @@ namespace nis {
         //  - the cleaning between the steps (negative rounding values to 0) is taken as the identity
         //    in the adjoint.
         //
-        // dJ/dflux is 0 for a step with no flux (the spectrum as it is given), use d_scale for it.
+        // dJ/dflux is 0 for a step with no flux (the spectrum as it is given), and for a cooling step when
+        // spectrum_total is 0; use d_scale for them. A step of length 0 is allowed (dJ/ddt is then w . mat^T n).
         // Each step is solved again in the adjoint, so the memory is that of one step.
         template<typename T=double>
         StepsGradient<T> compute_steps_gradient(const core::BasicModel<T>& model,
@@ -266,9 +270,10 @@ namespace nis {
                 core::cram48::detail::Tape tape;
                 core::cram48::detail::forward<T>(mat_s, starts[s], steps[s].dt, tape);
                 Eigen::SparseMatrix<T> d_mat_s;
+                const Eigen::VectorX<T> nbar_end = nbar;
                 nbar = core::cram48::detail::reverse<T>(tape, nbar, steps[s].dt, pattern, d_mat_s);
 
-                g.d_dt[s] = core::cram48::detail::d_dt_from_d_mat<T>(mat_s, d_mat_s, steps[s].dt);
+                g.d_dt[s] = core::cram48::detail::d_dt_from_d_mat<T>(mat_s, d_mat_s, steps[s].dt, starts[s], nbar_end);
                 // mat_s = decay_mat + scale reaction_mat, in the union pattern. The cwiseProduct
                 // with a pattern of 1 takes the entries of d_mat_s in the pattern of that matrix.
                 g.d_decay_mat += d_mat_s.cwiseProduct(core::cram48::detail::pattern_of<T>(decay_mat));
@@ -276,10 +281,9 @@ namespace nis {
                     const Eigen::SparseMatrix<T> d_reaction_s = d_mat_s.cwiseProduct(core::cram48::detail::pattern_of<T>(reaction_mat));
                     g.d_reaction_mat += d_reaction_s * scales[s];
                     g.d_scale[s] = reaction_mat.cwiseProduct(d_reaction_s).sum();
-                    if(steps[s].flux.has_value()){
-                        if(spectrum_total <= T(0)){
-                            throw std::invalid_argument("A step has a flux, so the input needs a spectrum with a total above 0.\n");
-                        }
+                    // a step with a flux above 0 and no spectrum total throws in flux_scale (forward). A cooling
+                    // step with no spectrum total has no flux scale, so its dJ/dflux is left 0 (use d_scale).
+                    if(steps[s].flux.has_value() && (spectrum_total > T(0))){
                         g.d_flux[s] = g.d_scale[s] * T(1e-4) / spectrum_total;
                     }
                 }
