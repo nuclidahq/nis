@@ -26,8 +26,8 @@ The nuclear data is not in the package. Get it with the script in this repositor
 ```bash
 git clone https://github.com/nuclidahq/nis
 cd nis
-python3 processing/process.py decay jeff311     # data/jeff311.dec, the decay data
-python3 processing/process.py yields jeff311    # data/jeff311.nfy, the fission yields
+python3 processing/process.py decay jeff4     # data/jeff4.dec, the decay data
+python3 processing/process.py yields jeff4    # data/jeff4.nfy, the fission yields
 ```
 
 For neutron cross sections and other libraries, see [Nuclear data](#nuclear-data).
@@ -40,7 +40,7 @@ Start with 1000 Bq of Rn-222 and calculate its daughters for 4 hours:
 import pynis as nis
 
 core = nis.core
-decay_data = core.decay_data_from_file("data/jeff311.dec")
+decay_data = core.decay_data_from_file("data/jeff4.dec")
 decay_mat = core.decay_mat(decay_data)
 
 rn222 = decay_data[nis.zai.get_from_name("Rn222")]
