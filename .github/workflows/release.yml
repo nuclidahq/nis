@@ -1,5 +1,5 @@
 # Builds the nis programs and the pynis wheels for Linux, Windows and macOS.
-# Push a tag (for example v1.0.0) to make a GitHub release with them. The tag must match .VERSION.
+# Push a tag (for example v1.0.0) to make a GitHub release with them, and to put the wheels on PyPI (nispy). The tag must match .VERSION.
 # Run it by hand (workflow_dispatch) to check the builds without a release.
 name: release
 
@@ -168,3 +168,23 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "NIS ${{ needs.version.outputs.version }}" \
             --generate-notes
+
+  # trusted publishing (OIDC), no token
+  pypi:
+    name: PyPI
+    if: github.ref_type == 'tag'
+    needs: [version, wheels]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/nispy/${{ needs.version.outputs.version }}
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          path: dist
+          merge-multiple: true
+
+      - uses: pypa/gh-action-pypi-publish@release/v1

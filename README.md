@@ -1,8 +1,79 @@
 # NIS
 
+**Nuclear Inventory Simulator.** NIS calculates how the nuclides in a material change with radioactive decay,
+neutron irradiation and fission. It gives the atoms, the activity (Bq) and the decay heat (W) of each nuclide
+after each time step.
 
-Nuclear Inventory Simulator
+![The fission products of U-235 on the chart of the nuclides, from 1 second to 1000 years](docs/images/fission_burst_chart.gif)
 
+## Install
+
+```bash
+pip install nispy
+```
+
+```python
+import pynis as nis
+```
+
+There are wheels for Linux, macOS and Windows, for Python 3.12 and later.
+The command-line program `nis` is on the [releases page](https://github.com/nuclidahq/nis/releases).
+
+## Get the nuclear data
+
+The nuclear data is not in the package. Get it with the script in this repository (it needs only Python):
+
+```bash
+git clone https://github.com/nuclidahq/nis
+cd nis
+python3 processing/process.py decay jeff311     # data/jeff311.dec, the decay data
+python3 processing/process.py yields jeff311    # data/jeff311.nfy, the fission yields
+```
+
+For neutron cross sections and other libraries, see [Nuclear data](#nuclear-data).
+
+## Example: a decay chain
+
+Start with 1000 Bq of Rn-222 and calculate its daughters for 4 hours:
+
+```python
+import pynis as nis
+
+core = nis.core
+decay_data = core.decay_data_from_file("data/jeff311.dec")
+decay_mat = core.decay_mat(decay_data)
+
+rn222 = decay_data[nis.zai.get_from_name("Rn222")]
+model = core.BasicModel()
+model.nuclides = {"Rn222": 1000.0/rn222.decay_constant}     # atoms
+model.steps = [core.TimeStep(120.0) for _ in range(120)]     # 120 steps of 2 minutes
+results = core.compute_steps(model, decay_mat)
+
+print(results[-1].nuclides["Pb214"])                          # atoms of Pb214 after 4 hours
+```
+
+![The activity of Rn-222 and its daughters](docs/images/radon_chain.png)
+
+The full script with the plot: [examples/python/radon_chain.py](examples/python/radon_chain.py).
+
+## Example: fission products
+
+Start with the fission products of 10<sup>20</sup> fissions of U-235, then let them decay for 1000 years.
+NIS follows almost 1000 nuclides. Their decay heat agrees with the Way-Wigner approximation:
+
+![The decay heat of the U-235 fission products](docs/images/fission_burst_heat.png)
+
+The animation at the top of this page comes from the same calculation.
+The script: [examples/python/fission_burst.py](examples/python/fission_burst.py).
+
+## More
+
+- [examples/python/tritium_decay.py](examples/python/tritium_decay.py): decay data made by hand, no data files.
+- [Neutron activation](#example) and [fission yields](#fission-yields) with the `nis` program.
+- [Change the nuclear data](#change-the-nuclear-data-python-api) in Python, and solve irradiation and cooling steps.
+- [Benchmarks](#benchmarks) against measurements.
+
+# For developers
 
 ## Dependencies
 
@@ -46,7 +117,7 @@ into the folder `.venv` of this project. You do not run CMake, and you do not se
     ```
 
     `uv sync` builds `pynis` again when a file in `src/` (`.cpp`, `.hpp`, `CMakeLists.txt`) changes, or `pyproject.toml`.
-    To make it build again in all cases: `uv sync --reinstall-package pynis`.
+    To make it build again in all cases: `uv sync --reinstall-package nispy`.
     `uv sync` does not build the `nis` program (`build/bin/nis`) or the C++ tests. For them, use CMake (Way 2).
 
 2. Run python with `uv run`:
@@ -467,6 +538,13 @@ The tag must match `.VERSION`. The release has:
   and macOS (arm64, x86_64),
 - the `pynis` wheels for CPython 3.12 to 3.15 on the same platforms (see `[tool.cibuildwheel]` in `pyproject.toml`),
 - `SHA256SUMS.txt`.
+
+The same wheels go to PyPI, as the package `nispy`:
+
+```bash
+pip install nispy
+python -c "import pynis"
+```
 
 To make a release, change `.VERSION`, merge to `main`, then tag `main`:
 

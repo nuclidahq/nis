@@ -3,7 +3,7 @@ requires = ["scikit-build-core>=0.10", "pybind11>=3"]
 build-backend = "scikit_build_core.build"
 
 [project]
-name = "pynis"
+name = "nispy"
 description = "Python bindings for NIS, a nuclear inventory solver"
 readme = "README.md"
 requires-python = ">=3.9"
