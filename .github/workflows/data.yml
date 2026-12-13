@@ -1,0 +1,114 @@
+# Makes the NIS data files from the files of the publishers (the NEA and the NNDC) with processing/process.py,
+# and puts them on a GitHub release (data-v1, data-v2, ...) for nispy.data.download.
+# Run it by hand with the tag of the data release, which must be DATA_RELEASE in src/python/nispy/_data.py.
+# Without "publish", the files are only artifacts of the run, to check them.
+name: data
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The tag of the data release, for example data-v1"
+        required: true
+      publish:
+        description: "Make the GitHub release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must be DATA_RELEASE of nispy
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          release=$(sed -n 's/^DATA_RELEASE = "\(.*\)"/\1/p' src/python/nispy/_data.py)
+          if [[ "$TAG" != "$release" ]]; then
+            echo "::error::The tag $TAG is not DATA_RELEASE ($release) of src/python/nispy/_data.py."
+            exit 1
+          fi
+
+  decay:
+    name: Decay data and fission yields
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and make the files
+        run: |
+          python3 processing/process.py decay jeff4 jeff311 endfbvii1 endfbviii0 --data out
+          python3 processing/process.py yields jeff4 jeff311 --data out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: decay
+          path: out/*
+
+  reactions:
+    name: JEFF-4.0 cross sections
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get gfortran
+        run: sudo apt-get update -q && sudo apt-get install -y -q gfortran
+
+      - name: Cache rustjoy and PREPRO
+        id: tools
+        uses: actions/cache@v4
+        with:
+          path: processing/tools
+          key: tools-${{ runner.os }}-${{ hashFiles('processing/nisdata/tools.py') }}
+
+      - name: Build rustjoy and PREPRO
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: python3 processing/process.py tools -j 4
+
+      - name: Process the nuclides (about 15 minutes)
+        run: python3 processing/process.py reactions jeff4 --output out/jeff4.reac --progress plain -j 4
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reactions
+          path: out/jeff4.reac
+
+  release:
+    name: Data release
+    needs: [decay, reactions]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Pack
+        working-directory: out
+        run: |
+          for f in *; do xz -T0 -9 "$f"; done
+          sha256sum *.xz > SHA256SUMS
+          ls -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: data-release
+          path: out/*
+
+      - name: Make the GitHub release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: >-
+          gh release create "$TAG" out/* --target "$GITHUB_SHA" --latest=false
+          --title "Nuclear data $TAG" --notes-file processing/data_release.md
