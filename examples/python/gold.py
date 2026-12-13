@@ -130,8 +130,9 @@ def check_gradient(problem, spectrum):
             fd = (problem.value(up) - problem.value(down))/(2*h)
         else:
             fd = (problem.value(up) - problem.value(down))/h
+        ratio = f"ratio {g.d_spectrum[k]/fd:.8f}" if fd != 0.0 else "(the finite difference is 0)"
         print(f"  group {k:2d} ({BOUNDS[k]:.2e} - {BOUNDS[k+1]:.2e} eV): adjoint {g.d_spectrum[k]: .6e}, "
-              f"finite difference {fd: .6e}, ratio {g.d_spectrum[k]/fd:.8f}")
+              f"finite difference {fd: .6e}, {ratio}")
 
 
 def gold_mg(atoms):
@@ -172,6 +173,9 @@ def sensitivities(problem, spectrum, top=10):
     """(dJ/J)/(dsigma/sigma) for each cross section, all groups together: the % change of the gold for 1 % more
     of that cross section"""
     g = problem.gradient(spectrum)
+    if g.steps.value == 0.0:
+        print("Sensitivity of the gold made to each cross section: no gold is made, so there is no relative change.")
+        return
     rows = []
     for xs, d in zip(problem.reaction_data, g.d_xs_values):
         s = float(np.dot(d, xs.values))/g.steps.value

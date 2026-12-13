@@ -172,8 +172,10 @@ namespace nis {
         // d_reaction_mat holds dJ/dR. An entry that is not in d_reaction_mat is taken as 0, so give it the pattern of
         // reaction_matrix_pattern, else the gradient misses the reactions with a rate of 0 in this spectrum.
         // The matrix is linear in the spectrum and the cross sections, except for the split of a reaction into its
-        // residual states (split_rate_by_state). The gradient is exact for that too. Where a rate is exactly 0 (a
-        // kink), it is the gradient for a small increase of the rate.
+        // residual states (split_rate_by_state). The gradient is exact for that too. Where all the MF=10 state rates of a
+        // reaction are 0 (a kink), the gradient is one-sided, for more flux in one group (d_spectrum, with the MF=10
+        // fractions of that group) or a larger value of one cross section (d_xs_values). Where that change makes the
+        // split jump (the ground state in the MF=10 data and a total rate above 0), the jump is left out.
         ReactionGradient reaction_matrix_gradient(const ReactionData& reaction_data,
                                                   const core::Spectrum<double>& in_spectrum,
                                                   const Eigen::SparseMatrix<double>& d_reaction_mat,
