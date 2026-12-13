@@ -231,8 +231,53 @@ TEST_CASE( "CRAM48 gradient: bad input" ) {
                        std::invalid_argument );
     REQUIRE_THROWS_AS( core::cram48::solve_with_gradient<double>(mat, Eigen::VectorX<double>::Ones(2), 1.0, Eigen::VectorX<double>::Ones(2)),
                        std::invalid_argument );
-    REQUIRE_THROWS_AS( core::cram48::solve_with_gradient<double>(mat, network_n0(), 0.0, network_weights()),
-                       std::invalid_argument );
+}
+
+TEST_CASE( "CRAM48 gradient: a solve of length 0" ) {
+    // n(0) = n0, so dJ/dn0 = w and dJ/dmat = 0, and dJ/ddt = w . (mat^T n0) (the limit of the equation)
+    const auto mat = network();
+    const auto n0 = network_n0();
+    const auto w = network_weights();
+    const auto g = core::cram48::solve_with_gradient<double>(mat, n0, 0.0, w);
+    for(int i=0; i<NET; ++i){
+        REQUIRE_THAT( g.nt(i), WithinRel(n0(i), 1e-12) );
+        REQUIRE_THAT( g.d_n0(i), WithinRel(w(i), 1e-12) );
+    }
+    REQUIRE( g.d_mat.cwiseAbs().sum() == 0.0 );
+    const double equation = w.dot(Eigen::VectorX<double>(mat.transpose()*n0));
+    REQUIRE_THAT( g.d_dt, WithinRel(equation, 1e-12) );
+    // and the same as a one-sided finite difference from 0 (the largest decay constant is ~1e3/s, so a small step)
+    const double h = 1e-9;
+    REQUIRE_THAT( g.d_dt, WithinRel((weighted(mat, n0, h, w) - weighted(mat, n0, 0.0, w))/h, 1e-3) );
+}
+
+TEST_CASE( "compute_steps_gradient: cooling steps with no spectrum total, and a step of length 0" ) {
+    // compute_steps needs no spectrum total for steps with a flux of 0, and takes steps of length 0
+    core::BasicModel<double> model;
+    model.nuclides = {{"Co59", 1e20}, {"Co60", 1e15}};
+    model.steps = {{86400.0, 0.0}, {0.0, 0.0}, {3600.0, 0.0}};
+    model.dt = 86400.0;
+    const auto results = solver::compute_steps<double>(model, co_decay(), co_reaction(), 0.0, cram);
+    const auto g = solver::compute_steps_gradient<double>(model, co_decay(), co_reaction(), 0.0, unit("Ni60"));
+    REQUIRE_THAT( g.value, WithinRel(final_atoms(results, "Ni60"), 1e-12) );
+    // no spectrum total, so no dJ/dflux; d_scale still tells what a flux would do (Co59 makes more Co60, so more Ni60)
+    for(int s=0; s<3; ++s){
+        REQUIRE( g.d_flux[s] == 0.0 );
+    }
+    REQUIRE( g.d_scale[0] > 0.0 );
+    REQUIRE( g.d_scale[1] == 0.0 );
+    // the step of length 0: dJ/ddt = nbar . (mat^T n), against a one-sided finite difference
+    const auto J = [&](double dt1){
+        core::BasicModel<double> m = model;
+        m.steps[1].dt = dt1;
+        return final_atoms(solver::compute_steps<double>(m, co_decay(), co_reaction(), 0.0, cram), "Ni60");
+    };
+    // (1 h: the change of J must be large against the rounding of the 1e20 Co59 atoms, and lambda h of Co60 is small)
+    const double h = 3600.0;
+    REQUIRE_THAT( g.d_dt[1], WithinRel((J(h) - J(0.0))/h, 1e-4) );
+    // J depends only on the total decay time, so a longer step 1 or step 2 is the same, lambda Co60 at the end
+    REQUIRE_THAT( g.d_dt[1], WithinRel(g.d_dt[2], 1e-9) );
+    REQUIRE_THAT( g.d_dt[1], WithinRel(co60_lambda*final_atoms(results, "Co60"), 1e-9) );
 }
 
 TEST_CASE( "compute_steps_gradient: the result is the same as compute_steps" ) {
