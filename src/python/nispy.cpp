@@ -263,7 +263,7 @@ PYBIND11_MODULE(_nispy, m) {
     )pbdoc"; // optional module docstring
 
     // version
-    m.attr("__version__") = "0.0.1";
+    m.attr("__version__") = NISPY_VERSION;
 
     py::module m_core = m.def_submodule("core");
 

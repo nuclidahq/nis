@@ -13,6 +13,8 @@ endif()
 
 link_directories (${NIS_BUILD_DIR}/lib)
 target_link_libraries(${NIS_PY_NAME} PRIVATE pybind11::module ${NIS_LIB_NAME})
+# the version of .VERSION, for nispy.__version__
+target_compile_definitions(${NIS_PY_NAME} PRIVATE NISPY_VERSION="${NIS_PROJECT_VERSION}")
 
 set_target_properties(${NIS_PY_NAME}
                       PROPERTIES OUTPUT_NAME ${NIS_PY_NAME}

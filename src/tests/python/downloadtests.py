@@ -75,3 +75,8 @@ class DownloadDataTests(unittest.TestCase):
         self.assertTrue(callable(nis.core.decay_mat))
         self.assertEqual(nis.zai.get_from_name("Co60"), 270600)
         self.assertGreater(len(nis.data.ALL_ZAIS()), 1000)
+
+    def test_the_version(self) -> None:
+        # the version of the package is the version in .VERSION
+        version = (Path(__file__).parents[3] / ".VERSION").read_text().strip()
+        self.assertEqual(nis.__version__, version)
