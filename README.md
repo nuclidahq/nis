@@ -379,6 +379,46 @@ results = core.compute_steps(model, decay_mat, reaction_mat)   # no reaction_mat
 The flux of a step scales the reaction matrix by `flux_scale(step, spectrum_total)`. By default, `spectrum_total` is the total of
 `model.spectrum`. You can also give `spectrum_total` and `solver` (default `solver_cram48`).
 
+### Gradients (adjoint method)
+
+`compute_model_gradient` solves the same steps, and gives the gradient of one result `J = weights . n(end)`
+with respect to all the inputs. It uses one forward and one adjoint solve for each step, so the cost does not
+depend on the number of inputs. The inputs are the atoms at the start, the length and the flux of each step,
+the flux in each group of the spectrum, each cross section value and the decay matrix entries.
+Choose the weights for your result: `vector_from_inventory({"Au197": 1.0})` gives the atoms of Au197.
+Decay constant times decay energy gives the decay heat.
+
+```python
+weights = core.vector_from_inventory({"Au197": 1.0})
+g = core.compute_model_gradient(model, decay_mat, reaction_data, weights, fission_yields=None)
+g.steps.value          # J
+g.steps.d_n0           # dJ/d(atoms at the start), for each nuclide
+g.steps.d_flux         # dJ/d(flux) of each step (n/m^2/s), cooling steps too
+g.steps.d_dt           # dJ/d(length) of each step (s)
+g.d_spectrum           # dJ/d(flux) of each group of model.spectrum
+g.d_xs_values[i]       # dJ/d(values) of reaction_data[i], in 1/barn
+```
+
+- The gradient is of the CRAM48 result itself, so it agrees with a finite difference to the rounding error.
+- A step with a flux normalises the spectrum, so only its shape matters: `g.d_spectrum` includes that.
+- `compute_steps_gradient` (with a reaction matrix) and `solver_cram48_gradient` (one solve) are the lower levels.
+- C++: [src/nis/cram_adjoint.hpp](src/nis/cram_adjoint.hpp) and [src/nis/gradient.hpp](src/nis/gradient.hpp).
+
+Example: [examples/python/gold.py](examples/python/gold.py) finds the neutron spectrum that makes the most stable
+gold (Au197) from 1 kg of natural mercury, with an optimiser and `g.d_spectrum`. Then it gives the sensitivity
+of the gold to each cross section. It needs JEFF-4.0 decay data and the Hg, Au and Pt cross sections (the commands
+are in the file). With 1e18 n/m²/s for 30 days and 30 days of cooling, the result is:
+
+| Spectrum | Au197 (mg) |
+| --- | --- |
+| Thermal (Maxwellian) | 747 |
+| Fission (Watt) | 0.27 |
+| D-T 14 MeV | 63 |
+| Optimised (79 % at 14–20 MeV, 21 % at 3e-5–1e-4 eV) | 1380 |
+
+The optimiser needs 44 model runs (19 s). The optimised spectrum uses both routes: Hg196 (n,γ) with slow neutrons and
+Hg198 (n,2n) with fast neutrons, and it keeps Au197 (n,γ) low.
+
 For a full example that needs no data files, see [examples/python/tritium_decay.py](examples/python/tritium_decay.py).
 It makes the H3 decay data by hand, then gives the inventory, activity and decay heat for 5 half-lives:
 
@@ -432,6 +472,7 @@ The tests:
 | [crosssectiontests.py](src/tests/python/crosssectiontests.py) | the `cross_section` quantity (with the fast decays, B10 -> Be8 -> 2 He4), the IRDFF-II converter, the 87 IRDFF-II cases load; regression against [nis_reference.csv](benchmarks/irdff2/results/nis_reference.csv) | the engine and regression tests: decay and reaction data |
 | [fissionheattests.py](src/tests/python/fissionheattests.py) | the fission decay heat benchmark: the 44 cases load, the reference has all of them; regression against [nis_reference.csv](benchmarks/fission_decay_heat/results/nis_reference.csv) and C/E limits | the regression: decay data and the yield files |
 | [nisprogramtests.py](src/tests/python/nisprogramtests.py) (slow) | the `nis` program: 3 FNS decks give the same as the reference, decay only steps, errors for bad input | decay and reaction data, the `nis` program |
+| [gradienttests.py](src/tests/python/gradienttests.py) | the gradients (one CRAM48 solve, the steps, the spectrum, the cross sections, the flux and the step length) against finite differences, and the gold example (gradient and optimiser) | nothing |
 
 "Decay data", "reaction data" and "the yield files" are the files in `data/` from
 `python3 processing/process.py bootstrap` (see [Nuclear data](#nuclear-data)). A test that needs a file that is not there
