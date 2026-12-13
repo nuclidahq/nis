@@ -340,7 +340,9 @@ namespace {
             .def_readwrite("budget_size", &u::Options::budget_size)
             .def_readwrite("budget_nuclides", &u::Options::budget_nuclides)
             .def_readwrite("samples", &u::Options::samples)
-            .def_readwrite("seed", &u::Options::seed)
+            .def_readwrite("seed", &u::Options::seed,
+                           "the seed of the random numbers. None (the default) is a random seed, so each run has other "
+                           "samples: UncertaintyResult.seed is the seed that is used, give it here to repeat a run")
             .def_readwrite("sampling", &u::Options::sampling,
                            "lhs (Latin hypercube), random, or sobol (a scrambled Sobol sequence, needs scipy; use a power "
                            "of 2 for the number of samples)")
@@ -392,6 +394,9 @@ namespace {
         py::class_<u::UncertaintyResult>(m, "UncertaintyResult")
             .def_readonly("method", &u::UncertaintyResult::method)
             .def_readonly("samples", &u::UncertaintyResult::samples)
+            .def_readonly("seed", &u::UncertaintyResult::seed,
+                          "Monte Carlo: the seed of the samples (options.seed, or the random seed), to repeat the run. "
+                          "None for normal_samples and for the linear method")
             .def_readonly("parameters", &u::UncertaintyResult::parameters)
             .def_readonly("steps", &u::UncertaintyResult::steps)
             .def_readonly("warnings", &u::UncertaintyResult::warnings,
@@ -445,12 +450,14 @@ namespace {
                       return u::propagate_monte_carlo(model, nuclear_data, options, normal_samples.value());
                   }
                   if(options.sampling == "sobol"){
-                      const unsigned long long seed = options.seed;
+                      u::Options sobol_options = options;
+                      const unsigned long long seed = options.seed.has_value() ? options.seed.value() : u::random_seed();
+                      sobol_options.seed = seed;
                       const u::NormalSampler sobol = [seed](int samples, int parameters){
                           py::gil_scoped_acquire acquire;
                           return _sobol_normal_samples(samples, parameters, py::cast(seed)).cast<Eigen::MatrixXd>();
                       };
-                      return u::propagate_monte_carlo(model, nuclear_data, options, sobol);
+                      return u::propagate_monte_carlo(model, nuclear_data, sobol_options, sobol);
                   }
                   return u::propagate_monte_carlo(model, nuclear_data, options);
               }, py::arg("model"), py::arg("decay_data"), py::arg("reaction_data") = nullptr,
@@ -461,7 +468,8 @@ namespace {
                   Monte Carlo uncertainty propagation with correlated lognormal parameters (the mean of each is its
                   nominal value). options.samples samples of options.sampling (Latin hypercube by default, or random,
                   or sobol), or give normal_samples: one row for each sample and one column for each parameter of
-                  uncertain_parameters, standard normal. The std_error of the results is for independent samples: for
+                  uncertain_parameters, standard normal. With no options.seed the seed is random (result.seed is
+                  the seed, to repeat the run). The std_error of the results is for independent samples: for
                   lhs it is an upper limit, for sobol it does not apply (use independent repeats with other seeds).
               )pbdoc");
 

@@ -53,7 +53,8 @@ class Uncertainty:
     # "linear" or "monte-carlo"
     method: str = "linear"
     samples: int = 500
-    seed: int = 1
+    # None: a random seed for each case (bench.py gives one random seed for all the cases)
+    seed: int = None
     # relative standard deviation of the flux of all the irradiation steps
     flux: float = 0.0
     # relative standard deviation of each reaction that is not in reaction_file
@@ -426,7 +427,9 @@ def uncertainty_section(uncertainty: Uncertainty, jobs: int = 1) -> str:
               f"    default_reaction {uncertainty.default_reaction!r}",
               f"    threads {1 if jobs > 1 else uncertainty.threads}"]
     if uncertainty.method == "monte-carlo":
-        lines += [f"    samples {uncertainty.samples}", f"    seed {uncertainty.seed}"]
+        lines += [f"    samples {uncertainty.samples}"]
+        if uncertainty.seed is not None:
+            lines += [f"    seed {uncertainty.seed}"]
     if uncertainty.reaction_file:
         lines += ["    reaction " + " ".join(fields) for fields in _csv_reactions(uncertainty.reaction_file)]
     return "\n".join(lines) + "\n"

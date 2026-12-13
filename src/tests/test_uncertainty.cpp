@@ -75,7 +75,10 @@ TEST_CASE("monte carlo: lognormal half-life", "[uncertainty]"){
     const uncertainty::NuclearData nuclear_data{&decay};
     uncertainty::Options options;
     options.samples = 4000;
+    // a fixed seed, so the test always has the same samples
+    options.seed = 1;
     const auto result = uncertainty::propagate_monte_carlo(model, nuclear_data, options);
+    REQUIRE(result.seed == 1ULL);
     const auto& h3 = result.steps.at(0).nuclides.at("H3");
     // the exact moments: N0 exp(-4 ln2/f), log f normal with variance s2 and mean -s2/2 (Gauss-Hermite)
     const double s2 = std::log1p(relative*relative);

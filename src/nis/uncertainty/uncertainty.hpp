@@ -6,6 +6,7 @@
 #include <istream>
 #include <limits>
 #include <map>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -109,7 +110,9 @@ namespace nis {
 
             // Monte Carlo
             int samples = 500;
-            unsigned long long seed = 1;
+            // the seed of the random numbers. Empty (the default): a random seed (random_seed), so each run has
+            // other samples. The seed that is used is UncertaintyResult::seed: give it here to repeat a run.
+            std::optional<unsigned long long> seed;
             // "lhs" (Latin hypercube) or "random" ("sobol" is only in Python: see the NormalSampler overload)
             std::string sampling = "lhs";
             // 0 uses all the cores. More threads than cores are not used.
@@ -179,6 +182,9 @@ namespace nis {
             // "linear" or "monte_carlo"
             std::string method;
             int samples = 0;
+            // Monte Carlo: the seed of the samples (Options::seed, or the random seed); empty for samples that are
+            // given (normal_samples), and for the linear method
+            std::optional<unsigned long long> seed;
             std::vector<ParameterInfo> parameters;
             // one for each step of the model
             std::vector<StepUncertainty> steps;
@@ -217,6 +223,9 @@ namespace nis {
                                                 const NuclearData& nuclear_data,
                                                 const Options& options,
                                                 const Eigen::MatrixXd& normal_samples);
+
+        // a random seed for Monte Carlo (from std::random_device)
+        unsigned long long random_seed();
 
         // the inverse of the standard normal cumulative distribution, for 0 < p < 1
         double normal_quantile(double p);

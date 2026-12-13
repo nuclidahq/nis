@@ -79,7 +79,8 @@ namespace {
         options.threshold = threshold;
         options.budget_size = input.budget.value_or(0);
         options.samples = input.samples.value_or(options.samples);
-        options.seed = input.seed.value_or(options.seed);
+        // empty: a random seed, which the output gives
+        options.seed = input.seed;
         options.sampling = input.sampling.value_or(options.sampling);
         options.threads = input.threads.value_or(options.threads);
         return options;
@@ -180,6 +181,10 @@ namespace {
         std::cout << "uncertainty\n    method " << result.method << "\n    parameters " << result.parameters.size() << "\n";
         if(result.method == "monte_carlo"){
             std::cout << "    samples " << result.samples << "\n";
+            if(result.seed.has_value()){
+                // give it in the uncertainty section to repeat the run
+                std::cout << "    seed " << result.seed.value() << "\n";
+            }
         }
         double time = 0.0;
         for(std::size_t i = 0; i < steps.size(); ++i){

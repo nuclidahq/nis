@@ -406,6 +406,8 @@ class MonteCarloTests(unittest.TestCase):
         model.steps = [core.TimeStep(4 * half_life)]
         options = unc.Options()
         options.samples = 4000
+        # a fixed seed, so the test always has the same samples
+        options.seed = 1
         result = unc.propagate_monte_carlo(model, data, options=options)
         estimate = result.steps[0].nuclides["H3"]
         # the exact moments of N = N0 exp(-ln2 t/(T f)), f lognormal with mean 1 and relative std 0.2
@@ -431,6 +433,7 @@ class MonteCarloTests(unittest.TestCase):
                            unc.ReactionCovariance(g, n2n, [], np.array([[rho * 0.03 * 0.08]]))]
             options = unc.Options()
             options.samples = 4000
+            options.seed = 1
             linear = unc.propagate_linear(model, decay, reactions, reaction_covariances=covariances, options=options)
             mc = unc.propagate_monte_carlo(model, decay, reactions, reaction_covariances=covariances, options=options)
             for name in ("Co59", "Co60", "Co58"):
@@ -443,9 +446,11 @@ class MonteCarloTests(unittest.TestCase):
         options.default_reaction_uncertainty = 0.05
         options.samples = 512
         options.sampling = "sobol"
+        options.seed = 1
         linear = unc.propagate_linear(model, decay, reactions, options=options)
         mc = unc.propagate_monte_carlo(model, decay, reactions, options=options)
         self.assertEqual(mc.samples, 512)
+        self.assertEqual(mc.seed, 1)
         lin, est = linear.steps[0].nuclides["Co60"], mc.steps[0].nuclides["Co60"]
         self.assertLess(abs(est.std / lin.std - 1.0), 0.02)
 
@@ -529,6 +534,31 @@ def co59_problem(mts=(102, 16)):
     return model, core.DecayData(), reactions
 
 
+class SeedTests(unittest.TestCase):
+    def test_a_random_seed_by_default(self) -> None:
+        """with no seed each run has other samples, and the seed of the result repeats a run"""
+        model, data = thorium_model(), thorium_chain()
+        options = unc.Options()
+        options.samples = 8
+        self.assertIsNone(options.seed)
+        for sampling in ("lhs", "random"):
+            options.sampling = sampling
+            first, second = (unc.propagate_monte_carlo(model, data, options=options) for _ in range(2))
+            self.assertIsNotNone(first.seed)
+            self.assertNotEqual(first.seed, second.seed)
+            self.assertNotEqual(first.steps[-1].activity.std, second.steps[-1].activity.std)
+            options.seed = first.seed
+            again = unc.propagate_monte_carlo(model, data, options=options)
+            self.assertEqual(again.seed, first.seed)
+            self.assertEqual(again.steps[-1].activity.std, first.steps[-1].activity.std)
+            options.seed = None
+        # no seed for the linear method and for samples that are given
+        self.assertIsNone(unc.propagate_linear(model, data, options=options).seed)
+        n_params = len(unc.uncertain_parameters(model, data, options=options))
+        given = unc.propagate_monte_carlo(model, data, options=options, normal_samples=np.zeros((2, n_params)))
+        self.assertIsNone(given.seed)
+
+
 class ThresholdTests(unittest.TestCase):
     def test_a_nuclide_at_the_threshold_is_in_the_results(self) -> None:
         # as core.filter_nuclides (the values only results): the nuclides with the threshold or more atoms
@@ -536,6 +566,8 @@ class ThresholdTests(unittest.TestCase):
         for propagate in (unc.propagate_linear, unc.propagate_monte_carlo):
             options = unc.Options()
             options.samples = 4
+            # the same samples in each run
+            options.seed = 1
             name, estimate = next(iter(propagate(model, data, options=options).steps[-1].nuclides.items()))
             options.threshold = estimate.value
             self.assertIn(name, propagate(model, data, options=options).steps[-1].nuclides, msg=propagate.__name__)
@@ -705,6 +737,19 @@ class ProgramTests(unittest.TestCase):
                          values.findall(none.stdout.split("step 1", 1)[1]))
         self.assertTrue(all(len(line.split()) == 2 for line in none.stdout.splitlines() if line.startswith("    ")))
 
+    @unittest.skipUnless(NIS_BIN.exists(), f"needs the nis program ({NIS_BIN}), build it with CMake or give NIS_BIN")
+    def test_nis_program_seed(self) -> None:
+        import re
+        section = "    method monte-carlo\n    samples 4\n    reaction Co59 107 0.1\n"
+        # no seed: a random seed, which the output gives, and the same seed gives the same results
+        first = self.run_deck(section)
+        self.assertEqual(first.returncode, 0, msg=first.stderr)
+        seed = re.search(r"^    samples 4\n    seed (\d+)$", first.stdout, re.MULTILINE).group(1)
+        again = self.run_deck(section + f"    seed {seed}\n")
+        self.assertEqual(again.returncode, 0, msg=again.stderr)
+        self.assertEqual(again.stdout, first.stdout)
+        self.assertNotEqual(self.run_deck(section).stdout, first.stdout)
+
     def test_engine_reaction_csv(self) -> None:
         import tempfile
         from nisbench.engines import _csv_reactions, _deck_error
@@ -718,6 +763,10 @@ class ProgramTests(unittest.TestCase):
                 path.write_text(line + "\n")
                 with self.assertRaisesRegex(ValueError, "line 1: a field is empty or has a space"):
                     _csv_reactions(path)
+        # the seed only if it is given (no seed: the nis program uses a random seed)
+        from nisbench.engines import Uncertainty, uncertainty_section
+        self.assertNotIn("seed", uncertainty_section(Uncertainty(method="monte-carlo")))
+        self.assertIn("    seed 7\n", uncertainty_section(Uncertainty(method="monte-carlo", seed=7)))
         # the deck of the engine is temporary, so the error has the text of the line
         self.assertEqual(_deck_error("input line 2: give reaction", "dt 1\n    reaction Co59 102\n"),
                          "input line 2 (reaction Co59 102): give reaction")

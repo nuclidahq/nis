@@ -63,12 +63,12 @@ namespace nis {
                 return (static_cast<double>(rng() >> 11) + 0.5)*(1.0/9007199254740992.0);
             }
 
-            Eigen::MatrixXd _normal_samples(const Options& options, int n_params){
+            Eigen::MatrixXd _normal_samples(const Options& options, int n_params, unsigned long long seed){
                 const int n = options.samples;
                 if(n < 2){
                     throw std::invalid_argument("Monte Carlo needs at least 2 samples");
                 }
-                std::mt19937_64 rng(options.seed);
+                std::mt19937_64 rng(seed);
                 Eigen::MatrixXd z(n, n_params);
                 if(options.sampling == "random"){
                     for(int j = 0; j < n_params; ++j){
@@ -406,11 +406,20 @@ namespace nis {
             }
         }
 
+        unsigned long long random_seed(){
+            std::random_device device;
+            return (static_cast<unsigned long long>(device()) << 32) ^ static_cast<unsigned long long>(device());
+        }
+
         UncertaintyResult propagate_monte_carlo(const core::BasicModel<double>& model,
                                                 const NuclearData& nuclear_data,
                                                 const Options& options){
             const detail::Setup setup = detail::make_setup(model, nuclear_data, options);
-            return _run(setup, model, options, _normal_samples(options, static_cast<int>(setup.parameters.size())));
+            const unsigned long long seed = options.seed.has_value() ? options.seed.value() : random_seed();
+            UncertaintyResult result = _run(setup, model, options,
+                                            _normal_samples(options, static_cast<int>(setup.parameters.size()), seed));
+            result.seed = seed;
+            return result;
         }
 
         UncertaintyResult propagate_monte_carlo(const core::BasicModel<double>& model,
@@ -426,7 +435,10 @@ namespace nis {
                 throw std::invalid_argument("The sampler must give " + std::to_string(options.samples) + " samples, not "
                                             + std::to_string(z.rows()));
             }
-            return _run(setup, model, options, z);
+            UncertaintyResult result = _run(setup, model, options, z);
+            // the seed of the sampler, if it has one
+            result.seed = options.seed;
+            return result;
         }
 
         UncertaintyResult propagate_monte_carlo(const core::BasicModel<double>& model,

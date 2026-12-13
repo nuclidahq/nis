@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <map>
 
 #include <Eigen/Core>
@@ -234,6 +235,10 @@ TEST_CASE( "Input with an uncertainty section that is not correct", "[input][unc
     REQUIRE_THROWS_WITH( read("    samples 2.5\n"), ContainsSubstring("whole number") );
     REQUIRE_THROWS_WITH( read("    budget -1\n"), ContainsSubstring("whole number") );
     REQUIRE_THROWS_WITH( read("    seed\n"), ContainsSubstring("seed needs one value") );
+    // all the 64 bit seeds, and no larger one
+    REQUIRE( read("    seed 18446744073709551615\n").uncertainty.seed == std::numeric_limits<unsigned long long>::max() );
+    REQUIRE_THROWS_WITH( read("    seed 18446744073709551616\n"), ContainsSubstring("seed must be a whole number") );
+    REQUIRE_THROWS_WITH( read("    seed 100000000000000000000\n"), ContainsSubstring("seed must be a whole number") );
     REQUIRE_THROWS_WITH( read("    method linear\n    method none\n"), ContainsSubstring("input line 8: method is given two times") );
     REQUIRE_THROWS_WITH( read("    method linear\n\nuncertainty\n"), ContainsSubstring("uncertainty section is given two times") );
     // the reaction lines are checked by the uncertainty library (uncertainty::reaction_uncertainties)

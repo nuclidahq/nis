@@ -43,9 +43,18 @@ namespace nis{
                 inline unsigned long long whole_number(const std::string& text, const std::string& where,
                                                        const std::string& key, unsigned long long low,
                                                        unsigned long long high){
-                    const bool digits = !text.empty() && (text.size() <= 19) &&
-                                        (text.find_first_not_of("0123456789") == std::string::npos);
-                    const unsigned long long value = digits ? std::stoull(text) : 0;
+                    // up to 20 digits (the largest 64 bit number); std::stoull throws for a larger number
+                    bool digits = !text.empty() && (text.size() <= 20) &&
+                                  (text.find_first_not_of("0123456789") == std::string::npos);
+                    unsigned long long value = 0;
+                    if(digits){
+                        try{
+                            value = std::stoull(text);
+                        }
+                        catch(const std::out_of_range&){
+                            digits = false;
+                        }
+                    }
                     if(!digits || (value < low) || (value > high)){
                         throw std::invalid_argument(where + key + " must be a whole number from " + std::to_string(low) +
                                                     " to " + std::to_string(high) + ", not " + text);

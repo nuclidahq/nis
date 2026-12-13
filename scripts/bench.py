@@ -22,6 +22,7 @@ Examples:
 
 import argparse
 import os
+import random
 import sys
 import time
 from pathlib import Path
@@ -116,7 +117,12 @@ def cmd_run(args) -> int:
 
     uncertainty = None
     if args.uncertainty:
-        uncertainty = Uncertainty(method=args.uncertainty, samples=args.samples, seed=args.seed,
+        seed = args.seed
+        if args.uncertainty == "monte-carlo" and seed is None:
+            # one random seed for all the cases, so that the run can be repeated with --seed
+            seed = random.SystemRandom().randrange(2**63)
+            print(f"monte-carlo seed {seed} (give --seed {seed} to repeat the run)", file=sys.stderr)
+        uncertainty = Uncertainty(method=args.uncertainty, samples=args.samples, seed=seed,
                                   flux=args.flux_uncertainty, default_reaction=args.default_reaction_uncertainty,
                                   reaction_file=args.reaction_uncertainty)
 
@@ -249,7 +255,8 @@ def main() -> int:
                    help="also the uncertainty of the decay heat and the activity from the nuclear data: the column "
                         "'nis uncertainty' (one standard deviation). Not yet for the fission pulses and cross sections")
     p.add_argument("--samples", type=int, default=500, help="the samples of --uncertainty monte-carlo")
-    p.add_argument("--seed", type=int, default=1, help="the seed of --uncertainty monte-carlo")
+    p.add_argument("--seed", type=int, default=None,
+                   help="the seed of --uncertainty monte-carlo (default: a random seed, which bench.py prints)")
     p.add_argument("--flux-uncertainty", type=float, default=0.0,
                    help="the relative standard deviation of the flux, i.e. 0.05 for 5 %%")
     p.add_argument("--reaction-uncertainty", type=Path, default=None,

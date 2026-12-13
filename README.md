@@ -418,7 +418,8 @@ There are two methods. Use both, because each one shows something that the other
   example TENDL reactions over 30 %). It gives the mean, the 2.5 and 97.5 percentiles, and the standard error of the
   standard deviation, so you can see if there are enough samples. The standard error is for independent samples:
   for Latin hypercube samples it is an upper limit, and for Sobol samples it does not apply (compare runs with
-  other seeds).
+  other seeds). With no seed, each run uses a random seed, so each run has other samples. The output gives the
+  seed (`seed` after `samples` in the `nis` output, `result.seed` in pynis): give it to repeat a run exactly.
 
 If the two methods do not agree, the result is not linear in the data. Then use the Monte Carlo result.
 
@@ -450,7 +451,7 @@ uncertainty
     reaction Fe56 5 0.2 Mn54      # MT=4 and MT=5 also need the product
     budget 10                     # linear: the 10 parameters that give the most variance
     samples 1000                  # monte-carlo: the number of samples (default 500)
-    seed 1                        # monte-carlo: the seed of the random numbers
+    seed 1                        # monte-carlo: the seed of the random numbers (default: a random seed)
     sampling lhs                  # monte-carlo: lhs (Latin hypercube, the default) or random
     threads 0                     # the number of threads, 0 (the default) is all the cores that nis can use
                                   # (also the maximum; on Linux, with the CPU affinity and a cgroup CPU quota)
@@ -705,7 +706,8 @@ uv run python scripts/bench.py plot results_jeff4.csv results_tendl2025.csv --su
 **Uncertainties of NIS:** `run --uncertainty linear` (or `monte-carlo`) also gives the standard deviation of each
 decay heat and activity from the nuclear data (see [Uncertainties](#uncertainties)), in the column `nis uncertainty`.
 Its options are `--reaction-uncertainty` (a CSV file), `--default-reaction-uncertainty`,
-`--flux-uncertainty`, `--samples` and `--seed`. With `--engine nis`, bench.py adds them to the deck as an
+`--flux-uncertainty`, `--samples` and `--seed` (with no `--seed`, bench.py prints the random seed that all the
+cases use). With `--engine nis`, bench.py adds them to the deck as an
 `uncertainty` section (and `method none` with no `--uncertainty`), so the decks in `benchmarks/` stay as they are. `stats` then gives how many points agree with the experiment within
 1 and 2 standard deviations of the difference, sqrt(u_nis^2 + u_exp^2) (about 68 % and 95 % if the uncertainties are
 right), and chi2/N (about 1). `plot` shows the uncertainty of NIS as a band. The fission pulses and the cross sections
