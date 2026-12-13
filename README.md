@@ -21,16 +21,14 @@ The command-line program `nis` is on the [releases page](https://github.com/nucl
 
 ## Get the nuclear data
 
-The nuclear data is not in the package. Get it with the script in this repository (it needs only Python):
+The nuclear data is not in the package. Download it in Python:
 
-```bash
-git clone https://github.com/nuclidahq/nis
-cd nis
-python3 processing/process.py decay jeff4     # data/jeff4.dec, the decay data
-python3 processing/process.py yields jeff4    # data/jeff4.nfy, the fission yields
+```python
+files = nis.data.download("jeff4")    # the JEFF-4.0 decay data and fission yields, once (about 50 MB)
 ```
 
-For neutron cross sections and other libraries, see [Nuclear data](#nuclear-data).
+The files go into `~/.cache/nis` (or the folder in `NIS_DATA`), and the next call uses them again.
+The other libraries are `jeff311`, `endfbvii1` and `endfbviii0`. For neutron cross sections, see [Nuclear data](#nuclear-data).
 
 ## Example: a decay chain
 
@@ -40,7 +38,8 @@ Start with 1000 Bq of Rn-222 and calculate its daughters for 4 hours:
 import pynis as nis
 
 core = nis.core
-decay_data = core.decay_data_from_file("data/jeff4.dec")
+files = nis.data.download("jeff4")
+decay_data = core.decay_data_from_file(files["decay"])
 decay_mat = core.decay_mat(decay_data)
 
 rn222 = decay_data[nis.zai.get_from_name("Rn222")]
