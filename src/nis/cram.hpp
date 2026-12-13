@@ -1,6 +1,7 @@
 #ifndef CRAM_HPP
 #define CRAM_HPP
 
+#include <array>
 #include <complex>
 #include <stdexcept>
 
@@ -79,15 +80,22 @@ namespace nis{
             // a diagonal entry is the pivot if it is at least this fraction of the largest entry in its column
             constexpr Prec_t DIAGONAL_PIVOT_THRESHOLD = 1e-3;
 
-            template<typename T=double>
-            Eigen::VectorX<T> solve(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& n0, double dt){
+            using Matrix = Eigen::SparseMatrix<Coeff_t>;
+            using LU = Eigen::SparseLU<Matrix, Eigen::COLAMDOrdering<int>>;
+
+            // Solves n(t) = exp(M^T dt) n0 and calls visit(i, lu, x) for each pole i after its solve, with the LU
+            // factorisation of (A - theta_i I) and x = (A - theta_i I)^-1 n_{i-1}. The factorisation is only valid
+            // during the call. The derivatives of the solution (uncertainty/linear.cpp) use this, so they use exactly
+            // the same factorisations as the solution.
+            template<typename T, typename Visitor>
+            Eigen::VectorX<T> solve_visiting(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& n0, double dt,
+                                             Visitor&& visit){
                 // the matrix is (parent, daughter), the solver needs (daughter, parent)
-                const Eigen::SparseMatrix<core::cram48::Coeff_t> A_complex = (mat.transpose()*dt).template cast<core::cram48::Coeff_t>();
-                Eigen::SparseMatrix<core::cram48::Coeff_t> I(mat.rows(), mat.cols());
+                const Matrix A_complex = (mat.transpose()*dt).template cast<Coeff_t>();
+                Matrix I(mat.rows(), mat.cols());
                 I.setIdentity();
 
-                // solver
-                Eigen::SparseLU<Eigen::SparseMatrix<core::cram48::Coeff_t>, Eigen::COLAMDOrdering<int> > lu_solver;
+                LU lu_solver;
                 // Use the diagonal as the pivot. Atoms only go from a parent to its daughters, so in the
                 // column of a nuclide (A - theta*I) the diagonal is |lambda*dt + theta| and each other
                 // entry is at most lambda*dt. The diagonal is always at least ~0.8 of the largest entry,
@@ -97,19 +105,12 @@ namespace nis{
                 // (for example As75m, a few atoms, next to 6e21 atoms of As75). That made the result
                 // change with the order of the nuclides and with small changes of dt.
                 lu_solver.setPivotThreshold(DIAGONAL_PIVOT_THRESHOLD);
-                Eigen::SparseMatrix<core::cram48::Coeff_t> A_prime;
-                Eigen::VectorX<core::cram48::Coeff_t> x(mat.cols());
-                core::cram48::Coeff_t alpha, theta;
 
-                Eigen::VectorX<T> nt = n0*core::cram48::ALPHA_0;
-                Eigen::VectorX<core::cram48::Coeff_t> nt_c = nt.template cast<core::cram48::Coeff_t>();
-
+                Eigen::VectorX<T> nt = n0*ALPHA_0;
                 // See page 4 of https://www.osti.gov/servlets/purl/1362192
                 // for implementation
-                for(int i=0;i<core::cram48::N_COEFF;++i){
-                    alpha = core::cram48::ALPHA[i];
-                    theta = core::cram48::THETA[i];
-                    A_prime = A_complex - I*theta;
+                for(int i=0;i<N_COEFF;++i){
+                    Matrix A_prime = A_complex - I*THETA[i];
                     A_prime.makeCompressed();
                     // A - theta*I has the same pattern for all the poles, so the
                     // ordering (analyzePattern) is done one time only
@@ -120,12 +121,17 @@ namespace nis{
                     if(lu_solver.info() != Eigen::ComputationInfo::Success) {
                         throw std::runtime_error("CRAM48: the sparse LU decomposition failed: " + lu_solver.lastErrorMessage());
                     }
-                    x = lu_solver.solve(nt_c);
-                    nt += 2.0*(alpha*x).real();
-                    nt_c = nt.template cast<core::cram48::Coeff_t>();
+                    const Eigen::VectorX<Coeff_t> x = lu_solver.solve(nt.template cast<Coeff_t>().eval());
+                    nt += 2.0*(ALPHA[i]*x).real();
+                    visit(i, static_cast<const LU&>(lu_solver), x);
                 }
 
                 return nt;
+            }
+
+            template<typename T=double>
+            Eigen::VectorX<T> solve(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& n0, double dt){
+                return solve_visiting(mat, n0, dt, [](int, const LU&, const Eigen::VectorX<Coeff_t>&){});
             }
 
         }

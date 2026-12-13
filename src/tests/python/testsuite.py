@@ -18,6 +18,7 @@ from .nucleardatatests import *
 from .stepstests import *
 from .nisprogramtests import *
 from .minidatatests import *
+from .uncertaintytests import *
 
 
 def main():

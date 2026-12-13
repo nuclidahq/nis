@@ -314,6 +314,36 @@ class ResultsTests(unittest.TestCase):
         self.assertEqual([r["nis"] for r in rows], [1.5, 0.5])
         self.assertEqual(with_label, ["NIS (X)", "Other code"])
 
+    def test_uncertainty_column(self) -> None:
+        """the standard deviation of NIS is a column of its own, in the unit of the measurement, not a code"""
+        case = format.parse_case(_small_case())
+        steps = [{"decay_heat": h, "decay_heat_std": 0.1 * h, "beta_heat": 0, "gamma_heat": 0, "alpha_heat": 0,
+                  "activity": 0} for h in (9e-6, 6e-6, 4e-6)]
+        with tempfile.TemporaryDirectory() as directory:
+            paths = []
+            for label in (None, "X"):
+                column = results.nis_column(label)
+                rows = results.case_rows(case, steps, column)
+                self.assertEqual([float(r[results.uncertainty_column(column)]) for r in rows], [0.3, 0.2])
+                paths.append(Path(directory) / f"{label}.csv")
+                results.write_results(paths[-1], rows, results.calculation_names([case]), column)
+            with open(paths[1]) as f:
+                self.assertIn("nis (X),nis (X) uncertainty,Other code", f.readline())
+            rows, calculations, _ = results.read_runs(paths)
+        self.assertEqual(calculations, ["NIS (X)", "Other code"])
+        self.assertEqual([r["nis uncertainty"] for r in rows], [0.3, 0.2])
+        self.assertEqual([r["NIS (X) uncertainty"] for r in rows], [0.3, 0.2])
+        # a later file of the same run with no uncertainty: the old uncertainty is not kept with the new value
+        with tempfile.TemporaryDirectory() as directory:
+            with_std = Path(directory) / "a.csv"
+            column = results.nis_column()
+            results.write_results(with_std, results.case_rows(case, steps, column), results.calculation_names([case]),
+                                  column)
+            without = self._write_run(directory, "b.csv", (9e-6, 3e-6, 1e-6))
+            rows, _, _ = results.read_runs([with_std, without])
+        self.assertEqual([r["nis"] for r in rows], [1.5, 0.5])
+        self.assertTrue(all("nis uncertainty" not in r for r in rows))
+
     def test_label_check(self) -> None:
         self.assertEqual(results.nis_column(), "nis")
         self.assertEqual(results.nis_column("TENDL-2025"), "nis (TENDL-2025)")
@@ -348,8 +378,53 @@ class ResultsTests(unittest.TestCase):
                                     "gamma_heat": 1.5e-3, "alpha_heat": 0.0})
         self.assertEqual(steps[1], {"decay_heat": 1.25e-3})
 
+    def test_nis_output_with_uncertainties(self) -> None:
+        output = textwrap.dedent("""\
+            uncertainty
+                method linear
+                parameters 36
+
+            step 1
+                time 300
+                flux 1e+14
+
+            nuclides
+                Co60 1e10 1e8
+
+            activity
+                total 7.0 0.5
+
+            decay_heat
+                total 2.5e-03 1e-4
+                light_particle 1e-3 2e-5
+
+            activity_budget
+                0.9 Co59 (n,g)
+                0.1 neutron flux
+            """)
+        steps = engines.parse_nis_output(output)
+        self.assertEqual(steps, [{"activity": 7.0, "activity_std": 0.5, "decay_heat": 2.5e-3, "decay_heat_std": 1e-4,
+                                  "beta_heat": 1e-3, "beta_heat_std": 2e-5}])
+
 
 class StatsTests(unittest.TestCase):
+    def test_uncertainty_agreement(self) -> None:
+        rows = [{"benchmark": "b", "case": "c", "quantity": "decay_heat", "experiment": 1.0, "uncertainty": u_exp,
+                 "nis": c, "nis uncertainty": u} for c, u, u_exp in
+                [(1.025, 0.03, 0.04), (1.15, 0.06, 0.08), (0.7, 0.1, 0.0), (1.0, math.nan, 0.1)]]
+        # z = 0.5, 1.5, 3 (the last point has no NIS uncertainty)
+        n, median, one, two, chi2 = stats.uncertainty_agreement(rows, "b", "decay_heat")
+        self.assertEqual(n, 3)
+        self.assertAlmostEqual(one, 1 / 3)
+        self.assertAlmostEqual(two, 2 / 3)
+        self.assertAlmostEqual(chi2, (0.25 + 2.25 + 9) / 3)
+        self.assertAlmostEqual(median, 0.06 / 1.15)
+        self.assertIsNone(stats.uncertainty_agreement(rows, "b", "activity"))
+        rows = [dict(r, time_s=float(i)) for i, r in enumerate(rows)]
+        text = stats.report(rows, [], worst=0)
+        self.assertIn("within 1 s", text)
+        self.assertIn("│ A: NIS │      3 │", text)
+
     def test_fraction_within(self) -> None:
         # symmetric in log: 1.25 and 0.8 are both within 25 %
         self.assertEqual(stats.fraction_within([1.25, 0.8, 2.0, 1.0], 0.25), 0.75)
