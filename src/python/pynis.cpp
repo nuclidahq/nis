@@ -328,16 +328,87 @@ PYBIND11_MODULE(pynis, m) {
     m_core.def("solve_reachable", &solver::solve_reachable<double>);
     m_core.def("compute_inventory", py::overload_cast<const BasicModelPyType&, const Eigen::SparseMatrix<double>&, const solver::solver_func<double>&>(&solver::compute_inventory<double>));
 
+    // the input: JSON (the format of the server) and the checks before a run
+    m_core.def("model_from_json", [](const std::string& text){
+                   const auto input = io::json::input_from_string<double>(text);
+                   return std::make_pair(input.model, input.threshold);
+               }, py::arg("text"),
+               "The model and the threshold (None if not given) of a JSON input, the same format as the server.");
+    m_core.def("model_to_json", [](const BasicModelPyType& model, std::optional<double> threshold){
+                   std::ostringstream os;
+                   io::json::write_input<double>(os, model, threshold);
+                   return os.str();
+               }, py::arg("model"), py::arg("threshold") = py::none(),
+               "The model as JSON, so it can be read again with model_from_json.");
+    // the text format of the nis program (the .inp decks), and the files of both formats,
+    // with the same code as the program, so a case gives the same model in python and in nis
+    m_core.def("model_from_text", [](const std::string& text){
+                   std::istringstream is(text);
+                   BasicModelPyType model;
+                   is >> model;
+                   return model;
+               }, py::arg("text"), "The model of an input in the text format of the nis program (an .inp deck).");
+    m_core.def("model_to_text", [](const BasicModelPyType& model){
+                   std::ostringstream os;
+                   os.precision(std::numeric_limits<double>::max_digits10);
+                   os << model;
+                   return os.str();
+               }, py::arg("model"), "The model in the text format of the nis program, with all the digits.");
+    m_core.def("read_input_file", [](const std::string& filename){
+                   const auto input = io::helpers::read_input_file<double>(filename);
+                   return std::make_pair(input.model, input.threshold);
+               }, py::arg("filename"),
+               "The model and the threshold (None if not given) of an input file of the nis program, JSON or text, as nis -i reads it.");
+    m_core.def("write_input_file", [](const BasicModelPyType& model, const std::string& filename, std::optional<double> threshold){
+                   io::helpers::write_input_file<double>(io::json::Input<double>{model, threshold}, filename);
+               }, py::arg("model"), py::arg("filename"), py::arg("threshold") = py::none(),
+               "Writes the model as nis --write-input does: JSON if the name ends in .json, else the text format (no threshold).");
+    m_core.def("check_input", [](const BasicModelPyType& model, double high_flux){
+                   validate::Options options;
+                   options.high_flux = high_flux;
+                   std::vector<std::pair<std::string, std::string>> out;
+                   for(const auto& issue: validate::check<double>(model, options)){
+                       out.emplace_back(issue.is_error() ? "error" : "warning", issue.message);
+                   }
+                   return out;
+               }, py::arg("model"), py::arg("high_flux") = validate::HIGH_FLUX,
+               R"pbdoc(
+                   Checks the model before a run. Gives a list of (level, message), level is "error" or "warning".
+                   An error means the run cannot give a correct result. A warning (e.g. a step flux above high_flux,
+                   in n/m^2/s) means the input is possible but unusual, so the user should check it.
+               )pbdoc");
+
     // the steps of a model: irradiation (with a flux) and cooling (flux 0) steps
     m_core.def("time_steps", &solver::time_steps<double>, py::arg("model"),
                "The steps of the model. A model with no steps is one step of model.dt.");
     m_core.def("flux_scale", &solver::flux_scale<double>, py::arg("step"), py::arg("spectrum_total"),
                "The factor for the reaction matrix in a step. The step flux is in n/m^2/s, the spectrum in n/cm^2/s.");
+    // what to do when a step fails, see compute_steps(on_failure=...)
+    py::enum_<solver::FailureAction>(m_core, "FailureAction")
+        .value("Throw", solver::FailureAction::Throw)
+        .value("Stop", solver::FailureAction::Stop)
+        .value("Continue", solver::FailureAction::Continue)
+        .value("Keep", solver::FailureAction::Keep);
+    using StepFailurePyType = solver::StepFailure<double>;
+    py::class_<StepFailurePyType> step_failure(m_core, "StepFailure");
+    py::enum_<StepFailurePyType::Kind>(step_failure, "Kind")
+        .value("SolverError", StepFailurePyType::Kind::SolverError)
+        .value("NotFinite", StepFailurePyType::Kind::NotFinite);
+    step_failure
+        .def_readonly("kind", &StepFailurePyType::kind)
+        .def_readonly("step", &StepFailurePyType::step)
+        .def_readonly("steps", &StepFailurePyType::steps)
+        .def_readonly("time_step", &StepFailurePyType::time_step)
+        .def_readonly("not_finite", &StepFailurePyType::not_finite)
+        .def_readonly("message", &StepFailurePyType::message)
+        .def("__repr__", [](const StepFailurePyType& f){ return f.message; });
+
     m_core.def("compute_steps", [](const BasicModelPyType& model,
                                    const Eigen::SparseMatrix<double>& decay_mat,
                                    std::optional<Eigen::SparseMatrix<double>> reaction_mat,
                                    std::optional<double> spectrum_total,
-                                   std::optional<solver::solver_func<double>> solver){
+                                   std::optional<solver::solver_func<double>> solver,
+                                   std::optional<solver::failure_callback<double>> on_failure){
                    // no spectrum total given: the total of model.spectrum, the reaction matrix is made from it
                    double total = 0.0;
                    if(spectrum_total.has_value()){
@@ -353,10 +424,11 @@ PYBIND11_MODULE(pynis, m) {
                    return solver::compute_steps<double>(model, decay_mat,
                                                         reaction_mat.has_value() ? reaction_mat.value() : no_reactions,
                                                         total,
-                                                        solver.has_value() ? solver.value() : &core::cram48::solve<double>);
+                                                        solver.has_value() ? solver.value() : &core::cram48::solve<double>,
+                                                        on_failure.has_value() ? on_failure.value() : solver::failure_callback<double>());
                },
                py::arg("model"), py::arg("decay_mat"), py::arg("reaction_mat") = py::none(),
-               py::arg("spectrum_total") = py::none(), py::arg("solver") = py::none(),
+               py::arg("spectrum_total") = py::none(), py::arg("solver") = py::none(), py::arg("on_failure") = py::none(),
                R"pbdoc(
                    Solves each step of the model, each from the result of the step before.
                    Gives one result for each step.
@@ -364,6 +436,12 @@ PYBIND11_MODULE(pynis, m) {
                    The matrix of a step is decay_mat + reaction_mat * flux_scale(step, spectrum_total).
                    No reaction_mat is decay only. No spectrum_total uses the total of model.spectrum.
                    No solver uses CRAM48.
+
+                   If a step fails (the solver raises, or gives nan or inf), on_failure(StepFailure) gives a
+                   FailureAction: Throw (raise a RuntimeError that gives the step), Stop (give the results of
+                   the steps before), Continue (set the nan and inf atoms to 0 and go on) or Keep (use the
+                   result as it is and go on). With no on_failure, nothing changes: the error of the solver
+                   is raised as it is, and a result with nan or inf is used as it is.
                )pbdoc");
 
     py::module m_data = m.def_submodule("data");
