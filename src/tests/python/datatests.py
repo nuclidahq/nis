@@ -11,7 +11,7 @@ import unittest
 import numpy as np
 import scipy.sparse as sp
 
-import pynis as nis
+import nispy as nis
 
 from .testdata import ENDFBVII_DECAY, JEFF311_DECAY, has_data
 

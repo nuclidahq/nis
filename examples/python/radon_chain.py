@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import plot_style
-import pynis as nis
+import nispy as nis
 
 core = nis.core
 

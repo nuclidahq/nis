@@ -124,7 +124,7 @@ of all the reactions of the target that make it) over the total of the spectrum.
 1 ns that the target makes is followed to its decay products, as no measurement can see it: B10 (n,t) makes Be8, so
 it counts as 2 He4. It does not depend on the length or
 the flux of the step, but the step must have a flux. Its cooling time is 0. Such a case has no deck (the `nis`
-program does not give cross sections), so run it with `pynis`, and `plot` shows it only in the summary.
+program does not give cross sections), so run it with `nispy`, and `plot` shows it only in the summary.
 
 A cross section **at an energy** E (`energies_ev`) is the same, with the spectrum of one narrow group, E ± 0.01%.
 The reaction data has group-wise (histogram) cross sections, so this is the value of the group that has E: the
@@ -139,7 +139,7 @@ A **fission** case can be given in two ways. With a `fission_source` (as in `fis
 are needed, only the fission yields; a pulse is `fissions_at_start: 1`, an irradiation is a step with a fission rate.
 Or as a real irradiation: the fissile atoms in `sample.atoms`, a spectrum, an irradiation step with a flux, then the
 cooling steps, and `fissions` for the units per fission. Run both with fission yields (`--fission-yields`).
-A case with a `fission_source` has no deck (the `nis` program has no fission source), so run it with `pynis`.
+A case with a `fission_source` has no deck (the `nis` program has no fission source), so run it with `nispy`.
 
 `scripts/bench.py pulse U235 --decay-data data/jeff311.dec --fission-yields data/jeff311.nfy` gives the decay heat
 of an ideal pulse (the yields of one fission at t = 0, then decay) in MeV/s per fission, and the delayed beta and
@@ -175,8 +175,8 @@ uv run python scripts/bench.py decks                          # make all the dec
 uv run python scripts/bench.py convert fns --source path/to/originals   # make a benchmark from its original files
 ```
 
-`run` uses `pynis` by default. `--engine nis --nis build/bin/nis` runs each deck with the `nis` program in place
-of `pynis` (the results are the same). `--fission-yields` and `--sf-yields` give the fission yield files.
+`run` uses `nispy` by default. `--engine nis --nis build/bin/nis` runs each deck with the `nis` program in place
+of `nispy` (the results are the same). `--fission-yields` and `--sf-yields` give the fission yield files.
 
 ## Add a benchmark
 

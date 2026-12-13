@@ -5,7 +5,7 @@ The nuclides that give the decay heat of each FNS case at each measured time.
         --output report/build/contrib-jeff4.json
 
 For each case and each measured time: the total heat (W) and the fraction of each nuclide that gives more than
-1 % of it. The same solve as scripts/nisbench/engines.py (pynis, CRAM48).
+1 % of it. The same solve as scripts/nisbench/engines.py (nispy, CRAM48).
 """
 import argparse
 import json
@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from nisbench.engines import NuclearData, _PynisData, reaction_cache  # noqa: E402
+from nisbench.engines import NuclearData, _NispyData, reaction_cache  # noqa: E402
 from nisbench.format import load_benchmarks  # noqa: E402
 
 _D = {}
@@ -91,7 +91,7 @@ def main():
     a = p.parse_args()
     cases = load_benchmarks(["fns"], cases=a.cases)[0].cases
     cache = reaction_cache(Path(a.reaction_data), ROOT / "build/bin/nis_cache")
-    _D["data"] = _PynisData(NuclearData(Path(a.decay_data), cache))
+    _D["data"] = _NispyData(NuclearData(Path(a.decay_data), cache))
     with multiprocessing.get_context("fork").Pool(a.jobs) as pool:
         result = dict(pool.map(contributions, cases))
     Path(a.output).parent.mkdir(parents=True, exist_ok=True)

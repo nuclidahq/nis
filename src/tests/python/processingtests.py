@@ -246,15 +246,15 @@ class PipelineTests(unittest.TestCase):
                               "--title", "test", "--nis-cache", ""], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         try:
-            import pynis
+            import nispy
         except ImportError:
-            self.skipTest("needs pynis")
-        data = pynis.core.reaction_data_from_file(str(output))
+            self.skipTest("needs nispy")
+        data = nispy.core.reaction_data_from_file(str(output))
         # thermal capture of Ar37 gives Ar38
-        index = {zai: i for i, zai in enumerate(pynis.data.ALL_ZAIS())}
-        spectrum = pynis.core.Spectrum([0.0252, 0.0254], [1e14])
-        mat = pynis.core.reaction_mat(data, spectrum)
-        ar37, ar38 = pynis.zai.get_from_name("Ar37"), pynis.zai.get_from_name("Ar38")
+        index = {zai: i for i, zai in enumerate(nispy.data.ALL_ZAIS())}
+        spectrum = nispy.core.Spectrum([0.0252, 0.0254], [1e14])
+        mat = nispy.core.reaction_mat(data, spectrum)
+        ar37, ar38 = nispy.zai.get_from_name("Ar37"), nispy.zai.get_from_name("Ar38")
         self.assertGreater(mat[index[ar37], index[ar38]], 0.0)
 
 
