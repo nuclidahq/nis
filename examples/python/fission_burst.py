@@ -20,6 +20,7 @@ import numpy as np
 from matplotlib.animation import FuncAnimation, PillowWriter
 from matplotlib.colors import LogNorm
 
+import plot_style
 import pynis as nis
 
 core = nis.core
@@ -50,22 +51,31 @@ print(f"{len(start)} fission products, {len(times)} time steps")
 
 # 1. the decay heat
 heat = [core.compute_decay_heat(energy_data, core.vector_from_inventory(inv)) for inv in inventories]
-fig, ax = plt.subplots(figsize=(7, 4.5))
-ax.loglog(times, [h.total/FISSIONS/MEV for h in heat], lw=2, label="NIS, total")
-ax.loglog(times, [h.light_particle/FISSIONS/MEV for h in heat], lw=1, label="NIS, beta")
-ax.loglog(times, [h.electromagnetic/FISSIONS/MEV for h in heat], lw=1, label="NIS, gamma")
+plot_style.use()
+fig, ax = plt.subplots(figsize=(8, 5))
+fig.subplots_adjust(left=0.1, right=0.97, top=0.76, bottom=0.11)
+ax.loglog(times, [h.total/FISSIONS/MEV for h in heat], color=plot_style.COLORS[0], label="Total", zorder=4)
+ax.loglog(times, [h.light_particle/FISSIONS/MEV for h in heat], color=plot_style.COLORS[1], lw=1.5,
+          label="Beta (light particles)", zorder=3)
+ax.loglog(times, [h.electromagnetic/FISSIONS/MEV for h in heat], color=plot_style.COLORS[2], lw=1.5,
+          label="Gamma (electromagnetic)", zorder=3)
 ww = (times > 10) & (times < 1e7)
-ax.loglog(times[ww], 2.66*times[ww]**-1.2, "k--", lw=1, label=r"Way-Wigner, $2.66\,t^{-1.2}$")
-for label, t in [("1 min", 60), ("1 day", 86400), ("1 year", YEAR), ("100 years", 100*YEAR)]:
-    ax.axvline(t, color="0.85", lw=0.8, zorder=0)
-    ax.text(t, 3e-11, label, rotation=90, va="bottom", ha="right", fontsize=8, color="0.5")
-ax.set_xlabel("time after the fissions (s)")
-ax.set_ylabel("decay heat (MeV/s per fission)")
-ax.set_title("Decay heat of the U-235 fission products")
+ax.loglog(times[ww], 2.66*times[ww]**-1.2, color=plot_style.INK_2, lw=1.5, dashes=(6, 4), zorder=5,
+          label="Way-Wigner, 2.66 t$^{-1.2}$")
+ax.set_xlim(1, times[-1])
 ax.set_ylim(1e-11, 10)
-ax.legend()
-ax.grid(alpha=0.3, which="major")
-fig.tight_layout()
+ax.set_xlabel("Time after the fissions (s)")
+ax.set_ylabel("Decay heat (MeV/s per fission)")
+ax.grid(which="minor", visible=False)
+ax.legend(loc="upper right", handlelength=2.2)
+# the same times in words, on the top axis
+top = ax.secondary_xaxis("top")
+top.set_xticks([60, 3600, 86400, YEAR, 100*YEAR], ["1 min", "1 h", "1 day", "1 year", "100 years"])
+top.minorticks_off()
+top.tick_params(length=0, colors=plot_style.INK_2)
+top.spines["top"].set_visible(False)
+plot_style.titles(fig, "Decay heat of the U-235 fission products",
+                  "The heat of each fission, after a short burst of fissions with thermal neutrons.")
 fig.savefig("fission_burst_heat.png", dpi=150)
 print("fission_burst_heat.png")
 
@@ -95,26 +105,45 @@ def time_label(t):
 
 
 frames = range(0, len(times), 2)
-all_points = [chart_point(z) for z in tracked if zai.get_i(z) == 0 and 25 <= zai.get_z(z) <= 68]
-stable = [chart_point(z) for z in tracked if zai.get_i(z) == 0 and z in decay_data and decay_data[z].is_stable
-          and 25 <= zai.get_z(z) <= 68]
+in_view = [z for z in tracked if zai.get_i(z) == 0 and 25 <= zai.get_z(z) <= 68]
+all_points = [chart_point(z) for z in in_view]
+stable = [chart_point(z) for z in in_view if z in decay_data and decay_data[z].is_stable]
 acts = [activities(inv) for inv in inventories]
 
-fig, ax = plt.subplots(figsize=(8, 5.2))
-ax.scatter(*zip(*all_points), marker="s", s=14, color="0.93", linewidths=0)
-ax.scatter(*zip(*stable), marker="s", s=14, facecolor="none", edgecolor="0.2", linewidths=0.6)
+fig, ax = plt.subplots(figsize=(8, 5.6))
+fig.subplots_adjust(left=0.08, right=0.98, top=0.82, bottom=0.09)
+square = dict(marker="s", s=16, linewidths=0)
+ax.scatter(*zip(*all_points), color=plot_style.EMPTY, **square)
 norm = LogNorm(1e-6, 1)
-dots = ax.scatter([], [], marker="s", s=14, c=[], cmap="inferno", norm=norm, linewidths=0)
-fig.colorbar(dots, ax=ax, label="activity / highest activity", pad=0.02)
-title = ax.set_title("")
-ax.set_xlabel("neutrons N")
-ax.set_ylabel("protons Z")
+dots = ax.scatter([], [], c=[], cmap=plot_style.BLUES, norm=norm, zorder=2, **square)
+ax.scatter(*zip(*stable), marker="s", s=16, facecolor="none", edgecolor=plot_style.INK, linewidths=0.7, zorder=3)
 ax.set_xlim(32, 108)
 ax.set_ylim(24, 69)
 ax.set_aspect("equal")
-ax.text(0.01, 0.98, "outlined squares: stable nuclides", transform=ax.transAxes, va="top", fontsize=8)
-total = ax.text(0.99, 0.02, "", transform=ax.transAxes, ha="right", fontsize=9)
-fig.tight_layout()
+ax.grid(False)
+for side in ["left", "bottom"]:
+    ax.spines[side].set_visible(False)
+ax.set_xlabel("Neutrons (N)")
+ax.set_ylabel("Protons (Z)")
+
+# the time, large, in the empty corner. The colour scale in the other corner.
+clock = ax.text(0.02, 0.97, "", transform=ax.transAxes, va="top", fontsize=22, fontweight="semibold")
+ax.text(0.02, 0.85, "after the fissions", transform=ax.transAxes, va="top", color=plot_style.INK_2)
+total = ax.text(0.02, 0.79, "", transform=ax.transAxes, va="top", color=plot_style.INK_2)
+scale = ax.inset_axes([0.66, 0.1, 0.3, 0.035])
+fig.colorbar(dots, cax=scale, orientation="horizontal")
+scale.set_title("Activity, relative to the most active", fontsize=9, color=plot_style.INK_2, loc="left")
+scale.set_xticks([1e-6, 1e-3, 1], ["10$^{-6}$", "10$^{-3}$", "1"])
+scale.minorticks_off()
+scale.tick_params(length=0, colors=plot_style.INK_2, labelsize=9)
+scale.grid(False)
+for spine in scale.spines.values():
+    spine.set_visible(False)
+ax.scatter([0.665], [0.25], marker="s", s=16, facecolor="none", edgecolor=plot_style.INK, linewidths=0.7,
+           transform=ax.transAxes, clip_on=False)
+ax.text(0.68, 0.25, "Stable nuclide", transform=ax.transAxes, va="center", fontsize=9, color=plot_style.INK_2)
+plot_style.titles(fig, "U-235 fission products on the chart of the nuclides",
+                  "10$^{20}$ fissions. The short-lived nuclides decay first, and the chains move to stability.")
 
 
 def draw(i):
@@ -123,11 +152,11 @@ def draw(i):
     points = [(p, a) for p, a in points if a > norm.vmin]
     dots.set_offsets([p for p, _ in points] or np.empty((0, 2)))
     dots.set_array(np.array([a for _, a in points]))
-    title.set_text(f"Fission products of U-235, {time_label(times[i])} after the fissions")
-    total.set_text(f"total activity of {FISSIONS:.0e} fissions: {sum(acts[i].values()):.1e} Bq")
-    return dots, title, total
+    clock.set_text(time_label(times[i]))
+    total.set_text(f"Total activity {sum(acts[i].values()):.1e} Bq")
+    return dots, clock, total
 
 
 animation = FuncAnimation(fig, draw, frames=list(frames) + [len(times) - 1]*10, blit=False)
-animation.save("fission_burst_chart.gif", writer=PillowWriter(fps=10), dpi=80)
+animation.save("fission_burst_chart.gif", writer=PillowWriter(fps=10), dpi=90)
 print("fission_burst_chart.gif")
