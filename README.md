@@ -346,6 +346,58 @@ With more than one step, the output gives the nuclides, activity and decay heat 
 
 Note, you need the nuclear data in `data/` first (see [Nuclear data](#nuclear-data)).
 
+### JSON input, and checks before a run
+
+`nis` also reads an input in JSON, the same format as the input of the server. So you can run the input of a
+server run offline. NIS finds the format from the file: JSON starts with `{`.
+
+```json
+{
+  "nuclides": {"Co59": 1e22},
+  "steps": [{"dt": 3600, "flux": 1e14}, {"dt": 60, "flux": 0}],
+  "spectrum": {"energies": [1e-5, 1, 2e7], "values": [0.5, 2.5]},
+  "threshold": 1e10
+}
+```
+
+The units are the same as in the text format. `spectrum` and `threshold` are optional. A step with no `flux` uses
+the spectrum as it is given. `-t` wins over the `threshold` of the file.
+
+```bash
+./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i run.json
+```
+
+`nis` can check the input before a run: `--check` only checks it (no run, no data needed), and `--validate` checks it,
+then runs if it has no error. These write each warning and each error to stderr. By default, `nis` does not check the
+input, so a run is the same as before.
+
+- An **error** stops the run (exit code 2). For example: an unknown nuclide, negative atoms, a `dt` of 0 or less,
+  a flux with no spectrum, spectrum energies that do not go up, or more or fewer spectrum values than groups.
+- A **warning** does not stop the run. For example: a step flux above 1e19 n/m^2/s (1e15 n/cm^2/s). Check the units:
+  the step flux is in n/m^2/s, the spectrum in n/cm^2/s. `--high-flux` changes the limit, and `--strict` stops the run for a warning too.
+
+Other options:
+
+```bash
+./build/bin/nis -i run.json --check                    # only check the input, no run and no data needed
+./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i run.json --validate   # check, then run
+./build/bin/nis -i run.json --write-input run.inp      # change JSON to the text format (or .json for text to JSON)
+```
+
+If a step fails (the solver fails, or gives atoms that are nan or inf), the message gives the number of the step,
+its `dt` and its flux. `--on-failure` decides what to do:
+
+- `keep` (the default, as before this option): a solver error stops the run, and a result with nan or inf is used as it is.
+- `error`: stop with the error, no output (exit code 1).
+- `stop`: the output of the steps before the failed step, then the error (exit code 1).
+- `continue`: set the atoms that are nan or inf to 0, give a warning, and go on. If the solver fails, it is the same as `stop`.
+
+In Python, `nis.core.model_from_json`, `nis.core.model_to_json` and `nis.core.check_input` do the same.
+`compute_steps(..., on_failure=f)` calls `f(failure)` when a step fails. `failure` is a `StepFailure` (`kind`,
+`step`, `steps`, `time_step`, `not_finite`, `message`), and `f` gives a `FailureAction`: `Throw` (a `RuntimeError`),
+`Stop` (the results of the steps before), `Continue` (set the nan and inf atoms to 0) or `Keep` (use the result as it
+is). With no `on_failure`, nothing changes: the error of the solver is raised as it is, and nan or inf is used as it is.
+
 ### Fission yields
 
 Without fission yields, a fission (MT=18) goes to the sink: the fissile nuclide is lost, but no fission products are made.
