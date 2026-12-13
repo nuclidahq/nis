@@ -46,7 +46,7 @@ into the folder `.venv` of this project. You do not run CMake, and you do not se
     ```
 
     `uv sync` builds `pynis` again when a file in `src/` (`.cpp`, `.hpp`, `CMakeLists.txt`) changes, or `pyproject.toml`.
-    To make it build again in all cases: `uv sync --reinstall-package pynis`.
+    To make it build again in all cases: `uv sync --reinstall-package nispy`.
     `uv sync` does not build the `nis` program (`build/bin/nis`) or the C++ tests. For them, use CMake (Way 2).
 
 2. Run python with `uv run`:
@@ -467,6 +467,17 @@ The tag must match `.VERSION`. The release has:
   and macOS (arm64, x86_64),
 - the `pynis` wheels for CPython 3.12 to 3.15 on the same platforms (see `[tool.cibuildwheel]` in `pyproject.toml`),
 - `SHA256SUMS.txt`.
+
+The same wheels go to PyPI, as the package `nispy`:
+
+```bash
+pip install nispy
+python -c "import pynis"
+```
+
+The PyPI upload uses trusted publishing: no token is in the repository. It needs this setup once, on pypi.org
+(Your account, Publishing, Add a pending publisher): project `nispy`, owner `nuclidahq`, repository `nis`,
+workflow `release.yml`, environment `pypi`. On GitHub, make the environment `pypi` (Settings, Environments).
 
 To make a release, change `.VERSION`, merge to `main`, then tag `main`:
 
