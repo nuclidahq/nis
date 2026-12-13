@@ -83,8 +83,8 @@ def strip_material(text: str, is_reaction_mt) -> str:
 
 def check_same_matrix(full: Path, stripped: Path) -> None:
     """The reaction matrix of the stripped data must be the same as of the full data."""
-    import pynis
-    core = pynis.core
+    import nispy
+    core = nispy.core
     bounds = [1e-5 * 10 ** (i / 10) for i in range(131)]
     spectrum = core.Spectrum(bounds, [10 ** (i % 7) for i in range(len(bounds) - 1)])
     a = core.reaction_mat_from_file(str(full), spectrum)
@@ -123,8 +123,8 @@ def strip_decay_spectra(text: str) -> str:
 
 def check_same_decay(full: Path, stripped: Path) -> None:
     """The decay matrix and the decay energies of the stripped data must be the same as of the full data."""
-    import pynis
-    core = pynis.core
+    import nispy
+    core = nispy.core
     a, b = core.decay_mat_from_file(str(full)), core.decay_mat_from_file(str(stripped))
     if a.nnz == 0 or (a != b).nnz != 0:
         raise SystemExit(f"the decay matrix of {stripped} is not the same as of {full}")
@@ -140,8 +140,8 @@ def zai_of(text: str) -> int:
 
 def reachable_zais(decay_data: Path, reactions: Path, targets: list) -> set:
     """The ZAI of each nuclide that atoms can get to from the targets, with the reactions and the decays."""
-    import pynis
-    core, data, zai = pynis.core, pynis.data, pynis.zai
+    import nispy
+    core, data, zai = nispy.core, nispy.data, nispy.zai
     # a flat spectrum over all the energies, so all the reactions are in the matrix
     bounds = [1e-5 * 10 ** (i / 10) for i in range(131)]  # 1e-5 eV to 1e8 eV
     spectrum = core.Spectrum(bounds, [1.0] * (len(bounds) - 1))
@@ -163,8 +163,8 @@ def main() -> int:
     args = p.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
 
-    import pynis
-    target_zais = {pynis.zai.get_from_name(name) for name in args.targets}
+    import nispy
+    target_zais = {nispy.zai.get_from_name(name) for name in args.targets}
 
     reactions = [t for path in args.reaction_data for t in split_materials(path) if zai_of(t) in target_zais]
     missing = target_zais - {zai_of(t) for t in reactions}
@@ -174,7 +174,7 @@ def main() -> int:
     reaction_file = args.output / "reactions.reac"
     full_file = args.output / "reactions.full.tmp"
     full_file.write_text(endf.combine_texts(reactions, title))
-    stripped = [strip_material(t, pynis.core.is_reaction_mt) for t in reactions]
+    stripped = [strip_material(t, nispy.core.is_reaction_mt) for t in reactions]
     reaction_file.write_text(endf.combine_texts(stripped, title))
     check_same_matrix(full_file, reaction_file)
     full_file.unlink()

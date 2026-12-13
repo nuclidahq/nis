@@ -1,4 +1,4 @@
-# Builds the nis programs and the pynis wheels for Linux, Windows and macOS.
+# Builds the nis programs and the nispy wheels for Linux, Windows and macOS.
 # Push a tag (for example v1.0.0) to make a GitHub release with them, and to put the wheels on PyPI (nispy). The tag must match .VERSION.
 # Run it by hand (workflow_dispatch) to check the builds without a release.
 name: release

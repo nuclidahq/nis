@@ -1,5 +1,5 @@
 """
-Tests of pynis.data.download, without the network: a local web server gives the files.
+Tests of nispy.data.download, without the network: a local web server gives the files.
 """
 
 import hashlib
@@ -10,8 +10,8 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-import pynis as nis
-from pynis._nisdata import libraries
+import nispy as nis
+from nispy._nisdata import libraries
 
 from .processingtests import _fake_endf, _serve
 

@@ -7,7 +7,7 @@ Cross sections at given energies (energies_ev in the benchmark format), and the 
     - the converter: the rules to select the EXFOR data sets
     - the engine: the cross section at an energy is the value of the group of the reaction data that has it
       (needs data/jeff4.reac and data/jeff311.dec, processing/process.py bootstrap)
-    - the benchmark: the case files, and a regression test that runs all the cases with pynis and compares with
+    - the benchmark: the case files, and a regression test that runs all the cases with nispy and compares with
       benchmarks/exfor14/results/nis_reference.csv (to REACTION_DATA_REL_TOL, see testdata.py). If a change of the
       results is intended, make the reference again:
 
@@ -231,7 +231,7 @@ class EnergyEngineTests(unittest.TestCase):
     def test_value_of_the_group(self) -> None:
         # Fe56 makes Mn56 only with (n,p), MT103: the cross section at E is the value of its group that has E
         import bisect
-        import pynis as nis
+        import nispy as nis
         from nisbench import engines
         reaction_data = nis.core.reaction_data_from_file(str(engines.reaction_cache(JEFF4_REACTION)))
         xs, = reaction_data.find(260560, 103)
@@ -253,7 +253,7 @@ class Exfor14RegressionTests(unittest.TestCase):
         cases = load_benchmark(EXFOR14_DIR).cases
         data = engines.NuclearData(decay=JEFF311_DECAY, reaction=engines.reaction_cache(JEFF4_REACTION))
         rows = []
-        for case, step_results in zip(cases, engines.run(cases, data, "pynis", jobs=os.cpu_count() or 1)):
+        for case, step_results in zip(cases, engines.run(cases, data, "nispy", jobs=os.cpu_count() or 1)):
             rows += results.case_rows(case, step_results)
         reference, _ = results.read_results([EXFOR14_REFERENCE])
         self.assertEqual(len(rows), len(reference))

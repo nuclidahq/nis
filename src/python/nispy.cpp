@@ -248,8 +248,8 @@ namespace {
     }
 }
 
-// the compiled part of the package pynis (src/python/pynis/__init__.py loads it)
-PYBIND11_MODULE(_pynis, m) {
+// the compiled part of the package nispy (src/python/nispy/__init__.py loads it)
+PYBIND11_MODULE(_nispy, m) {
 
     m.doc() = R"pbdoc(
         NIS library using pybind11
