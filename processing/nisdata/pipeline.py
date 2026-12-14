@@ -2,20 +2,23 @@
 Process one ENDF neutron file to 1102 group cross sections (INT=1), the form that NIS reads.
 
     NJOY:    RECONR, BROADR, UNRESR, HEATR (kerma, damage), GASPR  ->  NJOY.OUT (PENDF)
-             (rustjoy by default, the Rust port of NJOY2016: the same tapes, faster)
+             (a rustjoy pipeline in this process: rustjoy is the Rust port of NJOY2016, the same tapes, faster)
     PREPRO:  LINEAR, RECENT, SIGMA1, SIXPAK (+ LINEAR of MF9), MERGER, ACTIVATE  ->  ACTIVATE.OUT
     then:    MERGER (the NJOY heating, damage and gas data with the PREPRO data), MERGER, MERGER,
              FIXUP, DICTIN, GROUPIE (1102 groups)  ->  the output
 
-All the steps of a nuclide run in one work folder. NJOY runs at the same time as the first PREPRO
-steps (they do not need each other), so a nuclide uses up to 2 cores for part of its time.
+All the steps of a nuclide run in one work folder. NJOY runs in a thread at the same time as the first PREPRO
+steps (they do not need each other), so a nuclide uses up to 2 cores for part of its time. NJOY writes only its
+output (NJOY.OUT), because MERGER reads it.
 """
 
 import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,20 +46,37 @@ class StepError(RuntimeError):
     pass
 
 
+# the rustjoy versions that give the same output (the NJOY step uses the pipeline API of 0.4)
+RUSTJOY = "rustjoy>=0.4,<0.5"
+
+
+def check_rustjoy() -> None:
+    """rustjoy (the NJOY step) is installed, at a version that the processing knows."""
+    try:
+        import rustjoy
+    except ImportError:
+        raise FileNotFoundError(f"the Python package rustjoy is missing (Python 3.10 or newer): "
+                                f"pip install '{RUSTJOY}'") from None
+    major, minor = (int(v) for v in rustjoy.__version__.split(".")[:2])
+    if (major, minor) != (0, 4):
+        raise FileNotFoundError(f"rustjoy {rustjoy.__version__} is not a version that the processing knows: "
+                                f"pip install '{RUSTJOY}'")
+
+
 @dataclass
 class Tools:
-    njoy: Path
     prepro_dir: Path
 
     def prepro(self, code: str) -> Path:
         return self.prepro_dir / code
 
     def check(self) -> None:
-        missing = [str(p) for p in [self.njoy] + [self.prepro(c) for c in PREPRO_CODES]
+        missing = [str(p) for p in [self.prepro(c) for c in PREPRO_CODES]
                    if not (p.is_file() and os.access(p, os.X_OK))]
         if missing:
             raise FileNotFoundError("these programs are missing (build them with: process.py tools): "
                                     + ", ".join(missing))
+        check_rustjoy()
 
 
 @dataclass
@@ -113,35 +133,57 @@ def error_text(log: str) -> str:
     return lines[-1] if lines else "no output"
 
 
-def _start_njoy(tools: Tools, material: Material, source: Path, work: Path, temperature: float):
-    folder = work / "njoy"
-    folder.mkdir()
-    (folder / "tape20").symlink_to(source.resolve())
-    deck = decks.njoy(material.mat, temperature)
-    (folder / "input").write_text(deck)
-    log = open(folder / "stdout", "wb")
-    # One rustjoy thread: the run has many nuclides at the same time, and with the rustjoy default (a thread for
-    # each core) -j N gives about N x N threads. Set NJOY_THREADS to change it (the output does not change).
-    env = {**os.environ, "NJOY_THREADS": os.environ.get("NJOY_THREADS", "1")}
-    with open(folder / "input") as stdin:
-        process = subprocess.Popen([str(tools.njoy)], cwd=folder, stdin=stdin, stdout=log, stderr=subprocess.STDOUT,
-                                   env=env)
-    return process, log, time.perf_counter()
+class _Stopped(Exception):
+    """The nuclide failed in PREPRO, so NJOY stops after its current module."""
 
 
-def _finish_njoy(process, log, start, work: Path, timings: dict) -> Path:
-    code = process.wait()
-    log.close()
-    timings["njoy"] = time.perf_counter() - start
-    folder = work / "njoy"
-    output = folder / "tape35"
-    text = (folder / "stdout").read_text(errors="replace")
-    _log(work, f"==== njoy (exit {code})\n{text}\n")
-    if code != 0 or not output.is_file() or output.stat().st_size == 0:
-        raise StepError(f"njoy failed (exit {code}): {error_text(text)}")
-    target = work / "NJOY.OUT"
-    output.rename(target)
-    return target
+class _Njoy:
+    """The NJOY step in a thread of its own, at the same time as PREPRO."""
+
+    def __init__(self, material: Material, source: Path, temperature: float):
+        self.stop = threading.Event()
+        self.seconds = 0.0
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"njoy_{material.name}")
+        self.future: Future = self._pool.submit(self._run, material, source, temperature)
+
+    def _run(self, material: Material, source: Path, temperature: float):
+        from rustjoy import Evaluation
+
+        def stop_hook(event) -> None:
+            if self.stop.is_set():
+                raise _Stopped()
+        start = time.perf_counter()
+        try:
+            # One thread for each module: the run has many nuclides at the same time, and with the rustjoy default
+            # (a thread for each core) -j N gives about N x N threads. NJOY_THREADS changes it (not the output).
+            return decks.njoy(material.mat, temperature).run(
+                Evaluation.from_file(source), hooks=[stop_hook], threads=int(os.environ.get("NJOY_THREADS", "1")))
+        finally:
+            self.seconds = time.perf_counter() - start
+
+    def finish(self, work: Path, timings: dict) -> Path:
+        """Wait for NJOY and write its PENDF to NJOY.OUT."""
+        from rustjoy import FlowError, NjoyError
+        try:
+            pendf = self.future.result()
+        except NjoyError as e:
+            _log(work, f"==== njoy: {e.step}\n{e.listing}\n{e.terminal}\n")
+            raise StepError(f"njoy failed in {e.step or e.module}: {e.detail or e.message}") from None
+        except FlowError as e:
+            _log(work, f"==== njoy: {e}\n")
+            raise StepError(f"njoy failed: {e}") from None
+        finally:
+            timings["njoy"] = self.seconds
+            self._pool.shutdown(wait=False)
+        _log(work, f"==== njoy\n{pendf.log}\n")
+        target = work / "NJOY.OUT"
+        pendf.to_file(target)
+        return target
+
+    def cancel(self) -> None:
+        """Stop after the current module, without waiting (nothing of NJOY is in the work folder)."""
+        self.stop.set()
+        self._pool.shutdown(wait=False)
 
 
 def check_output(path: Path, material: Material) -> None:
@@ -189,7 +231,7 @@ def process_file(source: Path, output_dir: Path, tools: Tools, temperature: floa
         if progress is not None:
             progress(material.name, step, njoy is not None)
     try:
-        njoy = _start_njoy(tools, material, source, work, temperature)
+        njoy = _Njoy(material, source, temperature)
         (work / "ENDF.IN").symlink_to(source.resolve())
 
         _prepro(tools, "linear", decks.linear("ENDF.IN", "LINEAR.OUT", "1.00000-04"), work, ["LINEAR.OUT"], timings,
@@ -209,10 +251,9 @@ def process_file(source: Path, output_dir: Path, tools: Tools, temperature: floa
         _prepro(tools, "activate", decks.activate("MERGER.OUT0", "ACTIVATE.OUT"), work, ["ACTIVATE.OUT"], timings,
                 notify=notify)
 
-        process, log, njoy_start = njoy
         notify("njoy")
-        njoy = None
-        _finish_njoy(process, log, njoy_start, work, timings)
+        running, njoy = njoy, None
+        running.finish(work, timings)
         _prepro(tools, "merger", decks.merger("MERGER.OUT1", ["NJOY.OUT"], decks.MERGE_NJOY), work,
                 ["MERGER.OUT1"], timings, "merger 1", notify=notify)
         _prepro(tools, "merger", decks.merger("MERGER.OUT2", ["ACTIVATE.OUT", "MERGER.OUT1"], decks.MERGE_BOTH),
@@ -243,10 +284,7 @@ def process_file(source: Path, output_dir: Path, tools: Tools, temperature: floa
         result.error = str(e)
     finally:
         if njoy is not None:
-            process, log, _ = njoy
-            process.kill()
-            process.wait()
-            log.close()
+            njoy.cancel()
         if not result.ok:
             logs = Path(output_dir) / "logs"
             logs.mkdir(parents=True, exist_ok=True)

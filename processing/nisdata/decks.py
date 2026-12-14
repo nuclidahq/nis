@@ -1,10 +1,11 @@
 """
-The inputs of NJOY and of each PREPRO code. They are the inputs of the UKAEA processing for FISPACT-II
-(from the dpp prototype), only the file names are changed so that all the steps of one nuclide can run in
-one folder, and the two MODER steps that only wrote ASCII copies of the RECONR and UNRESR tapes (tape36 and
-tape32) are removed: nothing reads them, the PENDF tape is the same, and NJOY is about 20% faster.
+The NJOY step and the inputs of each PREPRO code. They are the inputs of the UKAEA processing for FISPACT-II
+(from the dpp prototype). The NJOY step is a rustjoy pipeline (no deck and no tapes on disk); it gives the same
+PENDF tape as the UKAEA deck, without the two MODER steps that only wrote ASCII copies of the RECONR and UNRESR
+tapes (nothing reads them). For PREPRO, only the file names are changed, so that all the steps of one nuclide can
+run in one folder.
 
-Fixed format: do not change the spaces.
+The PREPRO inputs are fixed format: do not change the spaces.
 """
 
 from pathlib import Path
@@ -16,42 +17,23 @@ NGROUPS = 1102
 DEFAULT_TEMPERATURE = 293.6
 
 
-def njoy(mat: int, temperature: float = DEFAULT_TEMPERATURE) -> str:
-    """tape20: the ENDF file. tape35: the PENDF (reconstructed, broadened, with heating and gas production)."""
-    return f"""moder
-20 -21
-reconr
--21 -22
-'pendf for material {mat}'/
-{mat}/
-0.001/
-0/
-broadr
--21 -22 -23
-{mat} 1/
-0.001/
-{temperature}/
-0/
-unresr
--21 -23 -24
-{mat} 1 1 0/
-{temperature}/
-1.e+10/
-0/
-heatr
--21 -24 -26 30
-{mat} 7 0 0 1 2/
-302 303 304 318 401 403 407/
-heatr
--21 -26 -27 33
-{mat} 6 0 0 1 2/
-442 443 444 445 446 447/
-gaspr
--21 -27 -29
-moder
--29 35/
-stop
-"""
+def njoy(mat: int, temperature: float = DEFAULT_TEMPERATURE):
+    """
+    The NJOY step, as a rustjoy pipeline: an Evaluation (the ENDF file) in, the PENDF out (reconstructed,
+    broadened, with the heating, the damage and the gas production). The same as the UKAEA deck:
+    RECONR, BROADR, UNRESR, HEATR (2 times), GASPR. It gives the same PENDF tape, byte for byte.
+    """
+    from rustjoy import Broaden, GasProduction, Heating, Reconstruct, Unresolved
+    return (Reconstruct(tolerance=0.001, label=f"pendf for material {mat}")
+            | Broaden(temperatures=[temperature], tolerance=0.001)
+            | Unresolved(temperatures=[temperature], sigma_zeros=[1e10])
+            # MT 302, 303, 304, 318, 401, 403, 407
+            | Heating(kerma=["elastic", "nonelastic", "inelastic", "fission", "disappearance", "proton", "alpha"],
+                      local_photons=True, listing="checks")
+            # MT 442 to 447
+            | Heating(kerma=["photon", "kinematic", "damage", "elastic-damage", "inelastic-damage",
+                             "disappearance-damage"], local_photons=True, listing="checks")
+            | GasProduction())
 
 
 def linear(source: str, output: str, tolerance: str) -> str:

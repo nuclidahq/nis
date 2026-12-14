@@ -1,8 +1,9 @@
 """
 Tests of the data processing (processing/nisdata and processing/process.py).
 
-The fast tests need nothing. The pipeline tests need NJOY and PREPRO (processing/process.py tools, or
-NJOY_EXE and PREPRO_EXE_DIR) and the NJOY2016 test files, which 'tools' clones (or NISDATA_TEST_ENDF_DIR).
+The fast tests need nothing (the NJOY step tests need rustjoy). The pipeline tests need rustjoy
+(pip install 'rustjoy>=0.4,<0.5'), PREPRO (processing/process.py tools, or PREPRO_EXE_DIR) and the NJOY2016 test
+files, which 'tools' clones (or NISDATA_TEST_ENDF_DIR).
 """
 
 import json
@@ -16,11 +17,19 @@ from pathlib import Path
 from .testdata import PROCESSING_DIR, ROOT
 
 from nisdata import decks, endf
-from nisdata.pipeline import Tools, check_output, error_text, process_file
+from nisdata.pipeline import Tools, check_output, check_rustjoy, error_text, process_file
 from nisdata.runner import check_unique, process_all
 from nisdata.tools import default_tools
 
 PROCESS = PROCESSING_DIR / "process.py"
+
+
+def _have_rustjoy() -> bool:
+    try:
+        check_rustjoy()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def _line(data: str, mat: int, mf: int, mt: int, n: int = 1) -> str:
@@ -121,12 +130,13 @@ class DeckTests(unittest.TestCase):
         self.assertEqual((bounds[0], bounds[-1]), (1e-5, 1e9))
         self.assertTrue(all(b < c for b, c in zip(bounds, bounds[1:])))
 
+    @unittest.skipUnless(_have_rustjoy(), "needs rustjoy")
     def test_njoy(self) -> None:
-        deck = decks.njoy(2631, 300.0)
-        self.assertIn("'pendf for material 2631'/", deck)
-        self.assertIn("2631 1/", deck)
-        self.assertEqual(deck.count("300.0/"), 2)
-        self.assertTrue(deck.rstrip().endswith("stop"))
+        njoy = decks.njoy(2631, 300.0)
+        self.assertEqual([type(s).__name__ for s in njoy],
+                         ["Reconstruct", "Broaden", "Unresolved", "Heating", "Heating", "GasProduction"])
+        self.assertEqual(njoy.steps[0].label, "pendf for material 2631")
+        self.assertEqual((njoy.steps[1].temperatures, njoy.steps[2].temperatures), ([300.0], [300.0]))
 
     def test_merger(self) -> None:
         lines = decks.merger("OUT", ["IN1", "IN2"], decks.MERGE_BOTH).splitlines()
@@ -143,16 +153,16 @@ class ErrorTextTests(unittest.TestCase):
 
 class MissingToolsTests(unittest.TestCase):
     def test_missing_programs(self) -> None:
-        tools = Tools(njoy=Path("/nonexistent/njoy"), prepro_dir=Path("/nonexistent"))
-        with self.assertRaisesRegex(FileNotFoundError, "njoy"):
+        tools = Tools(prepro_dir=Path("/nonexistent"))
+        with self.assertRaisesRegex(FileNotFoundError, "groupie"):
             tools.check()
         with self.assertRaises(FileNotFoundError):
             process_all([], Path(tempfile.mkdtemp()), tools)
 
 
 def _tools() -> Tools:
-    if os.environ.get("NJOY_EXE") and os.environ.get("PREPRO_EXE_DIR"):
-        return Tools(Path(os.environ["NJOY_EXE"]), Path(os.environ["PREPRO_EXE_DIR"]))
+    if os.environ.get("PREPRO_EXE_DIR"):
+        return Tools(Path(os.environ["PREPRO_EXE_DIR"]))
     return default_tools(PROCESSING_DIR / "tools")
 
 
@@ -174,9 +184,32 @@ def _have_tools() -> bool:
 TEST_FILES = ("n-018_Ar_37-tendl2023.endf", "n-027_Co_058m1-ENDF8.0.endf")
 
 
-@unittest.skipUnless(_have_tools(), "needs NJOY and PREPRO (processing/process.py tools) and the NJOY2016 test files")
+@unittest.skipUnless(_have_rustjoy() and _test_files_dir().is_dir(), "needs rustjoy and the NJOY2016 test files")
+class NjoyTests(unittest.TestCase):
+    """The NJOY step gives the same PENDF tape as the NJOY deck of the UKAEA processing, byte for byte."""
+
+    def test_same_as_the_deck(self) -> None:
+        from rustjoy import Evaluation
+        from rustjoy import njoy as nj
+        for name in TEST_FILES:
+            path = _test_files_dir() / name
+            evaluation = Evaluation.from_file(path)
+            pendf = decks.njoy(evaluation.mat).run(evaluation, threads=1)
+            # the deck, one NJOY module at a time (the same tapes as NJOY2016)
+            endf, mat, t = nj.Tape.from_file(path), evaluation.mat, decks.DEFAULT_TEMPERATURE
+            tape = nj.reconr(endf, mat=mat, err=0.001, label=f"pendf for material {mat}")
+            tape = nj.broadr(endf, tape, mat=mat, temperatures=[t], errthn=0.001)
+            tape = nj.unresr(endf, tape, mat=mat, temperatures=[t], sigma_zeros=[1e10])
+            tape = nj.heatr(endf, tape, mat=mat, partial_kermas=[302, 303, 304, 318, 401, 403, 407], local=True,
+                            iprint=2)
+            tape = nj.heatr(endf, tape, mat=mat, partial_kermas=[442, 443, 444, 445, 446, 447], local=True, iprint=2)
+            tape = nj.gaspr(endf, tape)
+            self.assertEqual(pendf.to_bytes(), nj.to_text(tape).to_bytes(), name)
+
+
+@unittest.skipUnless(_have_tools(), "needs rustjoy, PREPRO (processing/process.py tools) and the NJOY2016 test files")
 class PipelineTests(unittest.TestCase):
-    """Process real ENDF files with NJOY and PREPRO."""
+    """Process real ENDF files with rustjoy (NJOY) and PREPRO."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -274,11 +307,9 @@ class CommandLineTests(unittest.TestCase):
         (folder / "a.endf").write_text(_fake_endf(26056, 2631))
         (folder / "b.endf").write_text(_fake_endf(26056, 2631))
         tools = Path(tempfile.mkdtemp())
-        (tools / "njoy").touch(mode=0o755)
         for code in ("linear", "recent", "sigma1", "sixpak", "merger", "activate", "fixup", "dictin", "groupie"):
             (tools / code).touch(mode=0o755)
-        run = self.run_process("run", folder, "--output", folder / "out", "--njoy", tools / "njoy",
-                               "--prepro-dir", tools)
+        run = self.run_process("run", folder, "--output", folder / "out", "--prepro-dir", tools)
         self.assertEqual(run.returncode, 2)
         self.assertIn("more than one file for the same nuclide", run.stderr)
 

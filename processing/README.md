@@ -5,8 +5,8 @@ Get the nuclear data for NIS. The data is not in git: `process.py` downloads it 
 - **Decay data and fission yields:** downloaded from the NEA data bank and the NNDC, and joined into one ENDF tape
   for each library (`data/<library>.dec`, `.nfy`, `.sfy`).
 - **Reaction data:** made from the raw ENDF neutron files of a library (JEFF-4.0, TENDL), with
-  [rustjoy](https://github.com/nuclidahq/rustjoy) (a Rust port of [NJOY2016](https://github.com/njoy/NJOY2016))
-  and [PREPRO](https://github.com/IAEA-NDS/PREPRO).
+  [rustjoy](https://github.com/nuclidahq/rustjoy) (a Rust port of [NJOY2016](https://github.com/njoy/NJOY2016),
+  used as a Python package) and [PREPRO](https://github.com/IAEA-NDS/PREPRO).
   The result is one file of 1102 group cross sections (INT=1), `data/<library>.reac`, and the NIS cache of it (`.nisreac`).
 
 ```bash
@@ -24,26 +24,28 @@ not downloaded again. If the MD5 is not correct, the file is renamed to `<name>.
 ```
 processing/
     process.py          the command
-    nisdata/            the code (a python package, only the standard library)
+    nisdata/            the code (a python package: the standard library, and rustjoy for the NJOY step)
         pipeline.py     the steps for one nuclide
-        decks.py        the NJOY and PREPRO inputs
+        decks.py        the NJOY step (a rustjoy pipeline) and the PREPRO inputs
         runner.py       many nuclides at the same time
         endf.py         read ENDF headers, join the processed files into one
-        tools.py        get and build rustjoy (NJOY) and PREPRO
+        tools.py        get and build PREPRO
         fetch.py        download (with a progress bar, a stopped download continues), unpack
         libraries.py    the libraries that can be downloaded, and how to make the NIS data files from them
         ukaea1102.txt   the 1102 group bounds (eV)
-    tools/              rustjoy and PREPRO, made by 'tools' (not in git)
+    tools/              PREPRO, made by 'tools' (not in git)
     raw/                the raw ENDF files, from 'fetch' (not in git)
     out/                the processed files, one for each nuclide (not in git)
 ```
 
 ## Quick start
 
-You need git, cargo (Rust) and gfortran. Python 3.9 or newer, no other packages.
+You need git and gfortran, and Python 3.10 or newer with the package rustjoy (the decay data and the fission
+yields need only Python 3.9 or newer, no other packages).
 
 ```bash
-python3 processing/process.py tools                       # get and build rustjoy and PREPRO (about 1 minute)
+pip install 'rustjoy>=0.4,<0.5'                           # NJOY (or: pip install 'nispy[processing]')
+python3 processing/process.py tools                       # get and build PREPRO (about 1 minute)
 python3 processing/process.py tendl --year 2025           # download, process all, join: data/tendl2025.reac
 ./build/bin/nis -d data/jeff311.dec -r data/tendl2025.nisreac -i examples/activate.inp
 ```
@@ -76,7 +78,7 @@ These are the steps of the UKAEA processing for FISPACT-II (the `dpp` prototype)
 
 | Step | Program | What it does |
 |---|---|---|
-| 1 | NJOY (rustjoy): RECONR, BROADR, UNRESR, HEATR, GASPR | PENDF at 293.6 K, with the kerma and damage (MT 301-447) and the gas production (MT 203-207) |
+| 1 | NJOY (a rustjoy pipeline): RECONR, BROADR, UNRESR, HEATR, GASPR | PENDF at 293.6 K, with the kerma and damage (MT 301-447) and the gas production (MT 203-207) |
 | 2 | LINEAR, RECENT, SIGMA1 | linear cross sections, resonances, Doppler broadening at 293.6 K |
 | 3 | SIXPAK, LINEAR | isomer production (MF9) from the MF6 data, if the file has it |
 | 4 | MERGER, ACTIVATE | MF9 into MF10 (activation cross sections for each isomer) |
@@ -98,7 +100,11 @@ The program checks that the output has the material and the 1102 group total cro
 - **rustjoy for NJOY.** rustjoy gives the same tapes as NJOY2016, byte for byte, and it is faster. For the
   41 neutron files of the NJOY2016 tests, the NJOY deck of step 1 gives the same PENDF tape with both programs,
   and takes 130 s with rustjoy and 273 s with NJOY2016 (one file at a time, 4 cores).
-- **One rustjoy thread.** The processing runs rustjoy with `NJOY_THREADS=1`, because `-j` nuclides run at the same
+- **NJOY in the process.** Step 1 is a rustjoy pipeline (`decks.njoy`) that runs in a thread: no deck, no
+  subprocess, and the tapes between the modules stay in memory. Only the PENDF is written (`NJOY.OUT`), because
+  MERGER reads it. rustjoy runs without the Python GIL, so the threads of the nuclides run at the same time.
+  The test `NjoyTests` checks that the pipeline gives the same PENDF tape as the NJOY deck, byte for byte.
+- **One rustjoy thread.** Each NJOY module runs with one thread, because `-j` nuclides run at the same
   time: with the rustjoy default (a thread for each core), `-j 10` gives about 100 threads on 10 cores. Set
   `NJOY_THREADS` to change it (the output does not change).
 - **No extra NJOY tapes.** The NJOY deck does not write ASCII copies of the RECONR and UNRESR tapes (the
@@ -129,9 +135,9 @@ step for each nuclide. `--keep` keeps the work folders, so you can run a step ag
 
 - `fetch` downloads `https://tendl.imperial.ac.uk/tendl_<year>/tar_files/TENDL-n.tgz` (TENDL moved there from
   tendl.web.psi.ch). If the site moves again, give the address with `--url`, or download and unpack the files yourself and use `run`.
-- `tools` takes the latest rustjoy and PREPRO. Give a tag with `--rustjoy-ref` and `--prepro-ref` to fix the
-  versions. `--njoy` and `--prepro-dir` (or `NJOY_EXE` and `PREPRO_EXE_DIR`) use programs that you already have,
-  for example the Fortran NJOY2016.
+- `tools` takes the latest PREPRO. Give a tag with `--prepro-ref` to fix the version. `--prepro-dir` (or
+  `PREPRO_EXE_DIR`) uses PREPRO programs that you already have. The rustjoy version is fixed by the package
+  (`rustjoy>=0.4,<0.5`); the processing stops if another version is installed.
 - `tools` also clones NJOY2016, but does not build it: the processing tests use its test files.
 - The tests are in [processingtests.py](../src/tests/python/processingtests.py). The tests that run NJOY and PREPRO
-  need `tools` first (they use two files from the NJOY2016 tests).
+  need rustjoy and `tools` first (they use two files from the NJOY2016 tests).

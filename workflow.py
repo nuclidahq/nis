@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT / "processing"))
 from nisdata import ui  # noqa: E402
 
 PROCESS = [sys.executable, "processing/process.py"]
-NJOY = ROOT / "processing" / "tools" / "bin" / "rustjoy"
+PREPRO = ROOT / "processing" / "tools" / "prepro" / "groupie"
 NIS_CACHE = ROOT / "build" / "bin" / "nis_cache"
 ENDFTK = ROOT / "dependencies" / "ENDFtk"
 
@@ -133,8 +133,8 @@ def _run_options(args) -> list:
 
 
 def add_tools(plan: Plan) -> None:
-    if not NJOY.is_file():
-        plan.add("build rustjoy and PREPRO", lambda steps, name: steps.run(
+    if not PREPRO.is_file():
+        plan.add("build PREPRO", lambda steps, name: steps.run(
             name, _process("tools", "-j", plan.args.jobs), cwd=ROOT))
 
 

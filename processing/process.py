@@ -9,7 +9,7 @@ Commands:
     decay      download decay data: data/<library>.dec
     yields     download fission yields: data/<library>.nfy and data/<library>.sfy
     reactions  download the neutron files of a library and make data/<library>.reac (fetch, run, combine)
-    tools      get and build rustjoy (NJOY) and PREPRO
+    tools      get and build PREPRO (NJOY is the Python package rustjoy)
     fetch      download the raw ENDF files of a library (TENDL)
     run        process ENDF files to 1102 group cross sections, one file for each nuclide (in parallel)
     combine    join the processed files into one reaction data file (and make the NIS cache)
@@ -45,11 +45,9 @@ DEFAULT_DATA = ROOT / "data"
 
 
 def _tools(args) -> Tools:
-    """--njoy and --prepro-dir, then NJOY_EXE and PREPRO_EXE_DIR, then the programs from 'tools'."""
-    default = build_tools.default_tools(args.tools)
-    njoy = args.njoy or os.environ.get("NJOY_EXE") or default.njoy
-    prepro = args.prepro_dir or os.environ.get("PREPRO_EXE_DIR") or default.prepro_dir
-    return Tools(njoy=Path(njoy), prepro_dir=Path(prepro))
+    """--prepro-dir, then PREPRO_EXE_DIR, then the programs from 'tools'."""
+    prepro = args.prepro_dir or os.environ.get("PREPRO_EXE_DIR") or build_tools.default_tools(args.tools).prepro_dir
+    return Tools(prepro_dir=Path(prepro))
 
 
 def _select(files: list, only: list) -> list:
@@ -85,8 +83,8 @@ def _combine(folder: Path, output: Path, title: str, nis_cache: Path) -> None:
 
 
 def cmd_tools(args) -> int:
-    t = build_tools.build(args.tools, args.jobs, args.rustjoy_ref, args.prepro_ref, args.fortran, args.flags)
-    print(f"NJOY (rustjoy): {t.njoy}\nPREPRO: {t.prepro_dir}", file=sys.stderr)
+    t = build_tools.build(args.tools, args.jobs, args.prepro_ref, args.fortran, args.flags)
+    print(f"PREPRO: {t.prepro_dir}", file=sys.stderr)
     return 0
 
 
@@ -296,11 +294,11 @@ def cmd_bootstrap(args) -> int:
         libraries.make(libraries.get("jeff311"), part, args.raw, args.data, args.force)
     if args.no_reactions:
         return 0
-    if not (args.njoy or args.prepro_dir or os.environ.get("NJOY_EXE")):
+    if not (args.prepro_dir or os.environ.get("PREPRO_EXE_DIR")):
         tools = build_tools.default_tools(args.tools)
-        if not Path(tools.njoy).is_file():
-            print("no rustjoy and PREPRO, so build them first", file=sys.stderr)
-            build_tools.build(args.tools, args.jobs, None, None, "gfortran", "-O2")
+        if not tools.prepro("groupie").is_file():
+            print("no PREPRO, so build it first", file=sys.stderr)
+            build_tools.build(args.tools, args.jobs, None, "gfortran", "-O2")
     return _reactions("jeff4", args)
 
 
@@ -329,7 +327,6 @@ def _add_run_options(p) -> None:
     p.add_argument("--only", nargs="*", default=[], help="only these nuclides, e.g. Fe56 Co59 Ag110m")
     p.add_argument("--temperature", type=float, default=293.6, help="K")
     p.add_argument("--tools", type=Path, default=DEFAULT_TOOLS, help="the folder of 'tools'")
-    p.add_argument("--njoy", type=Path, default=None, help="the NJOY program (or NJOY_EXE), default rustjoy from 'tools'")
     p.add_argument("--prepro-dir", type=Path, default=None, help="the folder of the PREPRO programs (or PREPRO_EXE_DIR)")
     p.add_argument("--work-dir", type=Path, default=None,
                    help="for the temporary files, default /dev/shm (memory) if there is one")
@@ -370,10 +367,9 @@ def main() -> int:
     _add_run_options(p)
     p.set_defaults(func=cmd_bootstrap)
 
-    p = commands.add_parser("tools", help="get and build rustjoy (NJOY) and PREPRO")
+    p = commands.add_parser("tools", help="get and build PREPRO (NJOY is the Python package rustjoy)")
     p.add_argument("--tools", type=Path, default=DEFAULT_TOOLS, help="where to put them")
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
-    p.add_argument("--rustjoy-ref", default=None, help="a tag or branch of rustjoy, default the latest")
     p.add_argument("--prepro-ref", default=None, help="a tag or branch of PREPRO, default the latest")
     p.add_argument("--fortran", default="gfortran")
     p.add_argument("--flags", default="-O2", help="flags for the PREPRO codes")

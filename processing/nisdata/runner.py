@@ -156,12 +156,12 @@ def process_all(files: list, output_dir: Path, tools: Tools, jobs: int = None, t
                 progress: str = "auto", title: str = None) -> list:
     """
     Process the files with `jobs` workers (default: the number of cores). Each worker runs the programs of
-    one nuclide, so the work is in the NJOY and PREPRO processes and threads are enough here. The largest
-    files start first, so that no long nuclide is left at the end to run alone.
+    one nuclide, so the work is in the PREPRO processes and in rustjoy (NJOY, which runs without the GIL), and
+    threads are enough here. The largest files start first, so that no long nuclide is left at the end to run alone.
     progress: auto (a live view in a terminal), tty (always) or plain (a line for each nuclide), see RunView.
     """
-    tools.check()
     check_unique(files)
+    tools.check()
     jobs = jobs or os.cpu_count() or 1
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
