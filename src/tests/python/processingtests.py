@@ -123,6 +123,8 @@ class DeckTests(unittest.TestCase):
                          "          0 1.00000-10          1          1          1          1")
         self.assertEqual(decks.groupie("A", "B").splitlines()[0],
                          "         0       1102         0          -1 1.00000-03           0   1")
+        # (I6,2X,I3,I6,2X,I3): a line that is not aligned selects nothing, and SIXPAK writes an empty MF9
+        self.assertEqual(decks.sixpak("A").splitlines()[1], "     1    1  9999  999")
 
     def test_groups(self) -> None:
         bounds = [float(v) for v in decks.GROUPS_FILE.read_text().split()]
@@ -182,6 +184,21 @@ def _have_tools() -> bool:
 
 # two small files: a TENDL-2023 file and an isomer
 TEST_FILES = ("n-018_Ar_37-tendl2023.endf", "n-027_Co_058m1-ENDF8.0.endf")
+
+
+@unittest.skipUnless(_have_tools() and (_test_files_dir() / "n-028_Ni_063-ENDF8.0.endf").is_file(),
+                     "needs PREPRO and the NJOY2016 test files")
+class SixpakTests(unittest.TestCase):
+    def test_isomer_production_is_kept(self) -> None:
+        # Ni63 gives the production of the Co62 isomers in MF6: SIXPAK must write them to MF9
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "ENDF.IN").symlink_to(_test_files_dir() / "n-028_Ni_063-ENDF8.0.endf")
+            (work / "SIXPAK.INP").write_text(decks.sixpak("ENDF.IN"))
+            subprocess.run([str(_tools().prepro("sixpak"))], cwd=work, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            sections = {endf.mat_mf_mt(line)[1:] for line in (work / "ENDFB.MF9").read_text().splitlines()}
+            self.assertIn(9, {mf for mf, _ in sections}, "SIXPAK wrote no MF9")
 
 
 @unittest.skipUnless(_have_rustjoy() and _test_files_dir().is_dir(), "needs rustjoy and the NJOY2016 test files")

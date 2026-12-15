@@ -77,8 +77,10 @@ def sigma1(source: str, output: str, temperature: float = DEFAULT_TEMPERATURE) -
 
 def sixpak(source: str) -> str:
     """Writes ENDFB.MF3, ENDFB.MF4, ENDFB.MF5, ENDFB.MF9, ... (the files that the data has)."""
+    # request range (I6,2X,I3,I6,2X,I3): MAT 1 MT 1 to MAT 9999 MT 999. The columns matter: a line
+    # that is not aligned selects nothing, and SIXPAK then writes an empty MF9.
     return f"""{source}
-1    1  9999  999
+     1    1  9999  999
 """
 
 
