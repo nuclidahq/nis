@@ -70,12 +70,17 @@ class Tools:
     def prepro(self, code: str) -> Path:
         return self.prepro_dir / code
 
-    def check(self) -> None:
+    def check_prepro(self) -> None:
+        """The PREPRO programs are there."""
         missing = [str(p) for p in [self.prepro(c) for c in PREPRO_CODES]
                    if not (p.is_file() and os.access(p, os.X_OK))]
         if missing:
             raise FileNotFoundError("these programs are missing (build them with: process.py tools): "
                                     + ", ".join(missing))
+
+    def check(self) -> None:
+        """All that the processing needs: the PREPRO programs and rustjoy."""
+        self.check_prepro()
         check_rustjoy()
 
 

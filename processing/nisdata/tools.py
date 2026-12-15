@@ -67,5 +67,5 @@ def build(prefix: Path, jobs: int = None, prepro_ref: str = None, fortran: str =
     _clone(PREPRO_REPO, sources / "PREPRO", prepro_ref)
     build_prepro(sources / "PREPRO", prefix, jobs, fortran, flags)
     tools = default_tools(prefix)
-    tools.check()
+    tools.check_prepro()  # rustjoy is not needed to build PREPRO
     return tools
