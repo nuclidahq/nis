@@ -95,5 +95,5 @@ jobs:
 
       - uses: astral-sh/setup-uv@v6
 
-      - name: Processing tests (two nuclides through rustjoy: NJOY and PREPRO)
+      - name: Processing tests (two nuclides through rustjoy, NJOY and PREPRO)
         run: uv run --no-project --with pytest --with 'rustjoy>=0.5,<0.6' pytest -v -rs src/tests/python/processingtests.py
