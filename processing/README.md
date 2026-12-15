@@ -6,8 +6,8 @@ Get the nuclear data for NIS. The data is not in git: `process.py` downloads it 
   for each library (`data/<library>.dec`, `.nfy`, `.sfy`).
 - **Reaction data:** made from the raw ENDF neutron files of a library (JEFF-4.0, TENDL), with
   [rustjoy](https://github.com/nuclidahq/rustjoy) (a Rust port of [NJOY2016](https://github.com/njoy/NJOY2016),
-  used as a Python package) and prustpro (in the same repository, a Rust port of
-  [PREPRO](https://github.com/IAEA-NDS/PREPRO)).
+  used as a Python package; it also has prustpro, a Rust port of [PREPRO](https://github.com/IAEA-NDS/PREPRO)).
+  All the steps are rustjoy calls in the Python process: no programs to build, and no files between the steps.
   The result is one file of 1102 group cross sections (INT=1), `data/<library>.reac`, and the NIS cache of it (`.nisreac`).
 
 ```bash
@@ -25,28 +25,27 @@ not downloaded again. If the MD5 is not correct, the file is renamed to `<name>.
 ```
 processing/
     process.py          the command
-    nisdata/            the code (a python package: the standard library, and rustjoy for the NJOY step)
+    nisdata/            the code (a python package: the standard library, and rustjoy for NJOY and PREPRO)
         pipeline.py     the steps for one nuclide
-        decks.py        the NJOY step (a rustjoy pipeline) and the PREPRO inputs
+        decks.py        the NJOY step (a rustjoy pipeline) and the PREPRO steps (rustjoy.prustpro calls)
         runner.py       many nuclides at the same time
         endf.py         read ENDF headers, join the processed files into one
-        tools.py        get and build prustpro (PREPRO)
+        testfiles.py    get the NJOY2016 test files (for the tests)
         fetch.py        download (with a progress bar, a stopped download continues), unpack
         libraries.py    the libraries that can be downloaded, and how to make the NIS data files from them
         ukaea1102.txt   the 1102 group bounds (eV)
-    tools/              prustpro (PREPRO), made by 'tools' (not in git)
+    tools/              the NJOY2016 test files, from 'testfiles' (not in git)
     raw/                the raw ENDF files, from 'fetch' (not in git)
     out/                the processed files, one for each nuclide (not in git)
 ```
 
 ## Quick start
 
-You need git and cargo (Rust), and Python 3.10 or newer with the package rustjoy (the decay data and the fission
-yields need only Python 3.9 or newer, no other packages).
+You need Python 3.10 or newer with the package rustjoy (the decay data and the fission yields need only Python 3.9
+or newer, no other packages).
 
 ```bash
-pip install 'rustjoy>=0.4,<0.5'                           # NJOY (or: pip install 'nispy[processing]')
-python3 processing/process.py tools                       # get and build prustpro (PREPRO, about 1 minute)
+pip install 'rustjoy>=0.5,<0.6'                           # NJOY and PREPRO (or: pip install 'nispy[processing]')
 python3 processing/process.py tendl --year 2025           # download, process all, join: data/tendl2025.reac
 ./build/bin/nis -d data/jeff311.dec -r data/tendl2025.nisreac -i examples/activate.inp
 ```
@@ -96,25 +95,26 @@ The program checks that the output has the material and the 1102 group total cro
   largest files start first, so that no long nuclide runs alone at the end.
 - **NJOY at the same time as PREPRO.** For each nuclide, NJOY runs at the same time as steps 2 to 4, because
   they do not need each other. NJOY is the longest step.
-- **Files in memory.** The work folders are in `/dev/shm` (a memory file system) if there is one, because
-  PREPRO reads and writes many scratch files. Give another place with `--work-dir`.
+- **All in memory.** Each step is a rustjoy call that takes a tape and gives a tape (`decks.py`): no decks, no
+  subprocesses, no work folders. Only the files that `run` takes out of an archive are written, in `/dev/shm` (a
+  memory file system) if there is one; give another place with `--work-dir`.
 - **rustjoy for NJOY.** rustjoy gives the same tapes as NJOY2016, byte for byte, and it is faster. For the
   41 neutron files of the NJOY2016 tests, the NJOY deck of step 1 gives the same PENDF tape with both programs,
   and takes 130 s with rustjoy and 273 s with NJOY2016 (one file at a time, 4 cores).
 - **NJOY in the process.** Step 1 is a rustjoy pipeline (`decks.njoy`) that runs in a thread: no deck, no
-  subprocess, and the tapes between the modules stay in memory. Only the PENDF is written (`NJOY.OUT`), because
-  MERGER reads it. rustjoy runs without the Python GIL, so the threads of the nuclides run at the same time.
+  subprocess, and the tapes between the modules stay in memory. rustjoy runs without the Python GIL, so the threads of the nuclides run at the same time.
   The test `NjoyTests` checks that the pipeline gives the same PENDF tape as the NJOY deck, byte for byte.
 - **One rustjoy thread.** Each NJOY module runs with one thread, because `-j` nuclides run at the same
   time: with the rustjoy default (a thread for each core), `-j 10` gives about 100 threads on 10 cores. Set
   `NJOY_THREADS` to change it (the output does not change).
 - **No extra NJOY tapes.** The NJOY deck does not write ASCII copies of the RECONR and UNRESR tapes (the
   UKAEA deck has two MODER steps for them). Nothing reads them, and NJOY is about 20% faster.
-- **prustpro for PREPRO.** prustpro (the Rust port of PREPRO 2026, in the rustjoy repository) gives the same
-  output as the Fortran PREPRO (compiled with `-O2`), byte for byte, and is faster: for 14 nuclides of the NJOY2016
-  tests (H2 to Pu240, `-j 4`), the PREPRO steps take 127 s in place of 247 s, and the run 60 s in place of 118 s.
-  RECENT is 2 times faster, MERGER and FIXUP 4 times, ACTIVATE 10 times; SIGMA1 has the same speed. prustpro is one
-  program; `tools` makes a link to it with the name of each PREPRO code, so the steps run as before.
+- **prustpro for PREPRO.** prustpro (the Rust port of PREPRO 2026, `rustjoy.prustpro`) gives the same output as the
+  Fortran PREPRO (compiled with `-O2`), byte for byte, and is faster: for 14 nuclides of the NJOY2016 tests (H2 to
+  Pu240, `-j 4`), the PREPRO steps take 127 s in place of 247 s. RECENT is 2 times faster, MERGER and FIXUP 4 times,
+  ACTIVATE 10 times; SIGMA1 has the same speed. The options of each step are those of the UKAEA decks: the test
+  `UkaeaDeckTests` runs the decks too (with `rustjoy.prustpro.run_program`) and checks that the tapes are the same,
+  byte for byte.
 - **Done is not done again.** A nuclide with an output file is skipped, so a stopped run continues where it
   stopped. `--force` processes all again.
 
@@ -133,16 +133,15 @@ steps that took the most time, and the longest nuclides. When the output is not 
 A nuclide can fail if PREPRO or NJOY cannot process its data. The run goes on with the other nuclides. At
 the end, the command gives the failed nuclides and the first error message of each. The full output of all
 the steps is in `<output>/logs/<nuclide>.log`, and `<output>/summary.json` has the result and the time of each
-step for each nuclide. `--keep` keeps the work folders, so you can run a step again by hand.
+step for each nuclide. `--keep` writes the tape of each step (`LINEAR.OUT`, ..., `GROUPIE.OUT`) and the log to a folder in
+`--work-dir`, so you can find a problem.
 
 ## Notes
 
 - `fetch` downloads `https://tendl.imperial.ac.uk/tendl_<year>/tar_files/TENDL-n.tgz` (TENDL moved there from
   tendl.web.psi.ch). If the site moves again, give the address with `--url`, or download and unpack the files yourself and use `run`.
-- `tools` builds prustpro from the rustjoy release of the Python package (`v0.4.0`; `--rustjoy-ref` gives another
-  tag). `--prepro-dir` (or `PREPRO_EXE_DIR`) uses PREPRO programs that you already have, for example the Fortran
-  PREPRO (give a full path). The rustjoy version is fixed by the package
-  (`rustjoy>=0.4,<0.5`); the processing stops if another version is installed.
-- `tools` also clones NJOY2016, but does not build it: the processing tests use its test files.
+- The rustjoy version is fixed by the package (`rustjoy>=0.5,<0.6`); the processing stops if another version is
+  installed.
+- `testfiles` clones NJOY2016 (`processing/tools/`), but does not build it: the processing tests use its test files.
 - The tests are in [processingtests.py](../src/tests/python/processingtests.py). The tests that run NJOY and PREPRO
-  need rustjoy and `tools` first (they use two files from the NJOY2016 tests).
+  need rustjoy and `testfiles` first (they use two files from the NJOY2016 tests).

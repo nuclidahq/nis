@@ -245,9 +245,8 @@ python3 processing/process.py bootstrap                  # and data/jeff4.reac t
 | `data/jeff311.nfy`, `data/jeff311.sfy` | JEFF-3.1.1 neutron induced and spontaneous fission yields | NEA |
 | `data/jeff4.reac` | JEFF-4.0 neutron cross sections in 1102 groups, made from the raw ENDF files with NJOY and PREPRO | NEA |
 
-For `data/jeff4.reac`, install rustjoy (NJOY) first: `pip install 'rustjoy>=0.4,<0.5'` (Python 3.10 or newer).
-`bootstrap` builds prustpro (PREPRO) first if it is not there (it needs git and cargo, see
-[processing/README.md](processing/README.md)). A file that is already in `data/` is not made again (`--force` makes it again).
+For `data/jeff4.reac`, install rustjoy (NJOY and PREPRO) first: `pip install 'rustjoy>=0.5,<0.6'` (Python 3.10 or
+newer, see [processing/README.md](processing/README.md)). A file that is already in `data/` is not made again (`--force` makes it again).
 
 You can get other libraries too:
 
@@ -310,8 +309,7 @@ To make it from the raw ENDF files of a library (for example the latest TENDL), 
 cores, see [processing/README.md](processing/README.md):
 
 ```bash
-pip install 'rustjoy>=0.4,<0.5'                       # NJOY
-python3 processing/process.py tools                   # build prustpro (PREPRO)
+pip install 'rustjoy>=0.5,<0.6'                       # NJOY and PREPRO
 python3 processing/process.py tendl --year 2025       # data/tendl2025.reac and data/tendl2025.nisreac
 ```
 
@@ -493,7 +491,7 @@ The tests:
 | File | What it tests | Needs |
 |---|---|---|
 | [scripttests.py](src/tests/python/scripttests.py) | the benchmark format and tools: read and check case files, the decks are made from the case files, units, results files, statistics, the `bench.py` commands, when the reaction cache is made again | nothing |
-| [processingtests.py](src/tests/python/processingtests.py) | the data processing: ENDF headers, the NJOY and PREPRO inputs, joining files; with NJOY and PREPRO, two nuclides through all the steps and read by NIS | rustjoy and PREPRO (`processing/process.py tools`) for some tests |
+| [processingtests.py](src/tests/python/processingtests.py) | the data processing: ENDF headers, the NJOY and PREPRO inputs, joining files; with NJOY and PREPRO, two nuclides through all the steps and read by NIS | rustjoy and the NJOY2016 test files (`processing/process.py testfiles`) for some tests |
 | [integrationtests.py](src/tests/python/integrationtests.py) | decay with JEFF-3.1.1 and ENDF/B-VII.1 | decay data |
 | [solvertests.py](src/tests/python/solvertests.py) | CRAM48 against a 60 digit matrix exponential (mpmath) for random decay matrices, with and without loops | nothing (mpmath, a dev dependency) |
 | [datatests.py](src/tests/python/datatests.py) | the decay matrix and decay energies of JEFF-3.1.1 and ENDF/B-VII.1: signs, branching ratios, mass number, known half-lives, isomers, alpha and proton emission, the two libraries against each other | decay data |

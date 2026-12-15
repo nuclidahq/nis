@@ -1,11 +1,10 @@
 """
-The NJOY step and the inputs of each PREPRO code. They are the inputs of the UKAEA processing for FISPACT-II
-(from the dpp prototype). The NJOY step is a rustjoy pipeline (no deck and no tapes on disk); it gives the same
-PENDF tape as the UKAEA deck, without the two MODER steps that only wrote ASCII copies of the RECONR and UNRESR
-tapes (nothing reads them). For PREPRO, only the file names are changed, so that all the steps of one nuclide can
-run in one folder.
+The settings of each step: the inputs of the UKAEA processing for FISPACT-II (from the dpp prototype), written
+as rustjoy calls. NJOY is a rustjoy pipeline, and each PREPRO code is a call of rustjoy.prustpro (the Rust port of
+PREPRO 2026): the tapes stay in memory, and no step reads or writes a file.
 
-The PREPRO inputs are fixed format: do not change the spaces.
+They give the same tapes, byte for byte, as the UKAEA decks run with the PREPRO programs, with one change: the
+NJOY pipeline has no MODER steps (they only wrote ASCII copies of the RECONR and UNRESR tapes, that nothing reads).
 """
 
 from pathlib import Path
@@ -15,6 +14,27 @@ GROUPS_FILE = Path(__file__).with_name("ukaea1102.txt")
 NGROUPS = 1102
 
 DEFAULT_TEMPERATURE = 293.6
+
+# the smallest cross section that LINEAR, RECENT and SIGMA1 keep (b)
+MINIMUM_CROSS_SECTION = 1.0e-10
+# the tolerance of RECENT and SIGMA1: (energy in eV, tolerance), 0.01% below 1 eV, 0.1% above 2 eV
+TOLERANCES = [(0.0, 1.0e-4), (1.0, 1.0e-4), (2.0, 1.0e-3), (2.0e8, 1.0e-3)]
+# all the materials (MAT 1 to 9999) for RECENT and SIGMA1, and all the MAT/MF/MT of a tape for LINEAR and GROUPIE
+ALL_MATERIALS = [(1, 9999)]
+ALL_SECTIONS = [(0, 0, 0, 9999, 99, 999)]
+
+# the requests of each MERGER: ranges (MAT, MF, MT) to (MAT, MF, MT). MAT 0: all the materials.
+# PREPRO (+ the MF9 of SIXPAK): all of it
+MERGE_PREPRO = [(0, 1, 1, 0, 99, 999), (0, 1, 1, 0, 99, 999)]
+# NJOY: all but MT 221 (the free gas thermal scattering)
+MERGE_NJOY = [(1, 1, 1, 9999, 99, 220), (1, 1, 222, 9999, 99, 999)]
+# the PREPRO data and the NJOY heating, damage and gas production (MF3, MT 203 to 447)
+MERGE_BOTH = [(0, 1, 1, 0, 99, 999), (0, 3, 203, 0, 3, 447)]
+# all but MF3/MT3 (the nonelastic)
+MERGE_SELECT = [(1, 1, 1, 9999, 2, 999), (1, 3, 1, 9999, 3, 2), (1, 3, 4, 9999, 3, 999), (1, 4, 1, 9999, 99, 999)]
+# the files that GROUPIE uses: MF1, MF2, MF3, MF8, MF10, MF33 and MF40
+MERGE_FINAL = [(0, 1, 1, 0, 3, 999), (0, 8, 1, 0, 8, 999), (0, 10, 1, 0, 10, 999), (0, 33, 1, 0, 33, 999),
+               (0, 40, 1, 0, 40, 999)]
 
 
 def njoy(mat: int, temperature: float = DEFAULT_TEMPERATURE):
@@ -36,103 +56,72 @@ def njoy(mat: int, temperature: float = DEFAULT_TEMPERATURE):
             | GasProduction())
 
 
-def linear(source: str, output: str, tolerance: str) -> str:
-    return f"""          0          0 1.0000d-10          1
-{source}
-{output}
-     0 0  0  999999999
-                        (BLANK CARD TERMINATES MAT REQUEST RANGES)
- 0.00000-00 {tolerance}
-                        (BLANK CARD TERMINATES FILE 3 ERROR LAW)
-"""
+# ---- PREPRO: each function takes a rustjoy Tape (or several) and gives a new Tape
+
+def linear(tape):
+    """Linear interpolation of all the cross sections (tolerance 0.01%)."""
+    from rustjoy.prustpro import linear
+    return linear(tape, tolerance=1.0e-4, minimum_cross_section=MINIMUM_CROSS_SECTION, ranges=ALL_SECTIONS)
 
 
-def recent(source: str, output: str) -> str:
-    return f"""          0 1.00000-10          1          1          1          1
-{source}
-{output}
-          1       9999
-                        (BLANK CARD TERMINATES MAT REQUEST RANGES)
- 0.00000-00 1.00000-04
- 1.00000+00 1.00000-04
- 2.00000+00 1.00000-03
- 2.00000+08 1.00000-03
-                        (BLANK CARD TERMINATES FILE 3 ERROR LAW)
-"""
+def recent(tape):
+    """The cross sections from the resonance parameters."""
+    from rustjoy.prustpro import recent
+    return recent(tape, tolerance_table=TOLERANCES, minimum_cross_section=MINIMUM_CROSS_SECTION,
+                  ranges=ALL_MATERIALS)
 
 
-def sigma1(source: str, output: str, temperature: float = DEFAULT_TEMPERATURE) -> str:
-    return f"""          0          0 {temperature:<11}1.00000-10          1          0
-{source}
-{output}
-          1       9999
-                       (BLANK CARD TERMINATES MAT RANGE REQUESTS)
- 0.00000+ 0 1.00000-04
- 1.00000+ 0 1.00000-04
- 2.00000+ 0 1.00000-03
- 2.00000+ 8 1.00000-03
-                       (BLANK CARD TERMINATES FILE 3 ERROR LAW)
-"""
+def sigma1(tape, temperature: float = DEFAULT_TEMPERATURE):
+    """Doppler broadening to the temperature (K)."""
+    from rustjoy.prustpro import sigma1
+    return sigma1(tape, temperature=temperature, tolerance_table=TOLERANCES,
+                  minimum_cross_section=MINIMUM_CROSS_SECTION, make_non_negative=True, broaden_unresolved=False,
+                  ranges=ALL_MATERIALS)
 
 
-def sixpak(source: str) -> str:
-    """Writes ENDFB.MF3, ENDFB.MF4, ENDFB.MF5, ENDFB.MF9, ... (the files that the data has)."""
-    # request range (I6,2X,I3,I6,2X,I3): MAT 1 MT 1 to MAT 9999 MT 999. The columns matter: a line
-    # that is not aligned selects nothing, and SIXPAK then writes an empty MF9.
-    return f"""{source}
-     1    1  9999  999
-"""
+def isomer_production(tape):
+    """
+    SIXPAK, then LINEAR (tolerance 1%): the production of the isomers (MF9) from the MF6 data, or None if the tape
+    has none.
+    """
+    from rustjoy.prustpro import linearize_mf9
+    return linearize_mf9(tape, tolerance=1.0e-2, minimum_cross_section=MINIMUM_CROSS_SECTION)
 
 
-def merger(output: str, sources: list, requests: list) -> str:
-    files = "\n".join(sources)
-    lines = "\n".join(requests)
-    return f"""{output}
-                                                                     0 0
-{files}
-END
-{lines}
-                        (blank line terminate request list)
-"""
+def merger(tapes: list, requests: list):
+    """The sections of the requests from the tapes, in MAT/MF/MT order."""
+    from rustjoy.prustpro import merger
+    return merger(tapes, label="", tape_number=0, requests=requests)
 
 
-def activate(source: str, output: str) -> str:
-    return f"""{source}
-{output}
-"""
+def activate(tape):
+    """The activation cross sections (MF10) from MF3 and the multiplicities of MF9."""
+    from rustjoy.prustpro import activate
+    return activate(tape)
 
 
-def fixup(source: str, output: str) -> str:
-    return f"""10001100110001
-{source}
-{output}
-
-"""
-
-
-def dictin(source: str, output: str) -> str:
-    return f"""{source}
-{output}
-"""
+def fixup(tape):
+    """Checks and corrections: the same as the FIXUP flags 10001100110001."""
+    from rustjoy.prustpro import fixup
+    return fixup(tape, delete_mode=0, reconstruct_mode=1, make_non_negative=True, delete_out_of_order=False,
+                 delete_duplicates=False, check_order=True, check_legal_mf_mt=True, create_missing=False,
+                 insert_points=False, uniform_grid=False, delete_zero_sections=True)
 
 
-def groupie(source: str, output: str) -> str:
-    bounds = GROUPS_FILE.read_text().rstrip("\n")
-    return f"""         0       {NGROUPS}         0          -1 1.00000-03           0   1
-{source}
-{output}
-          1          1         1           1          1
-Groupie UKAEA-1102 groups
-     1 1  1  999999999
-                    (blank line terminate request list)
-{bounds}
-"""
+def dictin(tape):
+    """The section list (MF1/MT451) made again."""
+    from rustjoy.prustpro import dictin
+    return dictin(tape)
 
 
-# the MERGER requests (MAT, MF and MT ranges) of each merge
-MERGE_PREPRO = ["000000 1  100000099999", "000000 1  100000099999"]
-MERGE_NJOY = ["     1 1  1  999999220", "     1 1222  999999999"]
-MERGE_BOTH = ["000000 1  100000099999", "000000 320300000003447"]
-MERGE_SELECT = ["     1 1  1  9999 2999", "     1 3  1  9999 3  2", "     1 3  4  9999 3999", "     1 4  1  999999999"]
-MERGE_FINAL = ["000000 1  1000000 3999", "000000 8  1000000 8999", "00000010  100000010999",
-               "00000033  100000033999", "00000040  100000040999"]
+def group_bounds() -> list:
+    """The 1103 bounds (eV) of the UKAEA 1102 groups."""
+    return [float(v) for v in GROUPS_FILE.read_text().split()]
+
+
+def groupie(tape):
+    """The 1102 group averages (1/E weight, no multi-band parameters)."""
+    from rustjoy.prustpro import groupie
+    return groupie(tape, group_bounds=group_bounds(), band_method=0, weight_spectrum=-1, tolerance=1.0e-3,
+                   sigma0_option=0, extend_low=True, output_options=(1, 1, 1, 1, 1),
+                   library_id="Groupie UKAEA-1102 groups", ranges=[(1, 1, 1, 9999, 99, 999)])["tape"]
