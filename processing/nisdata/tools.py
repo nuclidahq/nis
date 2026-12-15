@@ -1,23 +1,26 @@
 """
-Get and build PREPRO (needs git and gfortran).
+Get and build PREPRO: prustpro, the Rust port of the PREPRO codes in the rustjoy repository (needs git and cargo).
 
-The NJOY step uses the Python package rustjoy (a Rust port of NJOY2016: pip install 'rustjoy>=0.4,<0.5'), so it is
-not built here. The NJOY2016 repository is cloned (it is not built), because the processing tests use its test files.
+prustpro gives the same output as the Fortran PREPRO, byte for byte, and is about 2 times faster. It is one program
+with a subcommand for each PREPRO code; called through a link with the name of a code (linear, recent, ...), it runs
+that code. So 'tools' makes <prefix>/prepro/<code> links to it, and the processing runs them as before.
+
+The NJOY step uses the Python package rustjoy (pip install 'rustjoy>=0.4,<0.5'), not this build. The NJOY2016
+repository is cloned (it is not built), because the processing tests use its test files.
 """
 
 import os
 import shutil
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .pipeline import PREPRO_CODES, Tools
 
 NJOY_REPO = "https://github.com/njoy/NJOY2016"
-PREPRO_REPO = "https://github.com/IAEA-NDS/PREPRO"
-# the PREPRO files that each code needs with its own source
-PREPRO_COMMON = ("endfio.f", "scratchb.f")
+RUSTJOY_REPO = "https://github.com/nuclidahq/rustjoy"
+# the rustjoy release of prustpro: the same as the Python package (pipeline.RUSTJOY)
+RUSTJOY_TAG = "v0.4.0"
 
 
 def default_tools(prefix: Path) -> Tools:
@@ -37,35 +40,36 @@ def _clone(repo: str, folder: Path, ref: str = None) -> None:
     _run(command)
 
 
-def build_prepro(source: Path, prefix: Path, jobs: int, fortran: str = "gfortran", flags: str = "-O2") -> Path:
+def build_prepro(source: Path, prefix: Path, jobs: int) -> Path:
     """
-    Compile the PREPRO codes that the processing uses, at the same time. The PREPRO makefile uses -O0;
-    -O2 makes the codes about 2 times faster and gives the same output (checked for the test nuclides).
+    Build prustpro, copy it to <prefix>/prepro, and make a link to it there for each PREPRO code that the
+    processing uses (relative links: the folder can move, and it does not need the build folder).
     """
-    src = source / "source"
+    _run(["cargo", "build", "--release", "--locked", "--bin", "prustpro", "-j", jobs], cwd=source)
     target = Path(prefix) / "prepro"
     target.mkdir(parents=True, exist_ok=True)
-
-    def compile_one(code: str) -> None:
-        _run([fortran] + flags.split() + ["-o", (target / code).resolve(), f"{code}.f", *PREPRO_COMMON], cwd=src)
-    with ThreadPoolExecutor(max_workers=jobs) as pool:
-        list(pool.map(compile_one, PREPRO_CODES))
+    shutil.copy2(source / "target" / "release" / "prustpro", target / "prustpro")
+    for code in PREPRO_CODES:
+        link = target / code
+        # a Fortran program of an older 'tools' is replaced
+        if link.exists() or link.is_symlink():
+            link.unlink()
+        link.symlink_to("prustpro")
     return target
 
 
-def build(prefix: Path, jobs: int = None, prepro_ref: str = None, fortran: str = "gfortran",
-          flags: str = "-O2") -> Tools:
+def build(prefix: Path, jobs: int = None, rustjoy_ref: str = RUSTJOY_TAG) -> Tools:
     """Clone into <prefix>/src and build. Run it again to build again (the clones are kept)."""
-    for program in ("git", fortran):
+    for program in ("git", "cargo"):
         if shutil.which(program) is None:
-            raise SystemExit(f"{program} is needed to build PREPRO")
+            raise SystemExit(f"{program} is needed to build prustpro (PREPRO)")
     jobs = jobs or os.cpu_count() or 1
     prefix = Path(prefix)
     sources = prefix / "src"
     sources.mkdir(parents=True, exist_ok=True)
     _clone(NJOY_REPO, sources / "NJOY2016")  # only for the test files
-    _clone(PREPRO_REPO, sources / "PREPRO", prepro_ref)
-    build_prepro(sources / "PREPRO", prefix, jobs, fortran, flags)
+    _clone(RUSTJOY_REPO, sources / f"rustjoy-{rustjoy_ref}", rustjoy_ref)
+    build_prepro(sources / f"rustjoy-{rustjoy_ref}", prefix, jobs)
     tools = default_tools(prefix)
-    tools.check_prepro()  # rustjoy is not needed to build PREPRO
+    tools.check_prepro()  # the rustjoy Python package is not needed to build prustpro
     return tools

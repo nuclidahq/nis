@@ -246,7 +246,7 @@ python3 processing/process.py bootstrap                  # and data/jeff4.reac t
 | `data/jeff4.reac` | JEFF-4.0 neutron cross sections in 1102 groups, made from the raw ENDF files with NJOY and PREPRO | NEA |
 
 For `data/jeff4.reac`, install rustjoy (NJOY) first: `pip install 'rustjoy>=0.4,<0.5'` (Python 3.10 or newer).
-`bootstrap` builds PREPRO first if it is not there (it needs git and gfortran, see
+`bootstrap` builds prustpro (PREPRO) first if it is not there (it needs git and cargo, see
 [processing/README.md](processing/README.md)). A file that is already in `data/` is not made again (`--force` makes it again).
 
 You can get other libraries too:
@@ -311,7 +311,7 @@ cores, see [processing/README.md](processing/README.md):
 
 ```bash
 pip install 'rustjoy>=0.4,<0.5'                       # NJOY
-python3 processing/process.py tools                   # build PREPRO
+python3 processing/process.py tools                   # build prustpro (PREPRO)
 python3 processing/process.py tendl --year 2025       # data/tendl2025.reac and data/tendl2025.nisreac
 ```
 

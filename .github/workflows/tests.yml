@@ -82,17 +82,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Get gfortran
-        run: sudo apt-get update -q && sudo apt-get install -y -q gfortran
-
-      - name: Cache PREPRO
+      - name: Cache prustpro (PREPRO) and the NJOY2016 test files
         id: tools
         uses: actions/cache@v4
         with:
-          path: processing/tools
+          path: |
+            processing/tools/prepro
+            processing/tools/src/NJOY2016/tests/resources
           key: tools-${{ runner.os }}-${{ hashFiles('processing/nisdata/tools.py') }}
 
-      - name: Build PREPRO
+      - name: Build prustpro (PREPRO)
         if: steps.tools.outputs.cache-hit != 'true'
         run: python3 processing/process.py tools -j 4
 

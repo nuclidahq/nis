@@ -9,7 +9,7 @@ Commands:
     decay      download decay data: data/<library>.dec
     yields     download fission yields: data/<library>.nfy and data/<library>.sfy
     reactions  download the neutron files of a library and make data/<library>.reac (fetch, run, combine)
-    tools      get and build PREPRO (NJOY is the Python package rustjoy)
+    tools      get and build prustpro (PREPRO; NJOY is the Python package rustjoy)
     fetch      download the raw ENDF files of a library (TENDL)
     run        process ENDF files to 1102 group cross sections, one file for each nuclide (in parallel)
     combine    join the processed files into one reaction data file (and make the NIS cache)
@@ -83,7 +83,7 @@ def _combine(folder: Path, output: Path, title: str, nis_cache: Path) -> None:
 
 
 def cmd_tools(args) -> int:
-    t = build_tools.build(args.tools, args.jobs, args.prepro_ref, args.fortran, args.flags)
+    t = build_tools.build(args.tools, args.jobs, args.rustjoy_ref)
     print(f"PREPRO: {t.prepro_dir}", file=sys.stderr)
     return 0
 
@@ -297,8 +297,8 @@ def cmd_bootstrap(args) -> int:
     if not (args.prepro_dir or os.environ.get("PREPRO_EXE_DIR")):
         tools = build_tools.default_tools(args.tools)
         if not tools.prepro("groupie").is_file():
-            print("no PREPRO, so build it first", file=sys.stderr)
-            build_tools.build(args.tools, args.jobs, None, "gfortran", "-O2")
+            print("no PREPRO, so build prustpro first", file=sys.stderr)
+            build_tools.build(args.tools, args.jobs)
     return _reactions("jeff4", args)
 
 
@@ -367,12 +367,11 @@ def main() -> int:
     _add_run_options(p)
     p.set_defaults(func=cmd_bootstrap)
 
-    p = commands.add_parser("tools", help="get and build PREPRO (NJOY is the Python package rustjoy)")
+    p = commands.add_parser("tools", help="get and build prustpro (PREPRO; NJOY is the Python package rustjoy)")
     p.add_argument("--tools", type=Path, default=DEFAULT_TOOLS, help="where to put them")
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
-    p.add_argument("--prepro-ref", default=None, help="a tag or branch of PREPRO, default the latest")
-    p.add_argument("--fortran", default="gfortran")
-    p.add_argument("--flags", default="-O2", help="flags for the PREPRO codes")
+    p.add_argument("--rustjoy-ref", default=build_tools.RUSTJOY_TAG,
+                   help=f"the tag or branch of rustjoy for prustpro, default {build_tools.RUSTJOY_TAG}")
     p.set_defaults(func=cmd_tools)
 
     p = commands.add_parser("fetch", help="download the TENDL neutron files")

@@ -134,7 +134,7 @@ def _run_options(args) -> list:
 
 def add_tools(plan: Plan) -> None:
     if not PREPRO.is_file():
-        plan.add("build PREPRO", lambda steps, name: steps.run(
+        plan.add("build prustpro (PREPRO)", lambda steps, name: steps.run(
             name, _process("tools", "-j", plan.args.jobs), cwd=ROOT))
 
 
