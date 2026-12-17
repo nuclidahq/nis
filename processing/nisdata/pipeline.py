@@ -118,6 +118,34 @@ class _Steps:
             self.write(label, tape)
         return tape
 
+    def run_pipeline(self, pipeline, data):
+        from rustjoy import FlowError, PreproError
+
+        current = ""
+
+        def hook(event) -> None:
+            nonlocal current
+            label = event.name.lower()
+            if event.phase == "start":
+                current = label
+                self.notify(label)
+            elif event.phase == "end":
+                self.timings[label] = self.timings.get(label, 0.0) + (event.seconds or 0.0)
+                self.add_log(f"==== {label}\n{event.log or ''}\n")
+                if event.output is not None:
+                    self.write(label, event.output.tape)
+
+        try:
+            return pipeline.run(data, hooks=[hook])
+        except PreproError as e:
+            label = current or (e.step or "prepro")
+            self.add_log(f"==== {label}\n{e.listing or ''}\n{e.terminal or ''}\n")
+            raise StepError(f"{label} failed: {e.message or error_text(e.listing or '')}") from None
+        except FlowError as e:
+            label = current or "prepro"
+            self.add_log(f"==== {label}\n{e}\n")
+            raise StepError(f"{label} failed: {e}") from None
+
     def write(self, label: str, tape) -> None:
         if self.keep is not None:
             tape.to_file(str(self.keep / f"{label.replace(' ', '_').upper()}.OUT"))
@@ -198,14 +226,14 @@ def check_text(text: str, material: Material) -> None:
 
 def _residual_production(steps: _Steps, tape, products_from):
     """The products of MT=5 from MF6 into MF10 (SIXPAK does not make them)."""
-    from rustjoy.njoy import Tape
+    from rustjoy import Pointwise
     steps.notify("mt5")
     start = time.perf_counter()
     text, products = add_residual_production_text(tape.to_bytes().decode(), products_from.to_bytes().decode())
-    out = Tape.from_bytes(text.encode(), mode="text")
+    out = Pointwise.from_bytes(text.encode())
     steps.timings["mt5"] = time.perf_counter() - start
     steps.add_log(f"==== mt5: {products} products of MT=5 added to MF10\n")
-    steps.write("mt5", out)
+    steps.write("mt5", out.tape)
     return out
 
 
@@ -261,9 +289,7 @@ def process_file(source: Path, output_dir: Path, temperature: float = decks.DEFA
         merged = steps.run("merger 3", decks.merger, [merged], decks.MERGE_SELECT)
         merged = steps.run("merger 4", decks.merger, [merged], decks.MERGE_FINAL)
         with_mt5 = _residual_production(steps, merged, sigma1)
-        fixed = steps.run("fixup", decks.fixup, with_mt5)
-        listed = steps.run("dictin", decks.dictin, fixed)
-        groups = steps.run("groupie", decks.groupie, listed)
+        groups = steps.run_pipeline(decks.prepro_group(), with_mt5)
         data = groups.to_bytes()
         check_text(data.decode(), material)
 

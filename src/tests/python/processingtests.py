@@ -208,6 +208,12 @@ class DeckTests(unittest.TestCase):
         self.assertEqual(njoy.steps[0].label, "pendf for material 2631")
         self.assertEqual((njoy.steps[1].temperatures, njoy.steps[2].temperatures), ([300.0], [300.0]))
 
+    @unittest.skipUnless(_have_rustjoy(), "needs rustjoy")
+    def test_prepro_group(self) -> None:
+        group = decks.prepro_group()
+        self.assertEqual([type(s).__name__ for s in group], ["Fixup", "Dictin", "Groupie"])
+        self.assertEqual(len(group.steps[2].group_bounds), decks.NGROUPS + 1)
+
     def test_merge_requests(self) -> None:
         # the MAT/MF/MT ranges of the UKAEA MERGER decks, (I6,I2,I3,I6,I2,I3): blanks are 0
         def ranges(lines: list) -> list:
@@ -265,7 +271,7 @@ class UkaeaDeckTests(unittest.TestCase):
     """Each PREPRO step of decks.py gives the same tape as the UKAEA deck, byte for byte."""
 
     def test_same_as_the_decks(self) -> None:
-        from rustjoy import Evaluation
+        from rustjoy import Evaluation, Pointwise
         from rustjoy.njoy import Tape
         from nisdata.mt5 import add_residual_production_text
         # Ar37: a TENDL file; Ni63: it has isomer production in MF6, which SIXPAK writes as MF9
@@ -302,13 +308,11 @@ class UkaeaDeckTests(unittest.TestCase):
                     merged = decks.merger(list(inputs.values()), getattr(decks, f"MERGE_{key.upper()}"))
                     same("merger", merged, inputs, sources="\n".join(inputs), requests="\n".join(UKAEA_MERGE[key]))
                 text, _ = add_residual_production_text(merged.to_bytes().decode(), sigma1.to_bytes().decode())
-                with_mt5 = Tape.from_bytes(text.encode())
-                fixed = decks.fixup(with_mt5)
-                same("fixup", fixed, {"IN": with_mt5})
-                listed = decks.dictin(fixed)
-                same("dictin", listed, {"IN": fixed})
-                groups = decks.groupie(listed)
-                same("groupie", groups, {"IN": listed}, bounds=decks.GROUPS_FILE.read_text().rstrip("\n"))
+                with_mt5 = Pointwise.from_bytes(text.encode())
+                fixed, listed, groups = decks.prepro_group().run_all(with_mt5)
+                same("fixup", fixed.tape, {"IN": with_mt5.tape})
+                same("dictin", listed.tape, {"IN": fixed.tape})
+                same("groupie", groups.tape, {"IN": listed.tape}, bounds=decks.GROUPS_FILE.read_text().rstrip("\n"))
 
 
 @unittest.skipUnless(_have_rustjoy() and _test_files_dir().is_dir(), "needs rustjoy and the NJOY2016 test files")
