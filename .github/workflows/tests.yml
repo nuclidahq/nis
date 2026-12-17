@@ -82,21 +82,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Get gfortran
-        run: sudo apt-get update -q && sudo apt-get install -y -q gfortran
-
-      - name: Cache rustjoy and PREPRO
-        id: tools
+      - name: Cache the NJOY2016 test files
+        id: testfiles
         uses: actions/cache@v4
         with:
-          path: processing/tools
-          key: tools-${{ runner.os }}-${{ hashFiles('processing/nisdata/tools.py') }}
+          path: processing/tools/src/NJOY2016/tests/resources
+          key: testfiles-${{ runner.os }}-${{ hashFiles('processing/nisdata/testfiles.py') }}
 
-      - name: Build rustjoy and PREPRO
-        if: steps.tools.outputs.cache-hit != 'true'
-        run: python3 processing/process.py tools -j 4
+      - name: Get the NJOY2016 test files
+        if: steps.testfiles.outputs.cache-hit != 'true'
+        run: python3 processing/process.py testfiles
 
       - uses: astral-sh/setup-uv@v6
 
-      - name: Processing tests (two nuclides through NJOY and PREPRO)
-        run: uv run --no-project --with pytest pytest -v -rs src/tests/python/processingtests.py
+      - name: Processing tests (two nuclides through rustjoy, NJOY and PREPRO)
+        run: uv run --no-project --with pytest --with 'rustjoy>=0.5,<0.6' pytest -v -rs src/tests/python/processingtests.py

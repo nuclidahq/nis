@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import ui
 from .endf import NEUTRON_SUBLIBRARY, read_material
-from .pipeline import STEPS, Result, Tools, default_work_root, process_file
+from .pipeline import STEPS, Result, check_rustjoy, default_work_root, process_file
 
 
 class RunView:
@@ -151,17 +151,17 @@ def summary_line(style: ui.Style, label: str, text: str) -> str:
     return f"    {style(f'{label:9s}', 'grey')} {text}"
 
 
-def process_all(files: list, output_dir: Path, tools: Tools, jobs: int = None, temperature: float = 293.6,
+def process_all(files: list, output_dir: Path, jobs: int = None, temperature: float = 293.6,
                 work_root: Path = None, keep: bool = False, force: bool = False, quiet: bool = False,
                 progress: str = "auto", title: str = None) -> list:
     """
-    Process the files with `jobs` workers (default: the number of cores). Each worker runs the programs of
-    one nuclide, so the work is in the NJOY and PREPRO processes and threads are enough here. The largest
-    files start first, so that no long nuclide is left at the end to run alone.
+    Process the files with `jobs` workers (default: the number of cores). Each worker runs the steps of one
+    nuclide, and almost all the work is in rustjoy (NJOY and PREPRO, which run without the GIL), so threads are
+    enough here. The largest files start first, so that no long nuclide is left at the end to run alone.
     progress: auto (a live view in a terminal), tty (always) or plain (a line for each nuclide), see RunView.
     """
-    tools.check()
     check_unique(files)
+    check_rustjoy()
     jobs = jobs or os.cpu_count() or 1
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -171,7 +171,7 @@ def process_all(files: list, output_dir: Path, tools: Tools, jobs: int = None, t
     start = time.perf_counter()
     view = RunView(title or f"Processing {output_dir.name}", len(ordered), jobs, progress, quiet)
     with view, ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = [pool.submit(process_file, f, output_dir, tools, temperature, work_root, keep, force, view.step)
+        futures = [pool.submit(process_file, f, output_dir, temperature, work_root, keep, force, view.step)
                    for f in ordered]
         for future in as_completed(futures):
             r = future.result()
@@ -188,16 +188,16 @@ def is_archive(path: Path) -> bool:
     return Path(path).is_file() and tarfile.is_tarfile(path)
 
 
-def process_archive(archive: Path, output_dir: Path, tools: Tools, jobs: int = None, temperature: float = 293.6,
+def process_archive(archive: Path, output_dir: Path, jobs: int = None, temperature: float = 293.6,
                     work_root: Path = None, keep: bool = False, force: bool = False, quiet: bool = False,
                     only: tuple = (), progress: str = "auto", title: str = None) -> list:
     """
     Process the ENDF neutron files in a tar archive (e.g. TENDL-n.tgz) without unpacking all of it: the archive
-    is read one time from start to end, each file is written to the work folder just before it is processed
+    is read one time from start to end, each file is written to a staging folder just before it is processed
     and deleted after. Only a few files (2 for each worker) are out of the archive at one time, so a library
     of 14 GB needs no more disk than its archive and the outputs. `only`: nuclide names, all if empty.
     """
-    tools.check()
+    check_rustjoy()
     jobs = jobs or os.cpu_count() or 1
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -217,7 +217,7 @@ def process_archive(archive: Path, output_dir: Path, tools: Tools, jobs: int = N
 
     def work(staged: Path, member: str) -> None:
         try:
-            r = process_file(staged, output_dir, tools, temperature, work_root, keep, force, view.step)
+            r = process_file(staged, output_dir, temperature, work_root, keep, force, view.step)
             r.source = Path(f"{archive}:{member}")
             report(r)
         finally:

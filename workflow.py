@@ -39,7 +39,6 @@ sys.path.insert(0, str(ROOT / "processing"))
 from nisdata import ui  # noqa: E402
 
 PROCESS = [sys.executable, "processing/process.py"]
-NJOY = ROOT / "processing" / "tools" / "bin" / "rustjoy"
 NIS_CACHE = ROOT / "build" / "bin" / "nis_cache"
 ENDFTK = ROOT / "dependencies" / "ENDFtk"
 
@@ -132,12 +131,6 @@ def _run_options(args) -> list:
     return options
 
 
-def add_tools(plan: Plan) -> None:
-    if not NJOY.is_file():
-        plan.add("build rustjoy and PREPRO", lambda steps, name: steps.run(
-            name, _process("tools", "-j", plan.args.jobs), cwd=ROOT))
-
-
 def add_decay(plan: Plan, library: str) -> None:
     # process.py does nothing if the file is there, so it is called each time
     plan.add(f"data/{library}.dec", lambda steps, name: steps.run(name, _process("decay", library), cwd=ROOT,
@@ -150,7 +143,6 @@ def add_yields(plan: Plan, library: str) -> None:
 
 
 def add_reactions(plan: Plan, library: str) -> None:
-    add_tools(plan)
     if library.startswith("tendl"):
         command = _process("tendl", "--year", library[len("tendl"):], *_run_options(plan.args))
     else:
@@ -249,7 +241,6 @@ def add_compare(plan: Plan) -> None:
 
 
 def add_test_data(plan: Plan) -> None:
-    add_tools(plan)
     plan.add("the test data (process.py bootstrap)", lambda steps, name: steps.run(
         name, _process("bootstrap", *_run_options(plan.args)), cwd=ROOT, live=False))
 

@@ -13,9 +13,11 @@ dynamic = ["version"]
 [project.optional-dependencies]
 # the FNS benchmark plots
 plot = ["matplotlib"]
+# the NJOY step of the reaction data processing (processing/process.py), Python 3.10 or newer
+processing = ["rustjoy>=0.5,<0.6; python_version >= '3.10'"]
 
 [dependency-groups]
-dev = ["pytest", "matplotlib", "mpmath"]
+dev = ["pytest", "matplotlib", "mpmath", "rustjoy>=0.5,<0.6; python_version >= '3.10'"]
 
 [tool.scikit-build]
 minimum-version = "build-system.requires"
