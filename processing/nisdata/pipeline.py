@@ -26,10 +26,12 @@ from .mt5 import add_residual_production
 # The version of the processing. Change it when a change to the steps changes the output, so that the files of
 # an older version are made again (process.py checks it). 1: the first version. 2: the products of MT=5 in MF10
 # (wrong: a step in the MT=5 cross section was made a slope, so the products were not 0 below the threshold).
-# 3: the products of MT=5, with the steps kept.
-VERSION = 3
-# the versions that must not be used, also with --allow-old
-BAD_VERSIONS = (2,)
+# 3: the products of MT=5, with the steps kept. 4: the SIXPAK range line with its leading spaces (before, SIXPAK
+# read MAT 11-9999 and MT 999-999, so there was no isomer production (MF9) from the MF6 data).
+VERSION = 4
+# the versions that must not be used, also with --allow-old (3: no MF9 from MF6, 2: also the MT=5 error). The
+# files of version 1 have no version in their first line, and --allow-old can use them.
+BAD_VERSIONS = (2, 3)
 
 # the steps of a nuclide, in order (for the progress of a nuclide; "linear (MF9)" only if the file has MF6 isomers).
 # NJOY runs at the same time as the steps before "njoy", which is the wait for NJOY to end.

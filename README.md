@@ -266,11 +266,13 @@ python3 processing/process.py tendl --year 2025        # data/tendl2025.reac
 | `endfbviii0` (ENDF/B-VIII.0) | yes | | |
 | TENDL (`tendl` command) | | | yes |
 
-The reaction data files have the version of the processing in their first line (`nisdata 3`). A file or a
-processed folder (`processing/out/<library>`) of an older version is made again. Version 3 adds the products of
-MT=5 (n,anything), which the files of version 1 do not have (version 2 had an error in them, and is never used).
-For TENDL, MT=5 starts at 30 MeV, so a version 1 file gives the same results for a spectrum below 30 MeV (FNS):
-`--allow-old` (of `process.py` and of `workflow.py`) uses it as it is. For JEFF-4.0, MT=5 starts lower (Mn55: 0.6 MeV).
+The reaction data files have the version of the processing in their first line (`nisdata 4`). A file or a
+processed folder (`processing/out/<library>`) of an older version is made again. Version 4 corrects the SIXPAK input:
+before, SIXPAK processed no MF6 data, so the files of versions 1 to 3 have no isomer production (MF9) from MF6 data.
+Version 3 added the products of MT=5 (n,anything) (version 2 had an error in them). The files of versions 2 and 3
+are never used. A file of version 1 (no version in its first line) has neither. `--allow-old` (of `process.py` and
+of `workflow.py`) uses such a file as it is, but its isomer results are wrong for all nuclides that have MF6 data.
+(For TENDL, MT=5 starts at 30 MeV; for JEFF-4.0 it starts lower, Mn55: 0.6 MeV.)
 `tendl` uses the unpacked folder `processing/raw/TENDL-<year>-n/` if the archive is not there (no new download).
 
 Some files need small changes before ENDFtk can read them. The program makes them, and they do not change the data that NIS uses:

@@ -94,9 +94,12 @@ def sigma1(source: str, output: str, temperature: float = DEFAULT_TEMPERATURE) -
 
 
 def sixpak(source: str) -> str:
-    """Writes ENDFB.MF3, ENDFB.MF4, ENDFB.MF5, ENDFB.MF9, ... (the files that the data has)."""
+    """Writes ENDFB.MF3, ENDFB.MF4, ENDFB.MF5, ENDFB.MF9, ... (the files that the data has).
+
+    The range line is read with the fixed format (I6,2X,I3,I6,2X,I3): MAT 1-9999, MT 1-999.
+    """
     return f"""{source}
-1    1  9999  999
+     1    1  9999  999
 """
 
 
