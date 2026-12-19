@@ -132,6 +132,16 @@ class DeckTests(unittest.TestCase):
         lines = decks.merger("OUT", ["IN1", "IN2"], decks.MERGE_BOTH).splitlines()
         self.assertEqual(lines[:5], ["OUT", " " * 69 + "0 0", "IN1", "IN2", "END"])
 
+    def test_sixpak_range(self) -> None:
+        # SIXPAK reads the range line with (I6,2X,I3,I6,2X,I3) (FORMAT 60 of sixpak.f): MAT 1-9999, MT 1-999.
+        # Without the leading spaces it read MAT 11-9999 and MT 999-999, so it wrote no MF9.
+        line = decks.sixpak("X").splitlines()[1]
+        self.assertEqual(line, "     1    1  9999  999")
+        fields = [line[a:b] for a, b in ((0, 6), (8, 11), (11, 17), (19, 22))]
+        self.assertEqual(tuple(int(f) for f in fields), (1, 1, 9999, 999))
+        # the columns that the 2X skip are blank
+        self.assertEqual((line[6:8], line[17:19]), ("  ", "  "))
+
 
 class ErrorTextTests(unittest.TestCase):
     def test_first_error(self) -> None:
@@ -204,6 +214,22 @@ class PipelineTests(unittest.TestCase):
             # the total, elastic and capture, kerma and damage from NJOY HEATR, gas production from GASPR
             for section in [(3, 1), (3, 2), (3, 102), (3, 301), (3, 444), (3, 203)]:
                 self.assertIn(section, sections, f"{name} has no MF{section[0]}/MT{section[1]}")
+
+    def test_isomer_production_from_mf6(self) -> None:
+        # Ni63 has its isomer production in MF6 only: SIXPAK makes MF9 of it, and ACTIVATE makes MF10
+        out = self.dir / "ni63"
+        work = self.dir / "ni63_work"
+        work.mkdir()
+        result = process_file(_test_files_dir() / "n-028_Ni_063-ENDF8.0.endf", out, _tools(), work_root=work,
+                              keep=True)
+        self.assertTrue(result.ok, result.error)
+        folder = next(work.iterdir())
+        for name in ("ENDFB.MF9", "MF9.LINEAR"):
+            sections = {endf.mat_mf_mt(line)[1:] for line in (folder / name).read_text().splitlines()}
+            self.assertIn((9, 5), sections, f"{name} has no MF9 data")
+        self.assertIn("      1   1   9999 999", (folder / "SIXPAK.LST").read_text())
+        sections = {endf.mat_mf_mt(line)[1:] for line in result.output.read_text().splitlines()}
+        self.assertIn((10, 5), sections)
 
     def test_done_nuclides_are_skipped(self) -> None:
         again = process_all(sorted(self.raw.iterdir()), self.out, _tools(), jobs=2, quiet=True)
