@@ -6,7 +6,7 @@ the JEFF-3.1.1 decay data and the JEFF-4.0 reaction data. The tests skip if a fi
 import math
 import unittest
 
-import pynis as nis
+import nispy as nis
 
 from .testdata import JEFF311_DECAY, JEFF311_NFY, JEFF311_SFY, JEFF4_REACTION, has_data
 

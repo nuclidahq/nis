@@ -149,7 +149,7 @@ def source_text(header: dict, process: str) -> str:
 
 def read_decay_data(path: Path) -> dict:
     """ZAI -> True if stable, for each nuclide of the decay data."""
-    import pynis as nis
+    import nispy as nis
     data = nis.core.decay_data_from_file(str(path))
     return {int(k): bool(data[k].is_stable) for k in data.keys()}
 

@@ -11,7 +11,7 @@ Run it with:
 
 import math
 
-import pynis as nis
+import nispy as nis
 
 core = nis.core
 
