@@ -1,5 +1,5 @@
 """
-FNS decay heat regression test: runs all the FNS cases in benchmarks/fns with pynis and compares with
+FNS decay heat regression test: runs all the FNS cases in benchmarks/fns with nispy and compares with
 
     - benchmarks/fns/results/nis_reference.csv, the NIS results when the reference was made. A change larger
       than REACTION_DATA_REL_TOL (testdata.py, it allows for the processing of the reaction data) fails the
@@ -47,7 +47,7 @@ class FnsRegressionTests(unittest.TestCase):
         data = NuclearData(decay=JEFF311_DECAY, reaction=reaction_cache(JEFF4_REACTION))
         # case -> [(cooling time, experiment, nis), ...]
         cls.results = {}
-        for case, step_results in zip(cases, run(cases, data, "pynis", jobs=os.cpu_count() or 1)):
+        for case, step_results in zip(cases, run(cases, data, "nispy", jobs=os.cpu_count() or 1)):
             cls.results[case.name] = [(float(r["time_s"]), float(r["experiment"]), float(r["nis"]))
                                       for r in case_rows(case, step_results)]
 

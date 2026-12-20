@@ -2,7 +2,7 @@
 Radon-222 and its daughters: the activity of each nuclide for 4 hours.
 
 Rn222 -> Po218 -> Pb214 -> Bi214 -> Po214 -> Pb210 (22 years, so the chain stops here for this time).
-Needs data/jeff311.dec (python3 processing/process.py decay jeff311).
+The first run downloads the JEFF-4.0 decay data (nis.data.download).
 
 Run it with:
     uv run python examples/python/radon_chain.py
@@ -12,11 +12,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import plot_style
-import pynis as nis
+import nispy as nis
 
 core = nis.core
 
-decay_data = core.decay_data_from_file("data/jeff311.dec")
+files = nis.data.download("jeff4", parts=["decay"])
+decay_data = core.decay_data_from_file(files["decay"])
 decay_mat = core.decay_mat(decay_data)
 
 # 1000 Bq of Rn222 (atoms = activity / decay constant), then 120 steps of 2 minutes
@@ -54,6 +55,6 @@ ax.set_xlabel("Time (hours)")
 ax.set_ylabel("Activity (Bq)")
 ax.grid(axis="x", visible=False)
 plot_style.titles(fig, "Rn-222 and its daughters",
-                  "1000 Bq of Rn-222 at the start. The daughters reach equilibrium in about 3 hours.")
+                  "1000 Bq of Rn-222 at the start. The daughters reach equilibrium in about 3 hours. Data: JEFF-4.0.")
 fig.savefig("radon_chain.png", dpi=150)
 print("radon_chain.png")

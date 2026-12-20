@@ -38,7 +38,7 @@ regex = "(?P<value>\\d+\\.\\d+\\.\\d+)"
 markers = ["slow: long tests (the FNS benchmark and the nis program), skip them with -m 'not slow'"]
 
 [tool.uv]
-# build pynis again when the C++ code changes, not only when the version changes
+# build nispy again when the C++ code changes, not only when the version changes
 cache-keys = [
     { file = "pyproject.toml" },
     { file = ".VERSION" },
@@ -46,6 +46,8 @@ cache-keys = [
     { file = "src/**/CMakeLists.txt" },
     { file = "src/**/*.cpp" },
     { file = "src/**/*.hpp" },
+    { file = "src/python/nispy/**/*.py" },
+    { file = "processing/nisdata/*.py" },
 ]
 
 # Wheels for a release (.github/workflows/release.yml). The C++ dependencies must be in
@@ -55,7 +57,7 @@ cache-keys = [
 build = ["cp312-*", "cp313-*", "cp314-*", "cp315-*"]
 skip = ["*-musllinux_*", "*-win32", "*_i686"]
 build-frontend = "build[uv]"
-test-command = "python -c \"import pynis; print(pynis.__file__)\""
+test-command = "python -c \"import nispy; print(nispy.__file__)\""
 
 [tool.cibuildwheel.linux]
 manylinux-x86_64-image = "manylinux_2_28"

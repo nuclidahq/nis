@@ -6,7 +6,7 @@ No data files are needed.
 import math
 import unittest
 
-import pynis as nis
+import nispy as nis
 
 core = nis.core
 

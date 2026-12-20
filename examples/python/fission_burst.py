@@ -7,9 +7,7 @@ It makes 2 things:
   The short-lived nuclides far from stability decay first, and the decay chains move to the stable nuclides.
   The colour is relative to the most active nuclide at that time, because the total activity falls by 10 orders.
 
-Needs data/jeff311.dec and data/jeff311.nfy:
-    python3 processing/process.py decay jeff311
-    python3 processing/process.py yields jeff311
+The first run downloads the JEFF-4.0 decay data and fission yields (nis.data.download).
 
 Run it with:
     uv run python examples/python/fission_burst.py
@@ -21,7 +19,7 @@ from matplotlib.animation import FuncAnimation, PillowWriter
 from matplotlib.colors import LogNorm
 
 import plot_style
-import pynis as nis
+import nispy as nis
 
 core = nis.core
 zai = nis.zai
@@ -31,10 +29,11 @@ YEAR = 365.25*24*3600
 MEV = 1.602176634e-13   # J
 
 # the data
-decay_data = core.decay_data_from_file("data/jeff311.dec")
+files = nis.data.download("jeff4")
+decay_data = core.decay_data_from_file(files["decay"])
 decay_mat = core.decay_mat(decay_data)
 energy_data = core.decay_energy_data(decay_data)
-yields = core.fission_yields_from_file("data/jeff311.nfy")
+yields = core.fission_yields_from_file(files["nfy"])
 
 # the start: the independent yields of U235 at thermal energy (the first energy)
 u235 = yields[zai.get_from_name("U235")]
@@ -75,7 +74,7 @@ top.minorticks_off()
 top.tick_params(length=0, colors=plot_style.INK_2)
 top.spines["top"].set_visible(False)
 plot_style.titles(fig, "Decay heat of the U-235 fission products",
-                  "The heat of each fission, after a short burst of fissions with thermal neutrons.")
+                  "The heat of each fission, after a short burst of fissions with thermal neutrons. Data: JEFF-4.0.")
 fig.savefig("fission_burst_heat.png", dpi=150)
 print("fission_burst_heat.png")
 
@@ -143,7 +142,7 @@ ax.scatter([0.665], [0.25], marker="s", s=16, facecolor="none", edgecolor=plot_s
            transform=ax.transAxes, clip_on=False)
 ax.text(0.68, 0.25, "Stable nuclide", transform=ax.transAxes, va="center", fontsize=9, color=plot_style.INK_2)
 plot_style.titles(fig, "U-235 fission products on the chart of the nuclides",
-                  "10$^{20}$ fissions. The short-lived nuclides decay first, and the chains move to stability.")
+                  "10$^{20}$ fissions. The short-lived nuclides decay first, and the chains move to stability. Data: JEFF-4.0.")
 
 
 def draw(i):

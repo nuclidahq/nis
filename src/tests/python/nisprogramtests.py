@@ -1,6 +1,6 @@
 """
 Tests of the nis program (from the CMake build, or NIS_BIN). Some FNS decks are run with the program and
-must give the same decay heat as benchmarks/fns/results/nis_reference.csv (made with pynis). This tests the parts
+must give the same decay heat as benchmarks/fns/results/nis_reference.csv (made with nispy). This tests the parts
 that only the program has: the input decks, the steps with a flux and the cooling steps, and the output.
 
 Needs the nuclear data (processing/process.py bootstrap).

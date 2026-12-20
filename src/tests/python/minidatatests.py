@@ -4,7 +4,7 @@ and JEFF-4.0 reaction data for Al27, Co59 and Nb93, made by scripts/make_test_da
 so they always run, also in CI where the full reaction data (hours to make) is not there.
 
 The benchmark cases of Al27, Co59 and Nb93 (FNS decay heat, IRDFF-II and EXFOR14 cross sections) run with
-pynis, the same as scripts/bench.py, and the results must be the same as in
+nispy, the same as scripts/bench.py, and the results must be the same as in
 src/tests/resources/mini/expected_benchmarks.csv. The values are not physics references (the data is only an
 extract): the test shows that NIS gives the same results as before. If a change is intended, make the file again:
 
@@ -69,7 +69,7 @@ class MiniDataBenchmarkTests(unittest.TestCase):
         cls.rows = []
         for name in ("fns", "irdff2", "exfor14"):
             cases = [c for c in load_benchmark(BENCHMARKS / name).cases if _selected(c)]
-            for case, results in zip(cases, run(cases, data, "pynis", jobs=1)):
+            for case, results in zip(cases, run(cases, data, "nispy", jobs=1)):
                 cls.rows += case_rows(case, results)
 
     def test_cases_found(self) -> None:

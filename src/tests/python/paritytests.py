@@ -1,5 +1,5 @@
 """
-The same case in python (pynis) and in the nis program gives the same model and the same results, so a case
+The same case in python (nispy) and in the nis program gives the same model and the same results, so a case
 made in one can be moved to the other and checked there. The input files (text .inp or JSON) are read and
 written with the same code in both. Uses the small nuclear data of src/tests/resources/mini (no downloads).
 """
@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import pynis as nis
+import nispy as nis
 
 from .minidatatests import MINI_DECAY, MINI_REACTIONS
 from .testdata import NIS_BIN, ROOT

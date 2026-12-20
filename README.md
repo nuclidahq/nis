@@ -13,7 +13,7 @@ pip install nispy
 ```
 
 ```python
-import pynis as nis
+import nispy as nis
 ```
 
 There are wheels for Linux, macOS and Windows, for Python 3.12 and later.
@@ -21,26 +21,25 @@ The command-line program `nis` is on the [releases page](https://github.com/nucl
 
 ## Get the nuclear data
 
-The nuclear data is not in the package. Get it with the script in this repository (it needs only Python):
+The nuclear data is not in the package. Download it in Python:
 
-```bash
-git clone https://github.com/nuclidahq/nis
-cd nis
-python3 processing/process.py decay jeff311     # data/jeff311.dec, the decay data
-python3 processing/process.py yields jeff311    # data/jeff311.nfy, the fission yields
+```python
+files = nis.data.download("jeff4")    # the JEFF-4.0 decay data and fission yields, once (about 50 MB)
 ```
 
-For neutron cross sections and other libraries, see [Nuclear data](#nuclear-data).
+The files go into `~/.cache/nis` (or the folder in `NIS_DATA`), and the next call uses them again.
+The other libraries are `jeff311`, `endfbvii1` and `endfbviii0`. For neutron cross sections, see [Nuclear data](#nuclear-data).
 
 ## Example: a decay chain
 
 Start with 1000 Bq of Rn-222 and calculate its daughters for 4 hours:
 
 ```python
-import pynis as nis
+import nispy as nis
 
 core = nis.core
-decay_data = core.decay_data_from_file("data/jeff311.dec")
+files = nis.data.download("jeff4")
+decay_data = core.decay_data_from_file(files["decay"])
 decay_mat = core.decay_mat(decay_data)
 
 rn222 = decay_data[nis.zai.get_from_name("Rn222")]
@@ -103,11 +102,11 @@ make -j4
 
 ### python bindings
 
-There are 2 ways to build the python module `pynis`. Use only one of them.
+There are 2 ways to build the python module `nispy`. Use only one of them.
 
 #### Way 1: uv (recommended)
 
-[uv](https://docs.astral.sh/uv/) builds `pynis` and installs it, with numpy, scipy, pytest and matplotlib,
+[uv](https://docs.astral.sh/uv/) builds `nispy` and installs it, with numpy, scipy, pytest and matplotlib,
 into the folder `.venv` of this project. You do not run CMake, and you do not set `PYTHONPATH`.
 
 1. Build and install (run it again after each change to the C++ code):
@@ -116,14 +115,14 @@ into the folder `.venv` of this project. You do not run CMake, and you do not se
     uv sync
     ```
 
-    `uv sync` builds `pynis` again when a file in `src/` (`.cpp`, `.hpp`, `CMakeLists.txt`) changes, or `pyproject.toml`.
+    `uv sync` builds `nispy` again when a file in `src/` (`.cpp`, `.hpp`, `CMakeLists.txt`) changes, or `pyproject.toml`.
     To make it build again in all cases: `uv sync --reinstall-package nispy`.
     `uv sync` does not build the `nis` program (`build/bin/nis`) or the C++ tests. For them, use CMake (Way 2).
 
 2. Run python with `uv run`:
 
     ```bash
-    uv run python                                   # a python shell, "import pynis" works
+    uv run python                                   # a python shell, "import nispy" works
     uv run pytest src/tests/python/testsuite.py     # the tests
     # a script, for example the benchmarks (see "Benchmarks" below)
     uv run python scripts/bench.py run fns \
@@ -134,18 +133,18 @@ into the folder `.venv` of this project. You do not run CMake, and you do not se
 
     ```bash
     source .venv/bin/activate
-    python -c "import pynis"
+    python -c "import nispy"
     ```
 
-**Important:** `pynis` is only in `.venv`. If you type `python3` without `uv run` and without activating `.venv`,
-you get your system python, and `import pynis` gives `ModuleNotFoundError`.
+**Important:** `nispy` is only in `.venv`. If you type `python3` without `uv run` and without activating `.venv`,
+you get your system python, and `import nispy` gives `ModuleNotFoundError`.
 
 **Python version:** uv uses the version in [.python-version](.python-version) (3.14). It downloads that version
 if you do not have it. Your system python does not change. To use another version:
 
 ```bash
 uv python pin 3.13     # writes 3.13 to .python-version
-uv sync                # makes .venv again, and builds pynis for 3.13
+uv sync                # makes .venv again, and builds nispy for 3.13
 ```
 
 If numpy or pytest fail to import (for example "unknown slot ID" or "name 'frozendict' is not defined"),
@@ -178,7 +177,7 @@ The module is then in `build/bin/python3`. Add that folder to `PYTHONPATH`, and 
 
 ```bash
 export PYTHONPATH=$PWD/bin/python3
-python3 -c "import pynis"
+python3 -c "import nispy"
 ```
 
 `-DBUILD_TOOLS=OFF` builds only the library and the python module, not the `nis` programs.
@@ -190,7 +189,7 @@ python3 -c "import pynis"
 benchmark for each library and compare the results. It needs only Python 3.9 or newer (and the build tools).
 
 ```bash
-python3 workflow.py setup      # the C++ dependencies, NIS (CMake) and pynis (uv)
+python3 workflow.py setup      # the C++ dependencies, NIS (CMake) and nispy (uv)
 python3 workflow.py data       # the decay data, and the reaction data of each library (NJOY and PREPRO: hours the first time)
 python3 workflow.py bench      # run the FNS benchmark for each reaction library, all with the same decay data
 python3 workflow.py compare    # results/fns-stats.txt and results/fns-summary.png
@@ -266,11 +265,13 @@ python3 processing/process.py tendl --year 2025        # data/tendl2025.reac
 | `endfbviii0` (ENDF/B-VIII.0) | yes | | |
 | TENDL (`tendl` command) | | | yes |
 
-The reaction data files have the version of the processing in their first line (`nisdata 3`). A file or a
-processed folder (`processing/out/<library>`) of an older version is made again. Version 3 adds the products of
-MT=5 (n,anything), which the files of version 1 do not have (version 2 had an error in them, and is never used).
-For TENDL, MT=5 starts at 30 MeV, so a version 1 file gives the same results for a spectrum below 30 MeV (FNS):
-`--allow-old` (of `process.py` and of `workflow.py`) uses it as it is. For JEFF-4.0, MT=5 starts lower (Mn55: 0.6 MeV).
+The reaction data files have the version of the processing in their first line (`nisdata 4`). A file or a
+processed folder (`processing/out/<library>`) of an older version is made again. Version 4 corrects the SIXPAK input:
+before, SIXPAK processed no MF6 data, so the files of versions 1 to 3 have no isomer production (MF9) from MF6 data.
+Version 3 added the products of MT=5 (n,anything) (version 2 had an error in them). The files of versions 2 and 3
+are never used. A file of version 1 (no version in its first line) has neither. `--allow-old` (of `process.py` and
+of `workflow.py`) uses such a file as it is, but its isomer results are wrong for all nuclides that have MF6 data.
+(For TENDL, MT=5 starts at 30 MeV; for JEFF-4.0 it starts lower, Mn55: 0.6 MeV.)
 `tendl` uses the unpacked folder `processing/raw/TENDL-<year>-n/` if the archive is not there (no new download).
 
 Some files need small changes before ENDFtk can read them. The program makes them, and they do not change the data that NIS uses:
@@ -448,7 +449,7 @@ by hand, and then make the matrices from it:
 | Fission yields | `FissionYieldData`: a dict of `FissionYields` by parent ZAI | `fission_yields_from_file` | (given to the two functions above) |
 
 ```python
-import pynis as nis
+import nispy as nis
 core = nis.core
 co60 = nis.zai.get_from_name("Co60")
 
@@ -581,7 +582,7 @@ uv run python scripts/bench.py run fns --decay-data data/jeff311.dec --reaction-
 and on each pull request:
 
 - it builds NIS and runs the C++ tests, on Linux and macOS,
-- it builds `pynis` with uv, gets the decay data and the fission yields (`bootstrap --no-reactions`, cached),
+- it builds `nispy` with uv, gets the decay data and the fission yields (`bootstrap --no-reactions`, cached),
   and runs the fast Python tests, on Linux.
 
 CI does not make the reaction data (it takes hours), so the tests that need it are skipped there.
@@ -594,14 +595,14 @@ The tag must match `.VERSION`. The release has:
 
 - the programs `nis`, `nis_cache` and `input_writer`, for Linux (x86_64, aarch64), Windows (x86_64)
   and macOS (arm64, x86_64),
-- the `pynis` wheels for CPython 3.12 to 3.15 on the same platforms (see `[tool.cibuildwheel]` in `pyproject.toml`),
+- the `nispy` wheels for CPython 3.12 to 3.15 on the same platforms (see `[tool.cibuildwheel]` in `pyproject.toml`),
 - `SHA256SUMS.txt`.
 
 The same wheels go to PyPI, as the package `nispy`:
 
 ```bash
 pip install nispy
-python -c "import pynis"
+python -c "import nispy"
 ```
 
 To make a release, change `.VERSION`, merge to `main`, then tag `main`:
@@ -630,7 +631,7 @@ the spectrum, the measured values and the results of other codes) and a NIS inpu
 One program, [scripts/bench.py](scripts/bench.py), does all the work for all the benchmarks. These steps use uv
 (see [python bindings](#python-bindings)), and the nuclear data (see [Nuclear data](#nuclear-data)).
 
-1. Build and install `pynis` into `.venv`:
+1. Build and install `nispy` into `.venv`:
 
     ```bash
     uv sync
@@ -697,7 +698,7 @@ is older than the ENDF file, or is of another cache version.
 
 **With the `nis` program:** each deck is a normal NIS input, so you can run one with the `nis` program. uv does not
 build `nis`, so build it with CMake first (see [Build](#build)). `run --engine nis` runs all the decks with the
-`nis` program in place of `pynis`, and gives the same results:
+`nis` program in place of `nispy`, and gives the same results:
 
 ```bash
 ./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i benchmarks/fns/Co/2000exp_5min.inp   # one deck
@@ -736,7 +737,7 @@ optionally, their `_RR_UNC.pdf` listings (the cross sections that IRDFF-II calcu
 browser into one folder. The measured values are in
 [benchmarks/irdff2/measured.csv](benchmarks/irdff2/measured.csv), copied from Tables 18 and 20 of the IRDFF-II paper
 (A. Trkov et al., Nuclear Data Sheets 163 (2020) 1). Each case is one reaction in one spectrum, so it tests the
-reaction data of one reaction (and its isomer data). The cases have no deck: run them with pynis.
+reaction data of one reaction (and its isomer data). The cases have no deck: run them with nispy.
 
 ```bash
 uv run python scripts/bench.py convert irdff2 --source path/to/irdff
@@ -754,7 +755,7 @@ For EXFOR at 14 MeV, the original files are the EXFOR tables of the IAEA (github
 case is one reaction of a nuclide of the FNS foils (e.g. `Fe56/Mn56`), with all its EXFOR data sets from 13.5 to
 15 MeV: 1162 reactions, 6800 data sets, 14800 values. The values are used as EXFOR gives them; the rules to select
 the data sets, and how to get the files, are in [benchmarks/README.md](benchmarks/README.md#exfor14). NIS gives the
-cross section at the energy of each value (the value of its group). The cases have no deck: run them with pynis.
+cross section at the energy of each value (the value of its group). The cases have no deck: run them with nispy.
 
 ```bash
 uv run python scripts/bench.py convert exfor14 --source path/to/exfortables_py --decay-data data/jeff311.dec

@@ -31,8 +31,8 @@ class PulseHeat:
 
 def pulse_inventory(fission_yields, parent: str, energy_ev: float = 0.0253) -> dict:
     """The atoms of each fission product made by one fission of the parent (a name, e.g. U235) by a neutron
-    of energy_ev, from a fission yield file (pynis.core.fission_yields_from_file)."""
-    import pynis as nis
+    of energy_ev, from a fission yield file (nispy.core.fission_yields_from_file)."""
+    import nispy as nis
     zai = nis.zai.get_from_name(parent)
     if zai not in fission_yields:
         raise ValueError(f"{parent}: no fission yields in the file")
@@ -43,7 +43,7 @@ def pulse_inventory(fission_yields, parent: str, energy_ev: float = 0.0253) -> d
 def pulse_decay_heat(decay_mat, energy_data, inventory: dict, times=None) -> list:
     """The decay heat (MeV/s per fission) at each time (s, going up) after the pulse.
     Each step goes from the time before, so the result does not depend on how the times are spaced."""
-    import pynis as nis
+    import nispy as nis
     times = DEFAULT_TIMES if times is None else list(times)
     if any(b <= a for a, b in zip(times, times[1:])) or times[0] < 0:
         raise ValueError("the times must be 0 or more, and going up")
@@ -72,7 +72,7 @@ def released_energy(decay_mat, energy_data, inventory: dict, time_s: float = mat
     over all time that is never seen."""
     import numpy as np
     import scipy.sparse.linalg as spl
-    import pynis as nis
+    import nispy as nis
     lam = np.asarray(energy_data.decay_constants)
     radioactive = np.nonzero(lam > math.log(2) / max_half_life_s)[0]
     n0 = np.asarray(nis.core.vector_from_inventory(inventory))

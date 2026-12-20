@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from nisbench.engines import NuclearData, _PynisData, cross_sections, reaction_cache  # noqa: E402
+from nisbench.engines import NuclearData, _NispyData, cross_sections, reaction_cache  # noqa: E402
 from nisbench.format import load_benchmarks  # noqa: E402
 
 # the centres of the 1102 groups from 13.2 to 15.2 MeV
@@ -29,7 +29,7 @@ def main():
     a = p.parse_args()
     cases = load_benchmarks(["exfor14"])[0].cases
     cache = reaction_cache(Path(a.reaction_data), ROOT / "build/bin/nis_cache")
-    d = _PynisData(NuclearData(Path(a.decay_data), cache))
+    d = _NispyData(NuclearData(Path(a.decay_data), cache))
     nis = d.nis
     mats = {e: nis.core.reaction_mat(d.reaction_data, nis.core.Spectrum([e * 0.9999, e * 1.0001], [1.0]), None)
             for e in CENTRES}
