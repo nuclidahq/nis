@@ -46,6 +46,8 @@ cache-keys = [
     { file = "src/**/CMakeLists.txt" },
     { file = "src/**/*.cpp" },
     { file = "src/**/*.hpp" },
+    { file = "src/python/pynis/**/*.py" },
+    { file = "processing/nisdata/*.py" },
 ]
 
 # Wheels for a release (.github/workflows/release.yml). The C++ dependencies must be in

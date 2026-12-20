@@ -7,9 +7,7 @@ It makes 2 things:
   The short-lived nuclides far from stability decay first, and the decay chains move to the stable nuclides.
   The colour is relative to the most active nuclide at that time, because the total activity falls by 10 orders.
 
-Needs data/jeff4.dec and data/jeff4.nfy:
-    python3 processing/process.py decay jeff4
-    python3 processing/process.py yields jeff4
+The first run downloads the JEFF-4.0 decay data and fission yields (nis.data.download).
 
 Run it with:
     uv run python examples/python/fission_burst.py
@@ -31,10 +29,11 @@ YEAR = 365.25*24*3600
 MEV = 1.602176634e-13   # J
 
 # the data
-decay_data = core.decay_data_from_file("data/jeff4.dec")
+files = nis.data.download("jeff4")
+decay_data = core.decay_data_from_file(files["decay"])
 decay_mat = core.decay_mat(decay_data)
 energy_data = core.decay_energy_data(decay_data)
-yields = core.fission_yields_from_file("data/jeff4.nfy")
+yields = core.fission_yields_from_file(files["nfy"])
 
 # the start: the independent yields of U235 at thermal energy (the first energy)
 u235 = yields[zai.get_from_name("U235")]
