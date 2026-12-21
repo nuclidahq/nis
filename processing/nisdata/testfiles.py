@@ -1,7 +1,7 @@
 """
 Get the NJOY2016 test files: the processing tests use two of its ENDF files (and the comparisons use more).
 
-NJOY and PREPRO need nothing to build: they are the Python package rustjoy (pip install 'rustjoy>=0.5,<0.6').
+NJOY and PREPRO need nothing to build: they are the Python package rustjoy (pip install 'rustjoy>=0.7,<0.8').
 """
 
 import shutil

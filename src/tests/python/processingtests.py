@@ -205,14 +205,24 @@ class DeckTests(unittest.TestCase):
         njoy = decks.njoy(2631, 300.0)
         self.assertEqual([type(s).__name__ for s in njoy],
                          ["Reconstruct", "Broaden", "Unresolved", "Heating", "Heating", "GasProduction"])
-        self.assertEqual(njoy.steps[0].label, "pendf for material 2631")
-        self.assertEqual((njoy.steps[1].temperatures, njoy.steps[2].temperatures), ([300.0], [300.0]))
+        self.assertEqual(njoy.operations[0].label, "pendf for material 2631")
+        self.assertEqual((njoy.operations[1].temperatures, njoy.operations[2].temperatures), ([300.0], [300.0]))
 
     @unittest.skipUnless(_have_rustjoy(), "needs rustjoy")
     def test_prepro_group(self) -> None:
         group = decks.prepro_group()
         self.assertEqual([type(s).__name__ for s in group], ["Fixup", "Dictin", "Groupie"])
-        self.assertEqual(len(group.steps[2].group_bounds), decks.NGROUPS + 1)
+        self.assertEqual(len(group.operations[2].group_bounds), decks.NGROUPS + 1)
+
+    @unittest.skipUnless(_have_rustjoy(), "needs rustjoy")
+    def test_recipe(self) -> None:
+        paths = decks.recipe(2631, 300.0).paths
+        # a label for each operation, and the NJOY labels are the operations of the NJOY branch
+        self.assertEqual(len(paths), len(decks.LABELS))
+        njoy = [label for label, path in zip(decks.LABELS, paths) if path.startswith(decks.NJOY_BRANCH)]
+        self.assertEqual(njoy, ["reconr", "broadr", "unresr", "heatr 1", "heatr 2", "gaspr", "merger 1"])
+        self.assertEqual(paths[decks.LABELS.index("sixpak")], "branch 1 / branch 2 / Sixpak")
+        self.assertEqual(paths[-1], "Groupie")
 
     def test_merge_requests(self) -> None:
         # the MAT/MF/MT ranges of the UKAEA MERGER decks, (I6,I2,I3,I6,I2,I3): blanks are 0
@@ -268,51 +278,53 @@ TEST_FILES = ("n-018_Ar_37-tendl2023.endf", "n-027_Co_058m1-ENDF8.0.endf")
 @unittest.skipUnless(_have_tools() and (_test_files_dir() / "n-028_Ni_063-ENDF8.0.endf").is_file(),
                      "needs rustjoy and the NJOY2016 test files")
 class UkaeaDeckTests(unittest.TestCase):
-    """Each PREPRO step of decks.py gives the same tape as the UKAEA deck, byte for byte."""
+    """Each PREPRO step of the recipe of decks.py gives the same tape as the UKAEA deck, byte for byte."""
 
     def test_same_as_the_decks(self) -> None:
-        from rustjoy import Evaluation, Pointwise
+        from rustjoy import Evaluation
         from rustjoy.njoy import Tape
-        from nisdata.mt5 import add_residual_production_text
         # Ar37: a TENDL file; Ni63: it has isomer production in MF6, which SIXPAK writes as MF9
         for name in (TEST_FILES[0], "n-028_Ni_063-ENDF8.0.endf"):
             with self.subTest(name):
-                path = _test_files_dir() / name
+                evaluation = Evaluation.from_file(_test_files_dir() / name)
+                # the input and the output of each operation of the recipe
+                steps = {}
 
-                def same(code: str, tape, inputs: dict, **fields) -> None:
+                def hook(event) -> None:
+                    if event.phase == "end":
+                        steps[decks.LABELS[event.position - 1]] = (event.input, event.output)
+                groups = decks.recipe(evaluation.mat).run(evaluation, hooks=[hook], threads=1)
+                self.assertEqual(groups.to_bytes(), steps["groupie"][1].to_bytes())
+
+                def same(label: str, inputs: dict, code: str = "", **fields) -> None:
                     fields.setdefault("source", "IN")
-                    self.assertEqual(tape.to_bytes(), _ukaea(code, inputs, **fields), f"{name}: {code}")
+                    deck = _ukaea(code or label.split()[0], {k: v.tape for k, v in inputs.items()}, **fields)
+                    self.assertEqual(steps[label][1].tape.to_bytes(), deck, f"{name}: {label}")
 
-                source = Tape.from_file(str(path))
-                linear = decks.linear(source)
-                same("linear", linear, {"IN": source}, tolerance="1.00000-04")
-                recent = decks.recent(linear)
-                same("recent", recent, {"IN": linear})
-                sigma1 = decks.sigma1(recent)
-                same("sigma1", sigma1, {"IN": recent})
-                isomers = decks.isomer_production(sigma1)
+                def merger(label: str, names: tuple, key: str) -> None:
+                    tapes = steps[label][0] if isinstance(steps[label][0], tuple) else (steps[label][0],)
+                    inputs = {n: t for n, t in zip(names, tapes) if t is not None}
+                    same(label, inputs, sources="\n".join(inputs), requests="\n".join(UKAEA_MERGE[key]))
+
+                same("linear", {"IN": steps["linear"][0]}, tolerance="1.00000-04")
+                same("recent", {"IN": steps["recent"][0]})
+                same("sigma1", {"IN": steps["sigma1"][0]})
                 if name.startswith("n-028"):
-                    mf9 = Tape.from_bytes(_ukaea("sixpak", {"IN": sigma1}, output="ENDFB.MF9", source="IN"))
-                    self.assertIsNotNone(isomers)
-                    same("linear", isomers, {"IN": mf9}, tolerance="1.00000-02")
-                inputs = {"SIGMA1": sigma1, **({"MF9": isomers} if isomers else {})}
-                merged = decks.merger(list(inputs.values()), decks.MERGE_PREPRO)
-                same("merger", merged, inputs, sources="\n".join(inputs), requests="\n".join(UKAEA_MERGE["prepro"]))
-                activated = decks.activate(merged)
-                same("activate", activated, {"IN": merged})
-
-                evaluation = Evaluation.from_file(path)
-                merged = decks.njoy(evaluation.mat).run(evaluation, threads=1).tape
-                for key in ("njoy", "both", "select", "final"):
-                    inputs = {"ACTIVATE": activated, "IN": merged} if key == "both" else {"IN": merged}
-                    merged = decks.merger(list(inputs.values()), getattr(decks, f"MERGE_{key.upper()}"))
-                    same("merger", merged, inputs, sources="\n".join(inputs), requests="\n".join(UKAEA_MERGE[key]))
-                text, _ = add_residual_production_text(merged.to_bytes().decode(), sigma1.to_bytes().decode())
-                with_mt5 = Pointwise.from_bytes(text.encode())
-                fixed, listed, groups = decks.prepro_group().run_all(with_mt5)
-                same("fixup", fixed.tape, {"IN": with_mt5.tape})
-                same("dictin", listed.tape, {"IN": fixed.tape})
-                same("groupie", groups.tape, {"IN": listed.tape}, bounds=decks.GROUPS_FILE.read_text().rstrip("\n"))
+                    self.assertIsNotNone(steps["sixpak"][1])
+                if steps["sixpak"][1] is not None:
+                    mf9 = Tape.from_bytes(_ukaea("sixpak", {"IN": steps["sixpak"][0].tape}, output="ENDFB.MF9",
+                                                 source="IN"))
+                    self.assertEqual(steps["sixpak"][1].tape.to_bytes(),
+                                     _ukaea("linear", {"IN": mf9}, tolerance="1.00000-02", source="IN"), name)
+                merger("merger 0", ("SIGMA1", "MF9"), "prepro")
+                same("activate", {"IN": steps["activate"][0]})
+                merger("merger 1", ("IN",), "njoy")
+                merger("merger 2", ("ACTIVATE", "IN"), "both")
+                merger("merger 3", ("IN",), "select")
+                merger("merger 4", ("IN",), "final")
+                same("fixup", {"IN": steps["fixup"][0]})
+                same("dictin", {"IN": steps["dictin"][0]})
+                same("groupie", {"IN": steps["groupie"][0]}, bounds=decks.GROUPS_FILE.read_text().rstrip("\n"))
 
 
 @unittest.skipUnless(_have_rustjoy() and _test_files_dir().is_dir(), "needs rustjoy and the NJOY2016 test files")

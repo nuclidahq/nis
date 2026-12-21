@@ -245,7 +245,7 @@ python3 processing/process.py bootstrap                  # and data/jeff4.reac t
 | `data/jeff311.nfy`, `data/jeff311.sfy` | JEFF-3.1.1 neutron induced and spontaneous fission yields | NEA |
 | `data/jeff4.reac` | JEFF-4.0 neutron cross sections in 1102 groups, made from the raw ENDF files with NJOY and PREPRO | NEA |
 
-For `data/jeff4.reac`, install rustjoy (NJOY and PREPRO) first: `pip install 'rustjoy>=0.5,<0.6'` (Python 3.10 or
+For `data/jeff4.reac`, install rustjoy (NJOY and PREPRO) first: `pip install 'rustjoy>=0.7,<0.8'` (Python 3.10 or
 newer, see [processing/README.md](processing/README.md)). A file that is already in `data/` is not made again (`--force` makes it again).
 
 You can get other libraries too:
@@ -309,7 +309,7 @@ To make it from the raw ENDF files of a library (for example the latest TENDL), 
 cores, see [processing/README.md](processing/README.md):
 
 ```bash
-pip install 'rustjoy>=0.5,<0.6'                       # NJOY and PREPRO
+pip install 'rustjoy>=0.7,<0.8'                       # NJOY and PREPRO
 python3 processing/process.py tendl --year 2025       # data/tendl2025.reac and data/tendl2025.nisreac
 ```
 

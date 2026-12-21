@@ -1,28 +1,22 @@
 """
 Process one ENDF neutron file to 1102 group cross sections (INT=1), the form that NIS reads.
 
-    NJOY:    RECONR, BROADR, UNRESR, HEATR (kerma, damage), GASPR  ->  the PENDF
-    PREPRO:  LINEAR, RECENT, SIGMA1, SIXPAK (+ LINEAR of MF9), MERGER, ACTIVATE
-    then:    MERGER (the NJOY heating, damage and gas data with the PREPRO data), MERGER, MERGER,
-             MT5 (the products of MT=5 in MF10), FIXUP, DICTIN, GROUPIE (1102 groups)  ->  the output
-
-All the steps are rustjoy calls in this process (rustjoy is the Rust port of NJOY2016 and of PREPRO, the same tapes,
-faster): the tapes stay in memory, and only the output is written. NJOY runs in a thread at the same time as the
-first PREPRO steps (they do not need each other, and rustjoy runs without the GIL), so a nuclide uses up to 2 cores
-for part of its time.
+All the processing is one rustjoy recipe (decks.recipe): a PREPRO branch (LINEAR, RECENT, SIGMA1, SIXPAK, MERGER,
+ACTIVATE, MT5) and an NJOY branch (RECONR, BROADR, UNRESR, HEATR, GASPR) that run at the same time, then MERGER,
+FIXUP, DICTIN and GROUPIE. rustjoy is the Rust port of NJOY2016 and of PREPRO (the same tapes, faster): the recipe
+runs in this process without the GIL, the tapes stay in memory, each tape is freed when no operation needs it, and
+only the output is written. A nuclide uses up to 2 cores for part of its time.
 """
 
 import os
 import tempfile
 import threading
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import decks
 from .endf import Material, mat_mf_mt, read_material
-from .mt5 import add_residual_production_text
 
 # The version of the processing. Change it when a change to the steps changes the output, so that the files of
 # an older version are made again (process.py checks it). 1: the first version. 2: the products of MT=5 in MF10
@@ -32,18 +26,18 @@ VERSION = 3
 # the versions that must not be used, also with --allow-old
 BAD_VERSIONS = (2,)
 
-# the steps of a nuclide, in order (for the progress of a nuclide).
-# NJOY runs at the same time as the steps before "njoy", which is the wait for NJOY to end.
-STEPS = ("linear", "recent", "sigma1", "sixpak", "merger 0", "activate", "njoy", "merger 1", "merger 2",
-         "merger 3", "merger 4", "mt5", "fixup", "dictin", "groupie")
+# the steps of a nuclide, in order (for the progress of a nuclide). NJOY runs at the same time as the PREPRO
+# steps before "njoy", which is the wait for NJOY to end.
+STEPS = ("linear", "recent", "sigma1", "sixpak", "merger 0", "activate", "mt5", "njoy", "merger 2",
+         "merger 3", "merger 4", "fixup", "dictin", "groupie")
 
 
 class StepError(RuntimeError):
     pass
 
 
-# the rustjoy versions that give the same output (the PREPRO steps use the prustpro API of 0.5)
-RUSTJOY = "rustjoy>=0.5,<0.6"
+# the rustjoy versions that give the same output (the recipe uses rustjoy.operations of 0.7)
+RUSTJOY = "rustjoy>=0.7,<0.8"
 
 
 def check_rustjoy() -> None:
@@ -54,7 +48,7 @@ def check_rustjoy() -> None:
         raise FileNotFoundError(f"the Python package rustjoy is missing (Python 3.10 or newer): "
                                 f"pip install '{RUSTJOY}'") from None
     major, minor = (int(v) for v in rustjoy.__version__.split(".")[:2])
-    if (major, minor) != (0, 5):
+    if (major, minor) != (0, 7):
         raise FileNotFoundError(f"rustjoy {rustjoy.__version__} is not a version that the processing knows: "
                                 f"pip install '{RUSTJOY}'")
 
@@ -89,118 +83,49 @@ def error_text(log: str) -> str:
     return lines[-1] if lines else "no output"
 
 
-class _Steps:
+class _Hook:
     """
-    Runs the PREPRO steps of a nuclide: the time of each step, the listings (for the log of a failure) and, with
-    keep, each tape in a folder.
+    The hook of the recipe of a nuclide: the time and the listing of each step, the progress (with NJOY at the same
+    time), and with keep, the tape of each step in a folder. The two branches call it from their own threads.
     """
 
-    def __init__(self, timings: dict, notify, keep: Path = None):
-        self.timings, self.notify, self.keep = timings, notify, keep
+    def __init__(self, timings: dict, progress, keep: Path = None):
+        self.timings, self.progress, self.keep = timings, progress, keep
         self.log = []
+        self.running = {}
+        self._lock = threading.Lock()
 
-    def add_log(self, text: str) -> None:
-        self.log.append(text)
+    @staticmethod
+    def label(position) -> str:
+        return decks.LABELS[position - 1] if position and 0 < position <= len(decks.LABELS) else "rustjoy"
 
-    def run(self, label: str, function, *args):
-        from rustjoy.prustpro import PreproError
-        self.notify(label)
-        start = time.perf_counter()
-        try:
-            tape = function(*args)
-        except PreproError as e:
-            self.add_log(f"==== {label}\n{e.listing or ''}\n{e.terminal or ''}\n")
-            raise StepError(f"{label} failed: {e.message or error_text(e.listing or '')}") from None
-        finally:
-            self.timings[label] = self.timings.get(label, 0.0) + time.perf_counter() - start
-        if tape is not None:
-            self.add_log(f"==== {label}\n{tape.listing or ''}\n")
-            self.write(label, tape)
-        return tape
-
-    def run_pipeline(self, pipeline, data):
-        from rustjoy import FlowError, PreproError
-
-        current = ""
-
-        def hook(event) -> None:
-            nonlocal current
-            label = event.name.lower()
+    def __call__(self, event) -> None:
+        label = self.label(event.position)
+        if label == "keep" or event.phase == "warning":
+            return
+        with self._lock:
             if event.phase == "start":
-                current = label
-                self.notify(label)
-            elif event.phase == "end":
+                self.running[label] = event.path.startswith(decks.NJOY_BRANCH)
+            else:
+                self.running.pop(label, None)
                 self.timings[label] = self.timings.get(label, 0.0) + (event.seconds or 0.0)
-                self.add_log(f"==== {label}\n{event.log or ''}\n")
-                if event.output is not None:
-                    self.write(label, event.output.tape)
+                self.log.append(f"==== {label}\n{event.log or ''}\n")
+            prepro = [name for name, njoy in self.running.items() if not njoy]
+            njoy = any(self.running.values())
+        if self.progress is not None and (prepro or njoy):
+            self.progress(prepro[-1] if prepro else "njoy", bool(prepro) and njoy)
+        if event.phase == "end" and self.keep is not None and event.output is not None \
+                and not isinstance(event.output, tuple):
+            # written at once, and no reference kept: the tape is freed as in a run without keep
+            event.output.tape.to_file(str(self.keep / f"{label.replace(' ', '_').upper()}.OUT"))
 
-        try:
-            return pipeline.run(data, hooks=[hook])
-        except PreproError as e:
-            label = current or (e.step or "prepro")
-            self.add_log(f"==== {label}\n{e.listing or ''}\n{e.terminal or ''}\n")
-            raise StepError(f"{label} failed: {e.message or error_text(e.listing or '')}") from None
-        except FlowError as e:
-            label = current or "prepro"
-            self.add_log(f"==== {label}\n{e}\n")
-            raise StepError(f"{label} failed: {e}") from None
-
-    def write(self, label: str, tape) -> None:
-        if self.keep is not None:
-            tape.to_file(str(self.keep / f"{label.replace(' ', '_').upper()}.OUT"))
-
-
-class _Stopped(Exception):
-    """The nuclide failed in PREPRO, so NJOY stops after its current module."""
-
-
-class _Njoy:
-    """The NJOY step in a thread of its own, at the same time as PREPRO."""
-
-    def __init__(self, material: Material, source: Path, temperature: float):
-        self.stop = threading.Event()
-        self.seconds = 0.0
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"njoy_{material.name}")
-        self.future: Future = self._pool.submit(self._run, material, source, temperature)
-
-    def _run(self, material: Material, source: Path, temperature: float):
-        from rustjoy import Evaluation
-
-        def stop_hook(event) -> None:
-            if self.stop.is_set():
-                raise _Stopped()
-        start = time.perf_counter()
-        try:
-            # One thread for each module: the run has many nuclides at the same time, and with the rustjoy default
-            # (a thread for each core) -j N gives about N x N threads. NJOY_THREADS changes it (not the output).
-            return decks.njoy(material.mat, temperature).run(
-                Evaluation.from_file(source), hooks=[stop_hook], threads=int(os.environ.get("NJOY_THREADS", "1")))
-        finally:
-            self.seconds = time.perf_counter() - start
-
-    def finish(self, steps: _Steps):
-        """Wait for NJOY: its PENDF tape."""
-        from rustjoy import FlowError, NjoyError
-        try:
-            pendf = self.future.result()
-        except NjoyError as e:
-            steps.add_log(f"==== njoy: {e.step}\n{e.listing}\n{e.terminal}\n")
-            raise StepError(f"njoy failed in {e.step or e.module}: {e.detail or e.message}") from None
-        except FlowError as e:
-            steps.add_log(f"==== njoy: {e}\n")
-            raise StepError(f"njoy failed: {e}") from None
-        finally:
-            steps.timings["njoy"] = self.seconds
-            self._pool.shutdown(wait=False)
-        steps.add_log(f"==== njoy\n{pendf.log}\n")
-        steps.write("njoy", pendf.tape)
-        return pendf.tape
-
-    def cancel(self) -> None:
-        """Stop after the current module, without waiting."""
-        self.stop.set()
-        self._pool.shutdown(wait=False)
+    def failed(self, e: Exception) -> StepError:
+        """The StepError of an error of the recipe, with its listing in the log."""
+        label = self.label(getattr(e, "position", None))
+        listing = "\n".join(text for text in (getattr(e, "listing", ""), getattr(e, "terminal", "")) if text)
+        self.log.append(f"==== {label} failed\n{listing or e}\n")
+        detail = getattr(e, "message", "") or getattr(e, "detail", "") or (error_text(listing) if listing else str(e))
+        return StepError(f"{label} failed: {' '.join(str(detail).split())}")
 
 
 def check_output(path: Path, material: Material) -> None:
@@ -224,26 +149,15 @@ def check_text(text: str, material: Material) -> None:
     raise StepError("the output has no MF3/MT1")
 
 
-def _residual_production(steps: _Steps, tape, products_from):
-    """The products of MT=5 from MF6 into MF10 (SIXPAK does not make them)."""
-    from rustjoy import Pointwise
-    steps.notify("mt5")
-    start = time.perf_counter()
-    text, products = add_residual_production_text(tape.to_bytes().decode(), products_from.to_bytes().decode())
-    out = Pointwise.from_bytes(text.encode())
-    steps.timings["mt5"] = time.perf_counter() - start
-    steps.add_log(f"==== mt5: {products} products of MT=5 added to MF10\n")
-    steps.write("mt5", out.tape)
-    return out
-
-
 def process_file(source: Path, output_dir: Path, temperature: float = decks.DEFAULT_TEMPERATURE,
                  work_root: Path = None, keep: bool = False, force: bool = False, progress=None) -> Result:
     """
     Process one ENDF file into output_dir/<name>.asc. The log of a failure is in output_dir/logs.
     keep: write the tape of each step, and the log, to a folder in work_root (to find a problem).
-    progress(name, step, njoy): called when a step of the nuclide `name` starts (step: a name of STEPS); njoy is
-    True while NJOY runs. It is not called for a nuclide that is done (skipped).
+    progress(name, step, njoy): called when a step of the nuclide `name` starts or ends (step: a name of STEPS);
+    njoy is True while NJOY runs at the same time. It is not called for a nuclide that is done (skipped).
+    The environment variable NISDATA_THREADS is the number of threads of a nuclide (default 2: the two branches at
+    the same time; 1: one branch after the other, slower, with a lower peak memory). It does not change the output.
     """
     source = Path(source)
     result = Result(source=source)
@@ -262,35 +176,20 @@ def process_file(source: Path, output_dir: Path, temperature: float = decks.DEFA
     folder = None
     if keep:
         folder = Path(tempfile.mkdtemp(prefix=f"nisdata_{material.name}_", dir=work_root or default_work_root()))
-    njoy = None
-
-    def notify(step: str) -> None:
-        if progress is not None:
-            progress(material.name, step, njoy is not None)
-    steps = _Steps(result.steps, notify, folder)
+    notify = None if progress is None else (lambda step, njoy: progress(material.name, step, njoy))
+    hook = _Hook(result.steps, notify, folder)
     try:
-        from rustjoy.njoy import Tape
-        njoy = _Njoy(material, source, temperature)
-        endf_tape = Tape.from_file(str(source))
-
-        linear = steps.run("linear", decks.linear, endf_tape)
-        recent = steps.run("recent", decks.recent, linear)
-        sigma1 = steps.run("sigma1", decks.sigma1, recent, temperature)
-        # the isomer production (MF9) from the MF6 data, if the file has it
-        isomers = steps.run("sixpak", decks.isomer_production, sigma1)
-        prepro = steps.run("merger 0", decks.merger, [sigma1] + ([isomers] if isomers else []), decks.MERGE_PREPRO)
-        activated = steps.run("activate", decks.activate, prepro)
-
-        notify("njoy")
-        running, njoy = njoy, None
-        pendf = running.finish(steps)
-        merged = steps.run("merger 1", decks.merger, [pendf], decks.MERGE_NJOY)
-        merged = steps.run("merger 2", decks.merger, [activated, merged], decks.MERGE_BOTH)
-        merged = steps.run("merger 3", decks.merger, [merged], decks.MERGE_SELECT)
-        merged = steps.run("merger 4", decks.merger, [merged], decks.MERGE_FINAL)
-        with_mt5 = _residual_production(steps, merged, sigma1)
-        groups = steps.run_pipeline(decks.prepro_group(), with_mt5)
+        from rustjoy import Evaluation, FlowError
+        try:
+            groups = decks.recipe(material.mat, temperature).run(
+                Evaluation.from_file(str(source)), hooks=[hook], threads=int(os.environ.get("NISDATA_THREADS", "2")))
+        except FlowError as e:
+            raise hook.failed(e) from None
+        except Exception as e:
+            # a Python error in an operation (MT5)
+            raise StepError(f"{type(e).__name__}: {e}") from None
         data = groups.to_bytes()
+        del groups
         check_text(data.decode(), material)
 
         result.output.parent.mkdir(parents=True, exist_ok=True)
@@ -302,13 +201,11 @@ def process_file(source: Path, output_dir: Path, temperature: float = decks.DEFA
     except (StepError, OSError) as e:
         result.error = str(e)
     finally:
-        if njoy is not None:
-            njoy.cancel()
         if not result.ok:
             logs = Path(output_dir) / "logs"
             logs.mkdir(parents=True, exist_ok=True)
-            (logs / f"{material.name}.log").write_text("".join(steps.log))
+            (logs / f"{material.name}.log").write_text("".join(hook.log))
         if folder is not None:
-            (folder / "steps.log").write_text("".join(steps.log))
+            (folder / "steps.log").write_text("".join(hook.log))
         result.seconds = time.perf_counter() - start
     return result
