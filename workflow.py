@@ -3,7 +3,7 @@
 NIS: get the data, process it and compare the benchmark results.
 
 Commands:
-    setup        get the C++ dependencies, build NIS (CMake) and pynis (uv)
+    setup        get the C++ dependencies, build NIS (CMake) and nispy (uv)
     data         get the decay data, and make the reaction data of each library (NJOY and PREPRO: hours)
     bench        run the benchmark for each reaction library, all with the same decay data
     compare      the C/E statistics of all the runs next to each other, and a summary plot of each benchmark
@@ -116,7 +116,7 @@ def add_build(plan: Plan) -> None:
 
 def add_setup(plan: Plan) -> None:
     add_build(plan)
-    plan.add("build pynis (uv sync)", lambda steps, name: steps.run(name, _uv() + ["sync"], cwd=ROOT))
+    plan.add("build nispy (uv sync)", lambda steps, name: steps.run(name, _uv() + ["sync"], cwd=ROOT))
 
 
 def _process(*arguments) -> list:
@@ -266,7 +266,7 @@ def cmd_clean(args) -> int:
 
 
 COMMANDS = {
-    "setup": (add_setup, "get the C++ dependencies, build NIS (CMake) and pynis (uv)"),
+    "setup": (add_setup, "get the C++ dependencies, build NIS (CMake) and nispy (uv)"),
     "data": (add_data, "get the decay data, and make the reaction data of each library (hours the first time)"),
     "bench": (add_runs, "run the benchmark for each reaction library (a run is done again only if its data changes)"),
     "compare": (add_compare, "the statistics and the summary plots of the runs (runs bench first)"),

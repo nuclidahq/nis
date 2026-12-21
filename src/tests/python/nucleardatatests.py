@@ -9,7 +9,7 @@ import unittest
 
 import numpy as np
 
-import pynis as nis
+import nispy as nis
 
 core = nis.core
 

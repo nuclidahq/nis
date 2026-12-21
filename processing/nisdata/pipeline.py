@@ -12,6 +12,7 @@ import os
 import tempfile
 import threading
 import time
+import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,10 +22,12 @@ from .endf import Material, mat_mf_mt, read_material
 # The version of the processing. Change it when a change to the steps changes the output, so that the files of
 # an older version are made again (process.py checks it). 1: the first version. 2: the products of MT=5 in MF10
 # (wrong: a step in the MT=5 cross section was made a slope, so the products were not 0 below the threshold).
-# 3: the products of MT=5, with the steps kept.
-VERSION = 3
-# the versions that must not be used, also with --allow-old
-BAD_VERSIONS = (2,)
+# 3: the products of MT=5, with the steps kept. 4: the SIXPAK range line with its leading spaces (before, SIXPAK
+# read MAT 11-9999 and MT 999-999, so there was no isomer production (MF9) from the MF6 data).
+VERSION = 4
+# the versions that must not be used, also with --allow-old (3: no MF9 from MF6, 2: also the MT=5 error). The
+# files of version 1 have no version in their first line, and --allow-old can use them.
+BAD_VERSIONS = (2, 3)
 
 # the steps of a nuclide, in order (for the progress of a nuclide). NJOY runs at the same time as the PREPRO
 # steps before "njoy", which is the wait for NJOY to end.
@@ -51,6 +54,18 @@ def check_rustjoy() -> None:
     if (major, minor) != (0, 7):
         raise FileNotFoundError(f"rustjoy {rustjoy.__version__} is not a version that the processing knows: "
                                 f"pip install '{RUSTJOY}'")
+
+
+def recipe_threads() -> int:
+    """
+    The threads of a nuclide, from the environment variable NISDATA_THREADS. Default 2: the two branches of the
+    recipe at the same time. 1: one branch after the other (slower, with a lower peak memory). It does not change
+    the output.
+    """
+    value = os.environ.get("NISDATA_THREADS", "").strip() or "2"
+    if not value.isdecimal() or int(value) < 1:
+        raise ValueError(f"NISDATA_THREADS must be a whole number, 1 or more, not '{value}'")
+    return int(value)
 
 
 @dataclass
@@ -156,9 +171,8 @@ def process_file(source: Path, output_dir: Path, temperature: float = decks.DEFA
     keep: write the tape of each step, and the log, to a folder in work_root (to find a problem).
     progress(name, step, njoy): called when a step of the nuclide `name` starts or ends (step: a name of STEPS);
     njoy is True while NJOY runs at the same time. It is not called for a nuclide that is done (skipped).
-    The environment variable NISDATA_THREADS is the number of threads of a nuclide (default 2: the two branches at
-    the same time; 1: one branch after the other, slower, with a lower peak memory). It does not change the output.
     """
+    threads = recipe_threads()
     source = Path(source)
     result = Result(source=source)
     start = time.perf_counter()
@@ -182,12 +196,13 @@ def process_file(source: Path, output_dir: Path, temperature: float = decks.DEFA
         from rustjoy import Evaluation, FlowError
         try:
             groups = decks.recipe(material.mat, temperature).run(
-                Evaluation.from_file(str(source)), hooks=[hook], threads=int(os.environ.get("NISDATA_THREADS", "2")))
+                Evaluation.from_file(str(source)), hooks=[hook], threads=threads)
         except FlowError as e:
             raise hook.failed(e) from None
         except Exception as e:
-            # a Python error in an operation (MT5)
-            raise StepError(f"{type(e).__name__}: {e}") from None
+            # a Python error, in an operation (MT5) or in the hook
+            hook.log.append(f"==== Python error\n{traceback.format_exc()}\n")
+            raise StepError(str(e) if isinstance(e, decks.OperationError) else f"{type(e).__name__}: {e}") from None
         data = groups.to_bytes()
         del groups
         check_text(data.decode(), material)

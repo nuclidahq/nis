@@ -6,7 +6,7 @@ The cross_section quantity of the benchmark format, and the IRDFF-II converter (
     - the converter: the spectrum files (pointwise or groups), the RR_UNC listings of IRDFF-II and measured.csv
     - the engine: the cross section of a case is the same as the collapsed cross sections of the reactions of the
       target that make the product (needs data/jeff4.reac and data/jeff311.dec, processing/process.py bootstrap)
-    - the IRDFF-II benchmark: the case files, and a regression test that runs all the cases with pynis and compares
+    - the IRDFF-II benchmark: the case files, and a regression test that runs all the cases with nispy and compares
       with benchmarks/irdff2/results/nis_reference.csv (to REACTION_DATA_REL_TOL, see testdata.py). If a change of
       the results is intended, make the reference again:
 
@@ -210,7 +210,7 @@ class CrossSectionEngineTests(unittest.TestCase):
         return results.nis_value(case, "cross_section", "mb", step, 0.0, (target, product, all_states))
 
     def test_same_as_the_collapsed_cross_section(self) -> None:
-        import pynis as nis
+        import nispy as nis
         bounds, values = _cross_section_case()["spectrum"].values()
         spectrum = nis.core.Spectrum(bounds, values)
         reaction_data = nis.core.reaction_data_from_file(str(engines_cache()))
@@ -222,7 +222,7 @@ class CrossSectionEngineTests(unittest.TestCase):
 
     def test_fast_decays(self) -> None:
         # B10 (n,t) makes Be8, which decays to 2 He4 at once: the He4 cross section counts them
-        import pynis as nis
+        import nispy as nis
         from nisbench import engines
         bounds, values = _cross_section_case()["spectrum"].values()
         reaction_data = nis.core.reaction_data_from_file(str(engines_cache()))
@@ -285,7 +285,7 @@ class Irdff2RegressionTests(unittest.TestCase):
         cases = load_benchmark(IRDFF2_DIR).cases
         data = engines.NuclearData(decay=JEFF311_DECAY, reaction=engines.reaction_cache(JEFF4_REACTION))
         rows = []
-        for case, step_results in zip(cases, engines.run(cases, data, "pynis", jobs=os.cpu_count() or 1)):
+        for case, step_results in zip(cases, engines.run(cases, data, "nispy", jobs=os.cpu_count() or 1)):
             rows += results.case_rows(case, step_results)
         reference, _ = results.read_results([IRDFF2_REFERENCE])
         expected = {r["case"]: float(r["nis"]) for r in reference}

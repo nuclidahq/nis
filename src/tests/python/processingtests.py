@@ -17,7 +17,7 @@ from .testdata import PROCESSING_DIR, ROOT
 
 from nisdata import decks, endf
 from nisdata import testfiles
-from nisdata.pipeline import check_output, check_rustjoy, error_text, process_file
+from nisdata.pipeline import check_output, check_rustjoy, error_text, process_file, recipe_threads
 from nisdata.runner import check_unique, process_all
 
 PROCESS = PROCESSING_DIR / "process.py"
@@ -235,6 +235,16 @@ class DeckTests(unittest.TestCase):
         self.assertEqual(decks.MERGE_SELECT, ranges(UKAEA_MERGE["select"]))
         self.assertEqual(decks.MERGE_FINAL, ranges(UKAEA_MERGE["final"]))
 
+    def test_sixpak_range(self) -> None:
+        # SIXPAK reads the range line with (I6,2X,I3,I6,2X,I3) (FORMAT 60 of sixpak.f): MAT 1-9999, MT 1-999.
+        # Without the leading spaces it read MAT 11-9999 and MT 999-999, so it wrote no MF9.
+        line = UKAEA_DECKS["sixpak"].splitlines()[1]
+        self.assertEqual(line, "     1    1  9999  999")
+        fields = [line[a:b] for a, b in ((0, 6), (8, 11), (11, 17), (19, 22))]
+        self.assertEqual(tuple(int(f) for f in fields), (1, 1, 9999, 999))
+        # the columns that the 2X skip are blank
+        self.assertEqual((line[6:8], line[17:19]), ("  ", "  "))
+
 
 class ErrorTextTests(unittest.TestCase):
     def test_first_error(self) -> None:
@@ -242,6 +252,17 @@ class ErrorTextTests(unittest.TestCase):
         self.assertEqual(error_text(log), "ERROR - At least one Spin-Pair# MUST = 2 Check and Correct Data")
         self.assertEqual(error_text("a\nb\nlast line\n"), "last line")
         self.assertEqual(error_text(""), "no output")
+
+
+class ThreadsTests(unittest.TestCase):
+    def test_threads(self) -> None:
+        from unittest import mock
+        for value, threads in (("", 2), ("1", 1), ("4", 4)):
+            with mock.patch.dict(os.environ, NISDATA_THREADS=value):
+                self.assertEqual(recipe_threads(), threads)
+        for value in ("0", "-1", "x"):
+            with mock.patch.dict(os.environ, NISDATA_THREADS=value), self.assertRaises(ValueError):
+                recipe_threads()
 
 
 class RustjoyVersionTests(unittest.TestCase):
@@ -316,6 +337,10 @@ class UkaeaDeckTests(unittest.TestCase):
                                                  source="IN"))
                     self.assertEqual(steps["sixpak"][1].tape.to_bytes(),
                                      _ukaea("linear", {"IN": mf9}, tolerance="1.00000-02", source="IN"), name)
+                # MT5: SIXPAK and ACTIVATE made MF10/MT5, so the tape does not change. A tape without it gets it.
+                self.assertEqual(steps["mt5"][1].to_bytes(), steps["mt5"][0].to_bytes())
+                added = decks.add_mt5(steps["sigma1"][1]).to_bytes().decode()
+                self.assertIn((10, 5), {endf.mat_mf_mt(line)[1:] for line in added.splitlines()})
                 merger("merger 0", ("SIGMA1", "MF9"), "prepro")
                 same("activate", {"IN": steps["activate"][0]})
                 merger("merger 1", ("IN",), "njoy")
@@ -381,6 +406,20 @@ class PipelineTests(unittest.TestCase):
             for section in [(3, 1), (3, 2), (3, 102), (3, 301), (3, 444), (3, 203)]:
                 self.assertIn(section, sections, f"{name} has no MF{section[0]}/MT{section[1]}")
 
+    def test_isomer_production_from_mf6(self) -> None:
+        # Ni63 has its isomer production in MF6 only: SIXPAK makes MF9 of it, and ACTIVATE makes MF10
+        out = self.dir / "ni63"
+        work = self.dir / "ni63_work"
+        work.mkdir()
+        result = process_file(_test_files_dir() / "n-028_Ni_063-ENDF8.0.endf", out, work_root=work, keep=True)
+        self.assertTrue(result.ok, result.error)
+        folder = next(work.iterdir())
+        for name, section in (("SIXPAK.OUT", (9, 5)), ("ACTIVATE.OUT", (10, 5))):
+            sections = {endf.mat_mf_mt(line)[1:] for line in (folder / name).read_text().splitlines()}
+            self.assertIn(section, sections, f"{name} has no MF{section[0]} data")
+        sections = {endf.mat_mf_mt(line)[1:] for line in result.output.read_text().splitlines()}
+        self.assertIn((10, 5), sections)
+
     def test_done_nuclides_are_skipped(self) -> None:
         again = process_all(sorted(self.raw.iterdir()), self.out, jobs=2, quiet=True)
         self.assertTrue(all(r.ok and r.skipped for r in again))
@@ -396,6 +435,14 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(result.error)
         self.assertTrue((out / "logs" / "Fe56.log").is_file())
         self.assertFalse((out / "Fe56.asc").exists())
+
+    def test_mt5_failure_is_reported(self) -> None:
+        from unittest import mock
+        out = self.dir / "mt5_out"
+        with mock.patch("nisdata.mt5.add_residual_production_text", side_effect=ValueError("bad law")):
+            result = process_file(self.raw / TEST_FILES[1], out)
+        self.assertEqual((result.ok, result.error), (False, "mt5 failed: ValueError: bad law"))
+        self.assertIn("bad law", (out / "logs" / "Co58m.log").read_text())
 
     def test_from_archive(self) -> None:
         import tarfile
@@ -422,15 +469,15 @@ class PipelineTests(unittest.TestCase):
                               "--title", "test", "--nis-cache", ""], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         try:
-            import pynis
+            import nispy
         except ImportError:
-            self.skipTest("needs pynis")
-        data = pynis.core.reaction_data_from_file(str(output))
+            self.skipTest("needs nispy")
+        data = nispy.core.reaction_data_from_file(str(output))
         # thermal capture of Ar37 gives Ar38
-        index = {zai: i for i, zai in enumerate(pynis.data.ALL_ZAIS())}
-        spectrum = pynis.core.Spectrum([0.0252, 0.0254], [1e14])
-        mat = pynis.core.reaction_mat(data, spectrum)
-        ar37, ar38 = pynis.zai.get_from_name("Ar37"), pynis.zai.get_from_name("Ar38")
+        index = {zai: i for i, zai in enumerate(nispy.data.ALL_ZAIS())}
+        spectrum = nispy.core.Spectrum([0.0252, 0.0254], [1e14])
+        mat = nispy.core.reaction_mat(data, spectrum)
+        ar37, ar38 = nispy.zai.get_from_name("Ar37"), nispy.zai.get_from_name("Ar38")
         self.assertGreater(mat[index[ar37], index[ar38]], 0.0)
 
 

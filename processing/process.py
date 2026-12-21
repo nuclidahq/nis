@@ -154,17 +154,20 @@ def _use_existing(output: Path, args, out: Path = None) -> bool:
         return False
     bad = [v for v in BAD_VERSIONS if f"nisdata {v})" in first]
     if bad:
-        print(f"{output} is from version {bad[0]} of the processing, which has an error in the products of MT=5: "
+        why = ("an error in the products of MT=5 and no isomer production (MF9) from the MF6 data" if bad[0] == 2
+               else "no isomer production (MF9) from the MF6 data")
+        print(f"{output} is from version {bad[0]} of the processing, which has {why}: "
               f"it is made again (also with --allow-old)", file=sys.stderr)
         return False
     if args.allow_old:
         print(f"{output} is from an older version of the processing (not {VERSION}), it is used as it is "
               f"(--allow-old). It has no products of MT=5 (n,anything): for TENDL they start at 30 MeV, so this "
-              f"changes nothing for a spectrum below 30 MeV (FNS)", file=sys.stderr)
+              f"changes nothing for a spectrum below 30 MeV (FNS). It also has no isomer production (MF9) from the "
+              f"MF6 data, which changes the isomer results of all nuclides that have MF6 data", file=sys.stderr)
         return True
     print(f"{output} is from an older version of the processing (not {VERSION}), so it is made again. It has no "
-          f"products of MT=5 (n,anything). To use it as it is, stop now (Ctrl-C) and give --allow-old "
-          f"(also with workflow.py)", file=sys.stderr)
+          f"products of MT=5 (n,anything) and no isomer production (MF9) from the MF6 data. To use it as it is, "
+          f"stop now (Ctrl-C) and give --allow-old (also with workflow.py)", file=sys.stderr)
     return False
 
 

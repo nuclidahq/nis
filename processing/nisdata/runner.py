@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import ui
 from .endf import NEUTRON_SUBLIBRARY, read_material
-from .pipeline import STEPS, Result, check_rustjoy, default_work_root, process_file
+from .pipeline import STEPS, Result, check_rustjoy, default_work_root, process_file, recipe_threads
 
 
 class RunView:
@@ -162,6 +162,7 @@ def process_all(files: list, output_dir: Path, jobs: int = None, temperature: fl
     """
     check_unique(files)
     check_rustjoy()
+    recipe_threads()  # a bad NISDATA_THREADS stops here, not in each nuclide
     jobs = jobs or os.cpu_count() or 1
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -198,6 +199,7 @@ def process_archive(archive: Path, output_dir: Path, jobs: int = None, temperatu
     of 14 GB needs no more disk than its archive and the outputs. `only`: nuclide names, all if empty.
     """
     check_rustjoy()
+    recipe_threads()  # a bad NISDATA_THREADS stops here, not in each nuclide
     jobs = jobs or os.cpu_count() or 1
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)

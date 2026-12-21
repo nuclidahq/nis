@@ -20,7 +20,7 @@ import unittest
 import numpy as np
 import scipy.sparse
 
-import pynis as nis
+import nispy as nis
 
 from .testdata import JEFF311_DECAY, JEFF4_REACTION, has_data
 

@@ -80,15 +80,23 @@ def prepro_group():
     )
 
 
+class OperationError(RuntimeError):
+    """A Python operation of the recipe failed (rustjoy does not tell which operation it was)."""
+
+
 def add_mt5(data):
     """
-    The products of MT=5 in MF10, made from MF3/MT5 and MF6/MT5 (SIXPAK does not make them): see mt5.py. The tape
+    The products of MT=5 in MF10, made from MF3/MT5 and MF6/MT5 (see mt5.py), if the tape has no MF10/MT5. SIXPAK
+    and ACTIVATE make MF10/MT5 for most files (the same products), and then this gives the tape as it is. The tape
     of ACTIVATE has the same MF3/MT5 and MF6/MT5 as the tape of SIGMA1, and the MERGER steps after it keep MF10.
     """
     from rustjoy import Pointwise
-    from .mt5 import add_residual_production_text
-    text = data.to_bytes().decode()
-    return Pointwise.from_bytes(add_residual_production_text(text, text)[0].encode())
+    from . import mt5
+    try:
+        text = data.to_bytes().decode()
+        return Pointwise.from_bytes(mt5.add_residual_production_text(text, text)[0].encode())
+    except Exception as e:
+        raise OperationError(f"mt5 failed: {type(e).__name__}: {e}") from e
 
 
 def prepro(temperature: float = DEFAULT_TEMPERATURE):

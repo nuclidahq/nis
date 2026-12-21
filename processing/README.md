@@ -90,7 +90,7 @@ groups = recipe.run(Evaluation.from_file(path), hooks=[...])
 | PREPRO branch | LINEAR, RECENT, SIGMA1 | linear cross sections, resonances, Doppler broadening at 293.6 K |
 | | SIXPAK, LINEAR | isomer production (MF9) from the MF6 data, if the file has it |
 | | MERGER, ACTIVATE | MF9 into MF10 (activation cross sections for each isomer) |
-| | MT5 (Python) | the products of MT=5 from MF6 into MF10: sigma_5(E) times the yield of each product (SIXPAK does not make them) |
+| | MT5 (Python) | the products of MT=5 from MF6 into MF10: sigma_5(E) times the yield of each product. Only if there is no MF10/MT5: SIXPAK and ACTIVATE make the same products for most files |
 | NJOY branch | RECONR, BROADR, UNRESR, HEATR, GASPR, MERGER | PENDF at 293.6 K, with the kerma and damage (MT 301-447) and the gas production (MT 203-207) |
 | Then | MERGER (3 times) | add the NJOY heating, damage and gas data, keep MF1-3, 8, 10, 33 and 40 |
 | | FIXUP, DICTIN | make the data consistent (sums), make the index (MF1/MT451) again |
