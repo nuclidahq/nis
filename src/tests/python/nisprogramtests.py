@@ -87,4 +87,88 @@ class NisProgramTests(unittest.TestCase):
         self.assertIn("--reaction-data", result.stderr)
 
 
-__all__ = ["NisProgramTests"]
+@unittest.skipUnless(NIS_BIN.exists(), f"needs the nis program ({NIS_BIN}), build it with CMake or give NIS_BIN")
+class NisInputTests(unittest.TestCase):
+    """The JSON input and the checks before a run. Only the decay only run needs data."""
+
+    HIGH_FLUX = ('{"nuclides": {"Co59": 1e20}, "steps": [{"dt": 10, "flux": 1e20}, {"dt": 60, "flux": 0}],'
+                 ' "spectrum": {"energies": [1e6, 2e6], "values": [1]}, "threshold": 1e10}')
+
+    def test_check_warns_for_high_flux(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            deck = Path(directory) / "run.json"
+            deck.write_text(self.HIGH_FLUX)
+            result = _nis("-i", deck, "--check")
+            strict = _nis("-i", deck, "--check", "--strict")
+            higher = _nis("-i", deck, "--check", "--high-flux", "1e21")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("warning: Step 1", result.stderr)
+        self.assertEqual(strict.returncode, 2, strict.stderr)
+        self.assertEqual(higher.returncode, 0, higher.stderr)
+        self.assertNotIn("warning", higher.stderr)
+
+    def test_bad_input_gives_exit_code_2(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            bad_json = Path(directory) / "bad.json"
+            bad_json.write_text('{"nuclides": {"H3": 1}, "steps": [{"dt": 1},]}')
+            bad_values = Path(directory) / "bad_values.json"
+            bad_values.write_text('{"nuclides": {"Xx1": 1}, "steps": [{"dt": 0}]}')
+            syntax = _nis("-i", bad_json, "--check")
+            values = _nis("-i", bad_values, "--check")
+        self.assertEqual(syntax.returncode, 2, syntax.stderr)
+        self.assertIn("line 1", syntax.stderr)
+        self.assertEqual(values.returncode, 2, values.stderr)
+        self.assertIn("Xx1", values.stderr)
+        self.assertIn("Step 1", values.stderr)
+
+    def test_default_run_does_not_check(self) -> None:
+        # no -d: the same error as before the options that do not run
+        with tempfile.TemporaryDirectory() as directory:
+            deck = Path(directory) / "run.json"
+            deck.write_text(self.HIGH_FLUX)
+            result = _nis("-i", deck)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--decay-data is required", result.stderr)
+
+    @unittest.skipUnless(has_data(JEFF311_DECAY), "needs data/jeff311.dec (processing/process.py bootstrap)")
+    def test_validate_then_run(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            deck = Path(directory) / "h3.json"
+            deck.write_text('{"nuclides": {"H3": 1e20, "Xx1": 1}, "steps": [{"dt": 3.888e8}]}')
+            default = _nis("-d", JEFF311_DECAY, "-i", deck)
+            validated = _nis("-d", JEFF311_DECAY, "-i", deck, "--validate")
+        # by default the input is not checked (an unknown nuclide is not used, as before)
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertEqual(default.stderr, "")
+        self.assertIn("He3", default.stdout)
+        self.assertEqual(validated.returncode, 2, validated.stderr)
+        self.assertIn("Xx1", validated.stderr)
+        self.assertEqual(validated.stdout, "")
+
+    def test_write_input_json_and_text(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            deck = Path(directory) / "run.json"
+            deck.write_text(self.HIGH_FLUX)
+            text, again = Path(directory) / "run.inp", Path(directory) / "again.json"
+            self.assertEqual(_nis("-i", deck, "--write-input", text).returncode, 0)
+            self.assertEqual(_nis("-i", text, "--write-input", again).returncode, 0)
+            self.assertIn("dt 10 1e+20", text.read_text())
+            self.assertIn('"Co59": 1e+20', again.read_text())
+
+    @unittest.skipUnless(has_data(JEFF311_DECAY), "needs data/jeff311.dec (processing/process.py bootstrap)")
+    def test_json_gives_same_result_as_text(self) -> None:
+        half_life = 1.6634e8
+        with tempfile.TemporaryDirectory() as directory:
+            text = Path(directory) / "co60.inp"
+            text.write_text(f"dt {half_life}\ndt {half_life} 0\n\nnuclides\n    Co60 1e+20\n")
+            json_deck = Path(directory) / "co60.json"
+            json_deck.write_text('{"nuclides": {"Co60": 1e20}, "steps": [{"dt": %r}, {"dt": %r, "flux": 0}]}'
+                                 % (half_life, half_life))
+            from_text = _nis("-d", JEFF311_DECAY, "-i", text)
+            from_json = _nis("-d", JEFF311_DECAY, "-i", json_deck)
+        self.assertEqual(from_text.returncode, 0, from_text.stderr)
+        self.assertEqual(from_json.returncode, 0, from_json.stderr)
+        self.assertEqual(from_text.stdout, from_json.stdout)
+
+
+__all__ = ["NisProgramTests", "NisInputTests"]

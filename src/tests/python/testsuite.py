@@ -19,6 +19,7 @@ from .stepstests import *
 from .nisprogramtests import *
 from .minidatatests import *
 from .downloadtests import *
+from .paritytests import *
 
 
 def main():

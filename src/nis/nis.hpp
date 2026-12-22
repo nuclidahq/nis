@@ -10,6 +10,7 @@
 #include "nis/spectrum.hpp"
 #include "nis/solver.hpp"
 #include "nis/util.hpp"
+#include "nis/validate.hpp"
 #include "nis/zai.hpp"
 
 #include "nis/data/decay.hpp"
@@ -24,6 +25,7 @@
 #include "nis/endf/reaction_cache.hpp"
 
 #include "nis/io/input.hpp"
+#include "nis/io/json.hpp"
 #include "nis/io/output.hpp"
 
 #endif // NIS_HPP
