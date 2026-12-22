@@ -66,6 +66,7 @@ def _combine(folder: Path, output: Path, title: str, nis_cache: Path) -> None:
     files = sorted(Path(folder).glob("*.asc"))
     if not files:
         raise SystemExit(f"no processed files (*.asc) in {folder}")
+    Path(output).parent.mkdir(parents=True, exist_ok=True)
     count = endf.combine(files, output, title)
     print(f"{count} materials in {output}", file=sys.stderr)
     if nis_cache and Path(nis_cache).is_file():

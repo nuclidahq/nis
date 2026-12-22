@@ -464,7 +464,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual((out / "Ar37.asc").read_text(), (self.out / "Ar37.asc").read_text())
 
     def test_combine_and_read_with_nis(self) -> None:
-        output = self.dir / "test.reac"
+        output = self.dir / "new" / "folder" / "test.reac"    # the folder is made
         run = subprocess.run([sys.executable, str(PROCESS), "combine", str(self.out), "--output", str(output),
                               "--title", "test", "--nis-cache", ""], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
