@@ -5,8 +5,9 @@ Get the nuclear data for NIS. The data is not in git: `process.py` downloads it 
 - **Decay data and fission yields:** downloaded from the NEA data bank and the NNDC, and joined into one ENDF tape
   for each library (`data/<library>.dec`, `.nfy`, `.sfy`).
 - **Reaction data:** made from the raw ENDF neutron files of a library (JEFF-4.0, TENDL), with
-  [rustjoy](https://github.com/nuclidahq/rustjoy) (a Rust port of [NJOY2016](https://github.com/njoy/NJOY2016))
-  and [PREPRO](https://github.com/IAEA-NDS/PREPRO).
+  [rustjoy](https://github.com/nuclidahq/rustjoy) (a Rust port of [NJOY2016](https://github.com/njoy/NJOY2016),
+  used as a Python package; it also has prustpro, a Rust port of [PREPRO](https://github.com/IAEA-NDS/PREPRO)).
+  All the steps are one rustjoy recipe in the Python process: no programs to build, and no files between the steps.
   The result is one file of 1102 group cross sections (INT=1), `data/<library>.reac`, and the NIS cache of it (`.nisreac`).
 
 ```bash
@@ -24,26 +25,27 @@ not downloaded again. If the MD5 is not correct, the file is renamed to `<name>.
 ```
 processing/
     process.py          the command
-    nisdata/            the code (a python package, only the standard library)
-        pipeline.py     the steps for one nuclide
-        decks.py        the NJOY and PREPRO inputs
+    nisdata/            the code (a python package: the standard library, and rustjoy for NJOY and PREPRO)
+        pipeline.py     one nuclide: runs the recipe (the log, the progress, --keep)
+        decks.py        the recipe: the NJOY and PREPRO operations (rustjoy.operations) with their settings
         runner.py       many nuclides at the same time
         endf.py         read ENDF headers, join the processed files into one
-        tools.py        get and build rustjoy (NJOY) and PREPRO
+        testfiles.py    get the NJOY2016 test files (for the tests)
         fetch.py        download (with a progress bar, a stopped download continues), unpack
         libraries.py    the libraries that can be downloaded, and how to make the NIS data files from them
         ukaea1102.txt   the 1102 group bounds (eV)
-    tools/              rustjoy and PREPRO, made by 'tools' (not in git)
+    tools/              the NJOY2016 test files, from 'testfiles' (not in git)
     raw/                the raw ENDF files, from 'fetch' (not in git)
     out/                the processed files, one for each nuclide (not in git)
 ```
 
 ## Quick start
 
-You need git, cargo (Rust) and gfortran. Python 3.9 or newer, no other packages.
+You need Python 3.10 or newer with the package rustjoy (the decay data and the fission yields need only Python 3.9
+or newer, no other packages).
 
 ```bash
-python3 processing/process.py tools                       # get and build rustjoy and PREPRO (about 1 minute)
+pip install 'rustjoy>=0.7,<0.8'                           # NJOY and PREPRO (or: pip install 'nispy[processing]')
 python3 processing/process.py tendl --year 2025           # download, process all, join: data/tendl2025.reac
 ./build/bin/nis -d data/jeff311.dec -r data/tendl2025.nisreac -i examples/activate.inp
 ```
@@ -72,18 +74,27 @@ Each nuclide must be there only one time, because its output file has the name o
 
 ## The steps for one nuclide
 
-These are the steps of the UKAEA processing for FISPACT-II (the `dpp` prototype), with the same inputs:
+These are the steps of the UKAEA processing for FISPACT-II (the `dpp` prototype), with the same inputs. All of them
+are one rustjoy recipe (`decks.recipe`, with `rustjoy.operations`): NJOY and PREPRO operations in one expression,
+with two branches that run at the same time.
 
-| Step | Program | What it does |
+```python
+recipe = ((prepro & (njoy | Select(MERGE_NJOY)))     # the two branches, at the same time
+          | Merger(MERGE_BOTH) | Select(MERGE_SELECT) | Select(MERGE_FINAL)
+          | Fixup(...) | Dictin() | Groupie(...))
+groups = recipe.run(Evaluation.from_file(path), hooks=[...])
+```
+
+| Step | Operations | What it does |
 |---|---|---|
-| 1 | NJOY (rustjoy): RECONR, BROADR, UNRESR, HEATR, GASPR | PENDF at 293.6 K, with the kerma and damage (MT 301-447) and the gas production (MT 203-207) |
-| 2 | LINEAR, RECENT, SIGMA1 | linear cross sections, resonances, Doppler broadening at 293.6 K |
-| 3 | SIXPAK, LINEAR | isomer production (MF9) from the MF6 data, if the file has it |
-| 4 | MERGER, ACTIVATE | MF9 into MF10 (activation cross sections for each isomer) |
-| 5 | MERGER (4 times) | add the NJOY heating, damage and gas data, keep MF1-3, 8, 10, 33 and 40 |
-| 6 | (Python) | the products of MT=5 from MF6 into MF10: sigma_5(E) times the yield of each product (SIXPAK does not make them) |
-| 7 | FIXUP, DICTIN | make the data consistent (sums), make the index (MF1/MT451) again |
-| 8 | GROUPIE | average in the UKAEA 1102 groups |
+| PREPRO branch | LINEAR, RECENT, SIGMA1 | linear cross sections, resonances, Doppler broadening at 293.6 K |
+| | SIXPAK, LINEAR | isomer production (MF9) from the MF6 data, if the file has it |
+| | MERGER, ACTIVATE | MF9 into MF10 (activation cross sections for each isomer) |
+| | MT5 (Python) | the products of MT=5 from MF6 into MF10: sigma_5(E) times the yield of each product. Only if there is no MF10/MT5: SIXPAK and ACTIVATE make the same products for most files |
+| NJOY branch | RECONR, BROADR, UNRESR, HEATR, GASPR, MERGER | PENDF at 293.6 K, with the kerma and damage (MT 301-447) and the gas production (MT 203-207) |
+| Then | MERGER (3 times) | add the NJOY heating, damage and gas data, keep MF1-3, 8, 10, 33 and 40 |
+| | FIXUP, DICTIN | make the data consistent (sums), make the index (MF1/MT451) again |
+| | GROUPIE | average in the UKAEA 1102 groups |
 
 The program checks that the output has the material and the 1102 group total cross section.
 
@@ -91,24 +102,36 @@ The program checks that the output has the material and the 1102 group total cro
 
 - **Many cores.** `run` processes `-j` nuclides at the same time (the default is the number of cores). The
   largest files start first, so that no long nuclide runs alone at the end.
-- **NJOY at the same time as PREPRO.** For each nuclide, NJOY runs at the same time as steps 2 to 4, because
-  they do not need each other. NJOY is the longest step.
-- **Files in memory.** The work folders are in `/dev/shm` (a memory file system) if there is one, because
-  PREPRO reads and writes many scratch files. Give another place with `--work-dir`.
+- **NJOY at the same time as PREPRO.** The NJOY branch and the PREPRO branch of the recipe run at the same time,
+  because they do not need each other. NJOY is the longest step.
+- **All in memory, one recipe.** The recipe runs in rustjoy, in the Python process: no decks, no subprocesses, no
+  work folders, and no tapes through Python between the steps (only the MT5 step reads its tape in Python).
+  rustjoy runs without the Python GIL, so the nuclides run at the same time. Only the files that `run` takes out of
+  an archive are written, in `/dev/shm` (a memory file system) if there is one; give another place with
+  `--work-dir`.
+- **Low memory.** rustjoy frees each tape when no step needs it, and the hook keeps no tape (also with `--keep`,
+  which writes each tape at once). For 5 nuclides (Ar37 to U235), the peak memory of one nuclide is about half of
+  the peak memory of the rustjoy 0.5 steps (U235: 1.0 GB in place of 1.8 GB), with the same time.
+- **Two threads for each nuclide.** Each branch runs with one thread, because `-j` nuclides run at the same time.
+  Set `NISDATA_THREADS=1` to run one branch after the other (slower, with a lower peak memory: U235 0.86 GB), or a
+  larger number to give each branch more threads. The output does not change.
 - **rustjoy for NJOY.** rustjoy gives the same tapes as NJOY2016, byte for byte, and it is faster. For the
-  41 neutron files of the NJOY2016 tests, the NJOY deck of step 1 gives the same PENDF tape with both programs,
-  and takes 130 s with rustjoy and 273 s with NJOY2016 (one file at a time, 4 cores).
-- **One rustjoy thread.** The processing runs rustjoy with `NJOY_THREADS=1`, because `-j` nuclides run at the same
-  time: with the rustjoy default (a thread for each core), `-j 10` gives about 100 threads on 10 cores. Set
-  `NJOY_THREADS` to change it (the output does not change).
+  41 neutron files of the NJOY2016 tests, the NJOY deck gives the same PENDF tape with both programs, and takes
+  130 s with rustjoy and 273 s with NJOY2016 (one file at a time, 4 cores). The test `NjoyTests` checks that the
+  NJOY branch gives the same PENDF tape as the NJOY deck, byte for byte.
 - **No extra NJOY tapes.** The NJOY deck does not write ASCII copies of the RECONR and UNRESR tapes (the
   UKAEA deck has two MODER steps for them). Nothing reads them, and NJOY is about 20% faster.
-- **PREPRO with -O2.** `tools` compiles PREPRO with `-O2` (the PREPRO makefile uses `-O0`). This is about 2 times
-  faster, and the output is the same (checked byte for byte for the test nuclides).
+- **prustpro for PREPRO.** prustpro (the Rust port of PREPRO 2026, `rustjoy.prustpro`) gives the same output as the
+  Fortran PREPRO (compiled with `-O2`), byte for byte, and is faster: for 14 nuclides of the NJOY2016 tests (H2 to
+  Pu240, `-j 4`), the PREPRO steps take 127 s in place of 247 s. RECENT is 2 times faster, MERGER and FIXUP 4 times,
+  ACTIVATE 10 times; SIGMA1 has the same speed. The options of each step are those of the UKAEA decks: the test
+  `UkaeaDeckTests` runs the recipe, and each UKAEA deck on the input of its step (with
+  `rustjoy.prustpro.run_program`), and checks that the tapes are the same,
+  byte for byte.
 - **Done is not done again.** A nuclide with an output file is skipped, so a stopped run continues where it
   stopped. `--force` processes all again.
 
-For example, 28 files from the NJOY2016 tests (TENDL, ENDF/B-VIII.0, from H1 to Pu245) take 41 s on 4 cores.
+For example, 14 files from the NJOY2016 tests (TENDL, ENDF/B-VIII.0, from H2 to Pu240) take 55 s on 4 cores.
 
 ## Output
 
@@ -120,18 +143,19 @@ steps that took the most time, and the longest nuclides. When the output is not 
 
 ## Failures
 
-A nuclide can fail if PREPRO or NJOY cannot process its data. The run goes on with the other nuclides. At
-the end, the command gives the failed nuclides and the first error message of each. The full output of all
+A nuclide can fail if PREPRO or NJOY cannot process its data. The run goes on with the other nuclides.
+If one branch of a nuclide fails, rustjoy stops the other branch after its current module. At the end, the command
+gives the failed nuclides and the first error message of each. The full output of all
 the steps is in `<output>/logs/<nuclide>.log`, and `<output>/summary.json` has the result and the time of each
-step for each nuclide. `--keep` keeps the work folders, so you can run a step again by hand.
+step for each nuclide. `--keep` writes the tape of each step (`LINEAR.OUT`, `RECONR.OUT`, `MERGER_0.OUT`, ..., `GROUPIE.OUT`) and the log to a folder in
+`--work-dir`, so you can find a problem.
 
 ## Notes
 
 - `fetch` downloads `https://tendl.imperial.ac.uk/tendl_<year>/tar_files/TENDL-n.tgz` (TENDL moved there from
   tendl.web.psi.ch). If the site moves again, give the address with `--url`, or download and unpack the files yourself and use `run`.
-- `tools` takes the latest rustjoy and PREPRO. Give a tag with `--rustjoy-ref` and `--prepro-ref` to fix the
-  versions. `--njoy` and `--prepro-dir` (or `NJOY_EXE` and `PREPRO_EXE_DIR`) use programs that you already have,
-  for example the Fortran NJOY2016.
-- `tools` also clones NJOY2016, but does not build it: the processing tests use its test files.
+- The rustjoy version is fixed by the package (`rustjoy>=0.7,<0.8`); the processing stops if another version is
+  installed.
+- `testfiles` clones NJOY2016 (`processing/tools/`), but does not build it: the processing tests use its test files.
 - The tests are in [processingtests.py](../src/tests/python/processingtests.py). The tests that run NJOY and PREPRO
-  need `tools` first (they use two files from the NJOY2016 tests).
+  need rustjoy and `testfiles` first (they use two files from the NJOY2016 tests).
