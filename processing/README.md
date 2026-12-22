@@ -143,9 +143,9 @@ steps that took the most time, and the longest nuclides. When the output is not 
 
 ## Failures
 
-A nuclide can fail if PREPRO or NJOY cannot process its data. The run goes on with the other nuclides (in
-rustjoy 0.7, a failed branch does not stop the other branch, so a failed nuclide ends when its NJOY branch ends). At
-the end, the command gives the failed nuclides and the first error message of each. The full output of all
+A nuclide can fail if PREPRO or NJOY cannot process its data. The run goes on with the other nuclides.
+If one branch of a nuclide fails, rustjoy stops the other branch after its current module. At the end, the command
+gives the failed nuclides and the first error message of each. The full output of all
 the steps is in `<output>/logs/<nuclide>.log`, and `<output>/summary.json` has the result and the time of each
 step for each nuclide. `--keep` writes the tape of each step (`LINEAR.OUT`, `RECONR.OUT`, `MERGER_0.OUT`, ..., `GROUPIE.OUT`) and the log to a folder in
 `--work-dir`, so you can find a problem.
