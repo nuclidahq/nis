@@ -194,8 +194,17 @@ def add_residual_production(source: Path, output: Path, products_from: Path = No
     MF10/MT5 goes before the other MF10 sections (or in a new MF10, before MF > 10). Returns the number of
     products, 0 if there is no MT5 to add (then output is a copy of source).
     """
-    lines = Path(source).read_text().splitlines(keepends=True)
-    data = Path(products_from or source).read_text().splitlines(keepends=True)
+    source_text = Path(source).read_text()
+    text, products = add_residual_production_text(
+        source_text, Path(products_from).read_text() if products_from else source_text)
+    Path(output).write_text(text)
+    return products
+
+
+def add_residual_production_text(text: str, products_from: str) -> tuple:
+    """add_residual_production for the text of tapes: (the text with MF10/MT5, the number of products)."""
+    lines = text.splitlines(keepends=True)
+    data = products_from.splitlines(keepends=True)
     section = residual_production(data)
     if section and _lines_of(lines, MF_OUT, MT):
         section = []
@@ -213,5 +222,4 @@ def add_residual_production(source: Path, output: Path, products_from: Path = No
             last = max(i for i, k in enumerate(keys) if k[0] == mat)
             at, new_file = (later[0] if later else last + 1), True
         lines[at:at] = section + ([f"{'':66s}{mat:4d}{0:2d}{0:3d}{0:5d}\n"] if new_file else [])
-    Path(output).write_text("".join(lines))
-    return int(section[0][44:55]) if section else 0
+    return "".join(lines), (int(section[0][44:55]) if section else 0)
