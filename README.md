@@ -33,6 +33,19 @@ ready to use. They go into `~/.cache/nis` (or the folder in `NIS_DATA`), and the
 The other libraries are `jeff311`, `endfbvii1` and `endfbviii0`. To make the files yourself from the files of the
 NEA and the NNDC, see [Nuclear data](#nuclear-data).
 
+### What is in the data release
+
+| Library | `"decay"` | `"nfy"`, `"sfy"` | `"reactions"` | Source and licence |
+|---|---|---|---|---|
+| `jeff4` (JEFF-4.0) | yes | yes | yes, 1102 groups at 293.6 K | OECD NEA Data Bank, CC-BY-4.0 |
+| `jeff311` (JEFF-3.1.1) | yes | yes | no | OECD NEA Data Bank, CC-BY-4.0 |
+| `endfbvii1` (ENDF/B-VII.1), `endfbviii0` (ENDF/B-VIII.0) | yes | no | no | NNDC, public |
+
+The files are made from the original libraries with [processing/process.py](processing/process.py). The cross
+sections are processed with [rustjoy](https://github.com/nuclidahq/rustjoy), the Rust port of NJOY2016 and PREPRO.
+If you use the data, cite the original library, for example JEFF-4.0 of the OECD NEA. How the files are made, and
+what was changed, is in the text of the release ([processing/data_release.md](processing/data_release.md)).
+
 ## Example: a decay chain
 
 Start with 1000 Bq of Rn-222 and calculate its daughters for 4 hours:
@@ -250,7 +263,7 @@ python3 processing/process.py bootstrap                  # and data/jeff4.reac t
 | `data/jeff311.dec` | JEFF-3.1.1 decay data | NEA |
 | `data/endfbvii1.dec` | ENDF/B-VII.1 decay data | NNDC |
 | `data/jeff311.nfy`, `data/jeff311.sfy` | JEFF-3.1.1 neutron induced and spontaneous fission yields | NEA |
-| `data/jeff4.reac` | JEFF-4.0 neutron cross sections in 1102 groups, made from the raw ENDF files with NJOY and PREPRO | NEA |
+| `data/jeff4.reac` | JEFF-4.0 neutron cross sections in 1102 groups, made from the raw ENDF files with rustjoy (NJOY and PREPRO) | NEA |
 
 For `data/jeff4.reac`, install rustjoy (NJOY and PREPRO) first: `pip install 'rustjoy>=0.7,<0.8'` (Python 3.10 or
 newer, see [processing/README.md](processing/README.md)). A file that is already in `data/` is not made again (`--force` makes it again).
