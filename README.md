@@ -24,11 +24,27 @@ The command-line program `nis` is on the [releases page](https://github.com/nucl
 The nuclear data is not in the package. Download it in Python:
 
 ```python
-files = nis.data.download("jeff4")    # the JEFF-4.0 decay data and fission yields, once (about 50 MB)
+files = nis.data.download("jeff4")    # the JEFF-4.0 decay data and fission yields
+files = nis.data.download("jeff4", parts=["reactions"])    # the JEFF-4.0 neutron cross sections, for activation
 ```
 
-The files go into `~/.cache/nis` (or the folder in `NIS_DATA`), and the next call uses them again.
-The other libraries are `jeff311`, `endfbvii1` and `endfbviii0`. For neutron cross sections, see [Nuclear data](#nuclear-data).
+The files come from the [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1) of NIS,
+ready to use. They go into `~/.cache/nis` (or the folder in `NIS_DATA`), and the next call uses them again.
+The other libraries are `jeff311`, `endfbvii1` and `endfbviii0`. To make the files yourself from the files of the
+NEA and the NNDC, see [Nuclear data](#nuclear-data).
+
+### What is in the data release
+
+| Library | `"decay"` | `"nfy"`, `"sfy"` | `"reactions"` | Source and licence |
+|---|---|---|---|---|
+| `jeff4` (JEFF-4.0) | yes | yes | yes, 1102 groups at 293.6 K | OECD NEA Data Bank, CC-BY-4.0 |
+| `jeff311` (JEFF-3.1.1) | yes | yes | no | OECD NEA Data Bank, CC-BY-4.0 |
+| `endfbvii1` (ENDF/B-VII.1), `endfbviii0` (ENDF/B-VIII.0) | yes | no | no | NNDC, public |
+
+The files are made from the original libraries with [processing/process.py](processing/process.py). The cross
+sections are processed with [rustjoy](https://github.com/nuclidahq/rustjoy), the Rust port of NJOY2016 and PREPRO.
+If you use the data, cite the original library, for example JEFF-4.0 of the OECD NEA. How the files are made, and
+what was changed, is in the text of the release ([processing/data_release.md](processing/data_release.md)).
 
 ## Example: a decay chain
 
@@ -226,13 +242,18 @@ all the output, line by line. `NO_COLOR=1` stops the colours.
 
 ## Nuclear data
 
-The nuclear data is not in git. [processing/process.py](processing/process.py) downloads it from the
+The nuclear data is not in git. The quickest way to get it is `nispy.data.download`, see
+[Get the nuclear data](#get-the-nuclear-data): it gets the files of the
+[nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1), which the workflow
+[data.yml](.github/workflows/data.yml) makes with `processing/process.py`.
+
+To make the files yourself: [processing/process.py](processing/process.py) downloads them from the
 NEA data bank (data.oecd-nea.org) and the NNDC (www.nndc.bnl.gov), checks the MD5 of each file, and writes the
 NIS data files into `data/`. It needs only Python 3.9 or newer (no other packages).
 
 ```bash
 python3 processing/process.py bootstrap --no-reactions   # the decay data and the fission yields, a few minutes
-python3 processing/process.py bootstrap                  # and data/jeff4.reac too, some hours (NJOY and PREPRO)
+python3 processing/process.py bootstrap                  # and data/jeff4.reac too, about 10 minutes on 4 cores
 ```
 
 `bootstrap` gets the files that the tests and the examples use:
@@ -242,7 +263,7 @@ python3 processing/process.py bootstrap                  # and data/jeff4.reac t
 | `data/jeff311.dec` | JEFF-3.1.1 decay data | NEA |
 | `data/endfbvii1.dec` | ENDF/B-VII.1 decay data | NNDC |
 | `data/jeff311.nfy`, `data/jeff311.sfy` | JEFF-3.1.1 neutron induced and spontaneous fission yields | NEA |
-| `data/jeff4.reac` | JEFF-4.0 neutron cross sections in 1102 groups, made from the raw ENDF files with NJOY and PREPRO | NEA |
+| `data/jeff4.reac` | JEFF-4.0 neutron cross sections in 1102 groups, made from the raw ENDF files with rustjoy (NJOY and PREPRO) | NEA |
 
 For `data/jeff4.reac`, install rustjoy (NJOY and PREPRO) first: `pip install 'rustjoy>=0.7,<0.8'` (Python 3.10 or
 newer, see [processing/README.md](processing/README.md)). A file that is already in `data/` is not made again (`--force` makes it again).
@@ -585,7 +606,7 @@ and on each pull request:
 - it builds `nispy` with uv, gets the decay data and the fission yields (`bootstrap --no-reactions`, cached),
   and runs the fast Python tests, on Linux.
 
-CI does not make the reaction data (it takes hours), so the tests that need it are skipped there.
+CI does not make the reaction data (about 10 minutes), so the tests that need it are skipped there.
 Run them on your machine before you push a change to the physics.
 
 ### Releases
@@ -613,6 +634,18 @@ git push origin v1.0.0
 ```
 
 To check the builds without a release, run the workflow by hand (Actions, release, Run workflow).
+
+### Nuclear data releases
+
+[.github/workflows/data.yml](.github/workflows/data.yml) makes the nuclear data release that
+`nispy.data.download` uses: the `.dec`, `.nfy`, `.sfy` and `jeff4.reac` files, compressed with xz, and
+`SHA256SUMS`. The credit and the licences are in [processing/data_release.md](processing/data_release.md), the
+text of the release. Run the workflow by hand (Actions, data, Run workflow) with the tag of the release, which
+must be `DATA_RELEASE` in [src/python/nispy/_data.py](src/python/nispy/_data.py). Without "publish", the files
+are only artifacts of the run. The run takes about 15 minutes.
+
+Make a new data release (`data-v2`, ...) when the processing or a library changes, and change `DATA_RELEASE`
+in the same pull request. A data release is never changed: the files of a `nispy` version stay the same.
 
 ## Benchmarks
 
