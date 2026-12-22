@@ -18,8 +18,8 @@ Each file is compressed with xz. `SHA256SUMS` gives the SHA-256 of each `.xz` fi
 **How they are made.** `processing/process.py` of this repository downloads the files of the publishers (the
 address and the MD5 of each are in `processing/nisdata/libraries.py`) and writes them as ENDF-6 tapes for NIS.
 The decay data and the fission yields are only joined into one tape, with small format fixes. The cross sections
-are processed with [rustjoy](https://github.com/nuclidahq/rustjoy) and [PREPRO](https://github.com/IAEA-NDS/PREPRO)
-to 1102 groups. The workflow `.github/workflows/data.yml` makes this release.
+are processed with [rustjoy](https://github.com/nuclidahq/rustjoy), the Rust port of NJOY2016 and PREPRO, to 1102
+groups. The workflow `.github/workflows/data.yml` makes this release.
 
 **Credit and licences.** The JEFF files are made from the Joint Evaluated Fission and Fusion (JEFF) nuclear data
 library of the OECD Nuclear Energy Agency (NEA) Data Bank, under the

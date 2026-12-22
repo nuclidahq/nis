@@ -352,7 +352,7 @@ def main() -> int:
 
     p = commands.add_parser("bootstrap", help="get all the data that the tests and the examples need")
     p.add_argument("--no-reactions", action="store_true",
-                   help="only the decay data and the yields (minutes), not data/jeff4.reac (about 15 minutes on 4 cores)")
+                   help="only the decay data and the yields (minutes), not data/jeff4.reac (about 10 minutes on 4 cores)")
     _add_data_options(p, force=False)
     _add_reaction_options(p)
     _add_run_options(p)

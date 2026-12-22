@@ -240,7 +240,7 @@ NIS data files into `data/`. It needs only Python 3.9 or newer (no other package
 
 ```bash
 python3 processing/process.py bootstrap --no-reactions   # the decay data and the fission yields, a few minutes
-python3 processing/process.py bootstrap                  # and data/jeff4.reac too, about 15 minutes on 4 cores
+python3 processing/process.py bootstrap                  # and data/jeff4.reac too, about 10 minutes on 4 cores
 ```
 
 `bootstrap` gets the files that the tests and the examples use:
@@ -593,7 +593,7 @@ and on each pull request:
 - it builds `nispy` with uv, gets the decay data and the fission yields (`bootstrap --no-reactions`, cached),
   and runs the fast Python tests, on Linux.
 
-CI does not make the reaction data (about 15 minutes, and it needs NJOY and PREPRO), so the tests that need it are skipped there.
+CI does not make the reaction data (about 10 minutes), so the tests that need it are skipped there.
 Run them on your machine before you push a change to the physics.
 
 ### Releases
@@ -629,7 +629,7 @@ To check the builds without a release, run the workflow by hand (Actions, releas
 `SHA256SUMS`. The credit and the licences are in [processing/data_release.md](processing/data_release.md), the
 text of the release. Run the workflow by hand (Actions, data, Run workflow) with the tag of the release, which
 must be `DATA_RELEASE` in [src/python/nispy/_data.py](src/python/nispy/_data.py). Without "publish", the files
-are only artifacts of the run. The run takes about 20 minutes.
+are only artifacts of the run. The run takes about 15 minutes.
 
 Make a new data release (`data-v2`, ...) when the processing or a library changes, and change `DATA_RELEASE`
 in the same pull request. A data release is never changed: the files of a `nispy` version stay the same.
