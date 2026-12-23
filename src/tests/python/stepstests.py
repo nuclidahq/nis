@@ -5,6 +5,7 @@ No data files are needed.
 
 import math
 import unittest
+import warnings
 
 import nispy as nis
 
@@ -114,6 +115,63 @@ class ComputeStepsTest(unittest.TestCase):
         m = model({"Co59": 1e20}, [core.TimeStep(1e6, 1e17)])
         with self.assertRaises(ValueError):
             core.compute_steps(m, decay_mat(), reaction_mat())
+
+    def test_unknown_nuclide_gives_a_warning(self):
+        m = model({"Co60": 1e20, "U-235": 1e20, "Xx1": 1.0}, [core.TimeStep(1e7)])
+        expected = core.compute_steps(model({"Co60": 1e20}, m.steps), decay_mat())[0].nuclides
+        with self.assertWarnsRegex(UserWarning, '"U-235", "Xx1"'):
+            results = core.compute_steps(m, decay_mat())
+        self.assertEqual(results[0].nuclides, expected)
+        with self.assertWarnsRegex(UserWarning, '"U-235", "Xx1"'):
+            core.compute_inventory(m, decay_mat(), core.solver_cram48)
+        # the user can make it an error
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with self.assertRaises(UserWarning):
+                core.compute_steps(m, decay_mat())
+
+    def test_the_sink_has_a_name(self):
+        # all the decays of Co60 go to the sink
+        decay_data = core.DecayData()
+        decay_data[CO60] = core.DecayNuclide(half_life=CO60_HALF_LIFE, modes=[core.DecayMode(10, 1.0)])
+        mat = core.decay_mat(decay_data)
+        m = model({"Co60": 1e20}, [core.TimeStep(CO60_HALF_LIFE)])
+        nuclides = core.compute_steps(m, mat)[0].nuclides
+        self.assertEqual(set(nuclides), {"Co60", "SINK"})
+        self.assertAlmostEqual(nuclides["SINK"]/5e19, 1.0, delta=1e-10)
+
+        # a result can be the start of the next model: no warning, and the sink starts at 0 again
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            again = core.compute_steps(model(nuclides, m.steps), mat)[0].nuclides
+        self.assertAlmostEqual(again["SINK"]/2.5e19, 1.0, delta=1e-10)
+
+
+class BadInputTest(unittest.TestCase):
+    """Bad input gives a ValueError. Before, these calls stopped the python process (a C++ assert)."""
+
+    def test_spectrum(self):
+        for x, y in (([1.0, 2.0], [1.0, 2.0]), ([1.0, 2.0, 3.0], [1.0]), ([1.0], []), ([], [])):
+            with self.subTest(x=x, y=y), self.assertRaises(ValueError):
+                core.Spectrum(x, y)
+
+    def test_energies_that_go_down(self):
+        reaction_data = core.ReactionData()
+        reaction_data.append(core.CrossSection(CO59, 102, [1.0, 10.0], [1.0, 1.0]))
+        with self.assertRaises(ValueError):
+            core.reaction_mat(reaction_data, core.Spectrum([10.0, 1.0], [1.0]))
+        with self.assertRaises(ValueError):
+            core.convert_by_energy(SPECTRUM, [1.0])
+
+    def test_inventory_size(self):
+        with self.assertRaises(ValueError):
+            core.compute_activity(core.DecayEnergyData(), [1.0, 2.0])
+        with self.assertRaises(ValueError):
+            core.compute_decay_heat(core.DecayEnergyData(), [1.0, 2.0])
+        with self.assertRaises(ValueError):
+            core.solver_cram48(decay_mat(), [1.0, 2.0], 1.0)
+        with self.assertRaises(ValueError):
+            core.solve_reachable(decay_mat(), [1.0, 2.0], 1.0, core.solver_cram48)
 
 
 if __name__ == "__main__":

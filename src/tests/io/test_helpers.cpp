@@ -55,8 +55,7 @@ TEST_CASE( "Inventory to vec", "[inventory_from_vector]" ) {
     const std::map<std::string, double> inv = helpers::inventory_from_vector<double>(vec);
 
     REQUIRE( inv.size() == 4 );
-    // empty string is unmapped
-    REQUIRE( inv.at("") == 235.07 );
+    REQUIRE( inv.at("SINK") == 235.07 );
     REQUIRE( inv.at("He3") == 23.4 );
     REQUIRE( inv.at("Mg27") == 78.345e4 );
     REQUIRE( inv.at("Xe123")  == 45.67 );
@@ -103,6 +102,39 @@ TEST_CASE( "Input with spectrum and steps", "[input]" ) {
     for(std::size_t i = 0; i < 3; ++i){
         REQUIRE( copy.steps[i].dt == model.steps[i].dt );
         REQUIRE( copy.steps[i].flux == model.steps[i].flux );
+    }
+}
+
+TEST_CASE( "The indent of the input does not matter", "[input]" ) {
+    for(const std::string indent: {"", " ", "  ", "    ", "        ", "\t"}){
+        std::istringstream is("dt 10\n\nnuclides\n" + indent + "Co59 1e+20\n" + indent + "H3 2\n\n"
+                              "spectrum\n" + indent + "0 10 20\n" + indent + "5e+15 1e+15\n");
+        core::BasicModel<double> model;
+        is >> model;
+        REQUIRE( model.nuclides == std::map<std::string, double>{{"Co59", 1e20}, {"H3", 2.0}} );
+        REQUIRE( model.spectrum->x() == std::vector<double>{0.0, 10.0, 20.0} );
+        REQUIRE( model.spectrum->y() == std::vector<double>{5e15, 1e15} );
+    }
+}
+
+TEST_CASE( "A line with only whitespace ends a block of the input", "[input]" ) {
+    // else the spectrum line is read as a nuclide, and the run is decay only with no error
+    for(const std::string blank: {"", " ", "  ", "    ", "      ", "\t", " \t "}){
+        std::istringstream is("dt 10 1e18\n" + blank + "\nnuclides\n    U235 1e22\n" + blank + "\n"
+                              "spectrum\n    0.02 0.03\n    1e14\n" + blank + "\ndt 20\n");
+        core::BasicModel<double> model;
+        is >> model;
+        REQUIRE( model.nuclides == std::map<std::string, double>{{"U235", 1e22}} );
+        REQUIRE( model.spectrum != nullptr );
+        REQUIRE( model.spectrum->x() == std::vector<double>{0.02, 0.03} );
+        REQUIRE( model.spectrum->y() == std::vector<double>{1e14} );
+        REQUIRE( model.steps.size() == 2 );
+
+        // the same for a result
+        std::istringstream result_is("nuclides\n    H3 5\n" + blank + "\nactivity\n    total 7\n");
+        core::ModelResult<double> result;
+        result_is >> result;
+        REQUIRE( result.nuclides == std::map<std::string, double>{{"H3", 5.0}} );
     }
 }
 

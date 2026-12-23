@@ -49,9 +49,8 @@ namespace nis{
                     if(!(val > threshold)){
                         continue;
                     }
-                    // the index of a nuclide is its position in ALL_ZAIS, the sink (and any other index) has no ZAI
-                    const int zai = (i < data::MAX_SIZE) ? data::ALL_ZAIS[i] : -1;
-                    inv.insert(std::make_pair(zai::get_name_from(zai), val));
+                    // the index of a nuclide is its position in ALL_ZAIS, the sink has no ZAI
+                    inv.insert(std::make_pair((i < data::MAX_SIZE) ? zai::get_name_from(data::ALL_ZAIS[i]) : zai::SINK_NAME, val));
                 }
 
                 return inv;
@@ -59,7 +58,7 @@ namespace nis{
 
             // The inventory of the next step, from the result of a step. It gives the same vector as
             // vector_from_inventory(inventory_from_vector(vec)), without the maps and the names:
-            // only the values above zero are kept, and the sink is set to zero (it has no name).
+            // only the values above zero are kept, and the sink is set to zero (its name is not a nuclide).
             // This needs the name of each nuclide to give its ZAI again (a test checks this).
             template<typename T>
             Eigen::VectorX<T> clean_between_steps(const Eigen::VectorX<T>& vec){

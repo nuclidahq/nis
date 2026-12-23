@@ -6,6 +6,7 @@
 // so the user should check it before the run.
 
 #include <cmath>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -39,9 +40,22 @@ namespace nis {
             return ss.str();
         }
 
-        // true if NIS knows the nuclide name (else its atoms are not used)
+        // true if NIS knows the nuclide name (else its atoms are not used). The sink of a result is known,
+        // so a result can be the start of the next model, but its atoms are not used.
         inline bool known_nuclide(const std::string& name){
-            return data::ZAI_MAP.find(zai::get_from_name(name)) != data::ZAI_MAP.end();
+            return (name == zai::SINK_NAME) || (data::ZAI_MAP.find(zai::get_from_name(name)) != data::ZAI_MAP.end());
+        }
+
+        // the names that NIS does not know
+        template<typename T=double>
+        std::vector<std::string> unknown_nuclides(const std::map<std::string, T>& inventory){
+            std::vector<std::string> names;
+            for(const auto& n: inventory){
+                if(!known_nuclide(n.first)){
+                    names.push_back(n.first);
+                }
+            }
+            return names;
         }
 
         template<typename T=double>

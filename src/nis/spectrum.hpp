@@ -2,9 +2,9 @@
 #define SPECTRUM_HPP
 
 #include <algorithm>
-#include <cassert>
 #include <cmath>
 #include <functional>
+#include <stdexcept>
 #include <vector>
 
 #include "nis/histogram.hpp"
@@ -16,7 +16,10 @@ namespace nis {
         template<typename T=double>
         struct Edge{
             explicit Edge(T lower, T upper) : _lower(lower), _upper(upper) {
-                assert(lower <= upper);
+                // written so that nan is an error too
+                if(!(lower <= upper)){
+                    throw std::invalid_argument("The energies of a spectrum or a cross section must go up.\n");
+                }
             }
 
             bool operator==(const Edge& rhs) const {
@@ -111,12 +114,12 @@ namespace nis {
             output_bounds is a list of energies, units are irrelevant,
             as long as it matches the units of the input_bounds.
 
-            Asserts both input and output bounds are of length greater than 1
-
-            Assumes that input and output bounds are in ascending energy. If not
-            then it will go unchecked and will produce odd results
+            Throws std::invalid_argument if there are fewer than 2 output bounds,
+            or if the input or output bounds are not in ascending energy.
             */
-            assert(output_bounds.size() > 1);
+            if(output_bounds.size() < 2){
+                throw std::invalid_argument("At least 2 energies (group bounds) are needed.\n");
+            }
 
             const auto input_edges = _get_edges_from_bounds<T>(in_spectrum.x());
             const auto output_edges = _get_edges_from_bounds<T>(output_bounds);
