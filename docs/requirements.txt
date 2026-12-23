@@ -1,0 +1,5 @@
+# To build the documentation: see "Build the documentation" in docs/developers.md
+sphinx>=8.2,<10
+myst-parser>=4,<6
+furo>=2025.7
+sphinx-copybutton>=0.5.2,<0.6
