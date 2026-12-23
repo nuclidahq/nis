@@ -81,6 +81,9 @@ namespace nis{
 
             template<typename T=double>
             Eigen::VectorX<T> solve(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& n0, double dt){
+                if((mat.rows() != mat.cols()) || (mat.rows() != n0.size())){
+                    throw std::invalid_argument("CRAM48: the matrix must be square, with the same size as the inventory.\n");
+                }
                 // the matrix is (parent, daughter), the solver needs (daughter, parent)
                 const Eigen::SparseMatrix<core::cram48::Coeff_t> A_complex = (mat.transpose()*dt).template cast<core::cram48::Coeff_t>();
                 Eigen::SparseMatrix<core::cram48::Coeff_t> I(mat.rows(), mat.cols());

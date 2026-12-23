@@ -1,7 +1,6 @@
 #ifndef NIS_SOLVER_HPP
 #define NIS_SOLVER_HPP
 
-#include <cassert>
 #include <cmath>
 #include <functional>
 #include <optional>
@@ -78,7 +77,9 @@ namespace nis {
         // so every other nuclide stays exactly zero, and we can leave it out of the solve.
         template<typename T>
         std::vector<int> reachable_indices(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& n0){
-            assert(mat.rows() == n0.size());
+            if((mat.rows() != mat.cols()) || (mat.rows() != n0.size())){
+                throw std::invalid_argument("The matrix must be square, with the same size as the inventory.\n");
+            }
             // the daughters of a parent are in its row, so use row major storage
             const Eigen::SparseMatrix<T, Eigen::RowMajor> by_parent = mat;
             std::vector<char> reached(n0.size(), 0);

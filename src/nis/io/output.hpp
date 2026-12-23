@@ -36,7 +36,7 @@ namespace nis{
                             if (line.empty() || line[0] == '#') {
                                 break;
                             }
-                            iss.str(line.substr(4));
+                            iss.str(line);
                             iss >> key >> value;
                             data.nuclides[key] = std::stod(value);
                             iss.clear();

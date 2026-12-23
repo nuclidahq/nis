@@ -76,7 +76,7 @@ namespace nis{
                             if (line.empty() || line[0] == '#') {
                                 break;
                             }
-                            iss.str(line.substr(4));
+                            iss.str(line);
                             iss >> key >> value;
                             data.nuclides[key] = std::stod(value);
                             iss.clear();
@@ -90,7 +90,7 @@ namespace nis{
                                 break;
                             }
                             line_count++;
-                            iss.str(line.substr(4));
+                            iss.str(line);
                             std::vector<std::string> contents;
                             util::string_split<' '>(iss, contents);
                             if(line_count == 1){
