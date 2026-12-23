@@ -4,6 +4,8 @@
 neutron irradiation and fission. It gives the atoms, the activity (Bq) and the decay heat (W) of each nuclide
 after each time step.
 
+**Documentation:** [nispy.readthedocs.io](https://nispy.readthedocs.io)
+
 ![The fission products of U-235 on the chart of the nuclides, from 1 second to 1000 years](docs/images/fission_burst_chart.gif)
 
 ## Install
