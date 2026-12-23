@@ -11,6 +11,11 @@ a sensitivity study, or to add a nuclide.
 
 A change in the data does not change a matrix that you made before. Make the matrix again after a change.
 
+:::{tip}
+For a few changes, the simple API is easier: `lib.reaction("Co59", "n,g").scale(1.05)`, then `nis.compare`. See
+[Change the data, and compare](what-if.md).
+:::
+
 ## Decay data
 
 ```python

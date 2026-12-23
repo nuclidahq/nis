@@ -21,7 +21,8 @@ A name is the symbol of the element, then the mass number: `H3`, `Fe56`, `U235`.
 | first isomer | `m` | `Ag110m` |
 | second isomer | `n` | `Hf178n` |
 
-Capital letters are not important: `u235` is the same as `U235`. Do not use a hyphen: `U-235` is not a correct name.
+Capital letters are not important: `u235` is the same as `U235`. Do not use a hyphen in the core functions: `U-235`
+is not a correct name there. The [simple API](calculations.md) accepts `U-235` too.
 
 :::{warning}
 If NIS does not know a name, `compute_steps` gives a Python warning, and does not use the atoms of that nuclide.

@@ -29,7 +29,7 @@ add_module_names = False
 # a long signature has one parameter on each line
 maximum_signature_line_length = 80
 nitpicky = True
-nitpick_ignore = [("py:class", "pathlib.Path")]
+nitpick_ignore = [("py:class", "pathlib.Path"), ("py:class", "numpy.ndarray"), ("py:class", "pandas.DataFrame")]
 
 html_theme = "furo"
 html_title = f"NIS {release}"

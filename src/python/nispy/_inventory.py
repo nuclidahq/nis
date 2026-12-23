@@ -83,7 +83,8 @@ class Material:
         self.name = name or (composition if isinstance(composition, str) else ", ".join(parts))
 
     def __repr__(self) -> str:
-        return f"Material({self.name}, {self.mass:.4g} g, {len(self.atoms)} nuclides)"
+        n = len(self.atoms)
+        return f"Material({self.name}, {self.mass:.4g} g, {n} nuclide{'' if n == 1 else 's'})"
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -205,10 +206,17 @@ class Table(list):
 
 
 class Snapshot:
-    """The inventory at one time: atoms, activity (Bq) and decay heat (W), in total and of each nuclide."""
+    """
+    The inventory at one time: atoms, activity (Bq) and decay heat (W), in total and of each nuclide.
+
+    label: the name of the time ("end of irradiation", "1 d"), time: from the start (s), cooling: from the end of the
+    last irradiation (s, None during the irradiation), atoms: {nuclide: atoms}, sink: the atoms of the products that
+    NIS does not follow, from the start.
+    """
 
     def __init__(self, label: str, time: float, atoms: dict, library: Library):
         self.label, self.time, self.atoms, self.library = label, time, atoms, library
+        self.cooling, self.sink = None, 0.0
         self._per = None
 
     def _values(self):
@@ -317,32 +325,33 @@ class Result:
         columns = {s.label: s.by_nuclide(by) for s in self.snapshots}
         return pd.DataFrame(columns).fillna(0.0)
 
-    def plot(self, ax=None):
-        """the activity and the decay heat at each time (needs matplotlib)"""
+    def plot(self, axes=None):
+        """the activity and the decay heat at each time, in two panels (needs matplotlib). Returns the 2 axes."""
         import matplotlib.pyplot as plt
-        ax = ax or plt.subplots(figsize=(7, 4))[1]
+        if axes is None:
+            fig, axes = plt.subplots(2, 1, figsize=(7, 5.5), sharex=True)
         x = np.arange(len(self))
-        ax.plot(x, self.activity, "o-", label="activity (Bq)")
-        ax.set_yscale("log")
-        ax.set_xticks(x)
-        ax.set_xticklabels(self.labels, rotation=30, ha="right")
-        ax.set_ylabel("Activity (Bq)")
-        heat_ax = ax.twinx()
-        heat_ax.plot(x, self.heat, "s--", color="C1", label="decay heat (W)")
-        heat_ax.set_yscale("log")
-        heat_ax.set_ylabel("Decay heat (W)")
-        ax.set_title(self.description)
-        ax.figure.legend(loc="upper right")
-        ax.figure.tight_layout()
-        return ax
+        for ax, values, label, color in ((axes[0], self.activity, "Activity (Bq)", "C0"),
+                                         (axes[1], self.heat, "Decay heat (W)", "C1")):
+            ax.plot(x, values, "o-", color=color)
+            ax.set_yscale("log")
+            ax.set_ylabel(label)
+            ax.grid(True, which="major", alpha=0.3)
+        axes[1].set_xticks(x)
+        axes[1].set_xticklabels(self.labels, rotation=30, ha="right")
+        axes[0].set_title(self.description, fontsize=10)
+        axes[0].figure.tight_layout()
+        return axes
 
     def __repr__(self) -> str:
-        lines = [self.description,
-                 f"  {'time':24s} {'activity (Bq)':>14s} {'heat (W)':>12s}  main nuclide (activity)"]
+        start = getattr(self, "_show_start", False)
+        lines = [self.description, f"  {'time':22s}" + (f" {'from start':>10s}" if start else "")
+                 + f" {'activity (Bq)':>14s} {'heat (W)':>12s}  main nuclide (activity)"]
         for s in self.snapshots:
             top = s.top(1)
             main = f"{top[0].nuclide} ({100*top[0].fraction:.0f} %)" if top else "-"
-            lines.append(f"  {s.label:24s} {s.activity:14.4e} {s.heat:12.4e}  {main}")
+            lines.append(f"  {s.label:22s}" + (f" {format_time(s.time):>10s}" if start else "")
+                         + f" {s.activity:14.4e} {s.heat:12.4e}  {main}")
         return "\n".join(lines)
 
 
@@ -396,7 +405,7 @@ def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=()
     if not steps:
         raise ValueError("the schedule has no steps")
 
-    atoms, t, snapshots, end_of_irradiation = dict(material.atoms), 0.0, [], None
+    atoms, t, snapshots, end_of_irradiation, sink = dict(material.atoms), 0.0, [], None, 0.0
     for step in steps:
         model = core.BasicModel()
         model.nuclides = atoms
@@ -412,12 +421,36 @@ def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=()
             model.steps = [core.TimeStep(step.dt)]
             results = core.compute_steps(model, library.decay_mat())
         atoms, t = dict(results[-1].nuclides), t + step.dt
+        # the products that NIS does not follow (the sink): a total, they do not go to the next step
+        sink += atoms.pop("SINK", 0.0)
         snapshot = Snapshot(step.label, t, atoms, library)
+        snapshot.sink = sink
         if step.flux > 0:
             end_of_irradiation = t
         snapshot.cooling = None if end_of_irradiation is None or step.flux > 0 else t - end_of_irradiation
         snapshots.append(snapshot)
-    return Result(snapshots, material, library, description)
+    result = Result(snapshots, material, library, description)
+    result._show_start = schedule is not None
+    return result
+
+
+def decay(material, times, *, library="jeff4") -> Result:
+    """
+    Let a material decay, with no neutrons: the results at each time from the start.
+
+        nis.decay(nis.Material("Co60", mass="1 g"), ["1 y", "5 y", "10 y"])
+    """
+    material, library = _material(material), _library(library)
+    values = [seconds(x) for x in times]
+    if not values or values[0] <= 0 or any(b <= a for a, b in zip(values, values[1:])):
+        raise ValueError("the times are from the start: above 0, each one longer than the one before")
+    schedule = Schedule()
+    for start, end, label in zip([0.0] + values, values, times):
+        schedule.cool(end - start, label=str(label))
+    result = irradiate(material, library=library, schedule=schedule)
+    result._show_start = False
+    result.description = f"{material.name} ({material.mass:.4g} g), decay, {library.title}"
+    return result
 
 
 def _spectrum_text(s) -> str:
@@ -449,7 +482,7 @@ class Comparison:
         names = list(tables)
         lines = [f"{label}: {by} ({_UNITS[by]})", "  " + f"{'nuclide':10s}" +
                  "".join(f" {name[:20]:>20s}" for name in names) + "".join(
-                     f" {'ratio ' + str(k + 2):>9s}" for k in range(len(names) - 1))]
+                     f" {ratio:>9s}" for ratio in _ratio_names(names))]
         for nuclide in nuclides:
             values = [tables[name].get(nuclide) for name in names]
             cells = "".join(f" {v:20.4e}" if v is not None else f" {'-':>20s}" for v in values)
@@ -458,18 +491,29 @@ class Comparison:
             lines.append(f"  {nuclide:10s}{cells}{ratios}")
         return _Text("\n".join(lines))
 
-    def plot(self, by: str = "activity", ax=None):
+    def plot(self, by: str = "activity", axes=None):
+        """the activity (or "heat") of each library, and the ratio to the first one below (needs matplotlib)"""
         import matplotlib.pyplot as plt
-        ax = ax or plt.subplots(figsize=(7, 4))[1]
-        for name, r in self.results.items():
-            ax.plot(np.arange(len(r)), getattr(r, by), "o-", label=name)
-            ax.set_xticks(np.arange(len(r)))
-            ax.set_xticklabels(r.labels, rotation=30, ha="right")
-        ax.set_yscale("log")
-        ax.set_ylabel("Activity (Bq)" if by == "activity" else "Decay heat (W)")
-        ax.legend()
-        ax.figure.tight_layout()
-        return ax
+        if axes is None:
+            fig, axes = plt.subplots(2, 1, figsize=(7, 5.5), sharex=True, gridspec_kw={"height_ratios": [2, 1]})
+        names = list(self.results)
+        first = getattr(self.results[names[0]], by)
+        for k, (name, r) in enumerate(self.results.items()):
+            x, values = np.arange(len(r)), getattr(r, by)
+            axes[0].plot(x, values, "o-", color=f"C{k}", label=name)
+            ratio = np.divide(values, first, out=np.full(len(values), np.nan), where=first > 0)
+            axes[1].plot(x, ratio, "o-", color=f"C{k}")
+        r = self.results[names[0]]
+        axes[0].set_yscale("log")
+        axes[0].set_ylabel("Activity (Bq)" if by == "activity" else "Decay heat (W)")
+        axes[0].legend()
+        axes[1].set_ylabel(f"Ratio to {names[0]}")
+        axes[1].set_xticks(np.arange(len(r)))
+        axes[1].set_xticklabels(r.labels, rotation=30, ha="right")
+        for ax in axes:
+            ax.grid(True, which="major", alpha=0.3)
+        axes[0].figure.tight_layout()
+        return axes
 
     def __repr__(self) -> str:
         names = list(self.results)
@@ -477,12 +521,17 @@ class Comparison:
         lines = [first.description.rsplit(", ", 1)[0]]
         for by, unit in (("activity", "Bq"), ("heat", "W")):
             lines.append(f"  {by + ' (' + unit + ')':24s}" + "".join(f" {name[:20]:>20s}" for name in names)
-                         + "".join(f" {'ratio ' + str(k + 2):>9s}" for k in range(len(names) - 1)))
+                         + "".join(f" {ratio:>9s}" for ratio in _ratio_names(names)))
             for k, label in enumerate(first.labels):
                 values = [getattr(self.results[name], by)[k] for name in names]
                 lines.append(f"  {label:24s}" + "".join(f" {v:20.4e}" for v in values)
                              + "".join(f" {v/values[0]:9.4f}" if values[0] else f" {'-':>9s}" for v in values[1:]))
+        lines.append(f"  ratio: to {names[0]}")
         return "\n".join(lines)
+
+
+def _ratio_names(names: list) -> list:
+    return ["ratio"] if len(names) == 2 else [f"ratio {k + 2}" for k in range(len(names) - 1)]
 
 
 class _Text(str):

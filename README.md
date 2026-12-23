@@ -161,6 +161,11 @@ The script: [examples/python/fission_burst.py](examples/python/fission_burst.py)
 
 ## More
 
+- The documentation has [short examples](docs/examples.md) and a guide to the simple API:
+  [calculations](docs/guide/calculations.md), [nuclear data](docs/guide/library.md) and
+  [changes and comparisons](docs/guide/what-if.md).
+- [examples/python/tungsten_14mev.py](examples/python/tungsten_14mev.py) and
+  [examples/python/api_plots.py](examples/python/api_plots.py): the simple API, with plots.
 - [examples/python/tritium_decay.py](examples/python/tritium_decay.py): decay data made by hand, no data files.
 - [Neutron activation](#example) and [fission yields](#fission-yields) with the `nis` program.
 - [Change the nuclear data with the core functions](#change-the-nuclear-data-python-api), and solve irradiation and

@@ -26,7 +26,7 @@ def mini_library():
 
 def has_jeff4():
     folder = nis.data.data_folder()
-    return all(has_data(folder / f"jeff4.{ext}") for ext in ("dec", "reac", "nfy"))
+    return all(has_data(folder / f"jeff4.{ext}") for ext in ("dec", "reac", "nfy", "sfy"))
 
 
 class UnitsTest(unittest.TestCase):
@@ -177,6 +177,23 @@ class LibraryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             lib.reaction("Co59", "n,f")
 
+    def test_the_states_are_as_nis_uses_them(self):
+        """the rate of each product from Reaction is the rate in an irradiation"""
+        lib = mini_library()
+        ng = lib.reaction("Nb93", "n,g")
+        self.assertEqual(ng.products, ["Nb94", "Nb94m"])
+        branching = ng.branching("thermal")
+        self.assertAlmostEqual(sum(branching.values()), 1.0)
+        parts = [lib.reaction("Nb93", "n,g", state=s).average("thermal") for s in ng.states]
+        self.assertAlmostEqual(sum(parts), ng.average("thermal"), places=9)
+        n0, flux = 1e20, 1e6
+        atoms = nis.irradiate(nis.Material(atoms={"Nb93": n0}), spectrum="thermal", flux=flux, time=1e-3,
+                              library=lib)[0].atoms
+        for product, part in zip(ng.products, parts):
+            self.assertAlmostEqual(atoms[product]/(n0*flux*1e-3*1e-24)/part, 1.0, places=4)
+        with self.assertRaises(ValueError):
+            lib.reaction("Nb93", "n,g", state=5)
+
     def test_average_is_in_barns(self):
         lib = mini_library()
         lib.add_reaction("Al27", 37, [1.0, 1e6, 2e7], [2.0, 4.0])
@@ -281,6 +298,25 @@ class IrradiateTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             nis.irradiate(cobalt, spectrum="thermal", flux=1e12, time="1 d", library=lib).at("1 w")
 
+    def test_decay(self):
+        lib = mini_library()
+        co60 = nis.Material(atoms={"Co60": 1e20})
+        result = nis.decay(co60, ["1 y", "10 y"], library=lib)
+        self.assertEqual(result.labels, ["1 y", "10 y"])
+        lam = lib.nuclide("Co60").decay_constant
+        for snapshot, t in zip(result, (seconds("1 y"), seconds("10 y"))):
+            self.assertAlmostEqual(snapshot.atoms["Co60"]/(1e20*math.exp(-lam*t)), 1.0, places=9)
+            self.assertAlmostEqual(snapshot.time, t)
+        with self.assertRaises(ValueError):
+            nis.decay(co60, ["1 y", "1 d"], library=lib)
+
+    def test_the_sink_is_a_total(self):
+        lib = mini_library()
+        nb = nis.Material("Nb93", mass="1 g")
+        result = nis.irradiate(nb, spectrum="14 MeV", flux=1e12, time="1 d", cooling=["1 d"], library=lib)
+        self.assertNotIn("SINK", result[0].atoms)
+        self.assertGreaterEqual(result[1].sink, result[0].sink)
+
     def test_compare(self):
         lib = mini_library()
         changed = lib.copy("x2")
@@ -289,7 +325,7 @@ class IrradiateTest(unittest.TestCase):
                                  spectrum="thermal", flux=1e10, time="1 h", cooling=["1 d"])
         ratio = comparison["x2"].at("1 d").by_nuclide()["Co60"]/comparison["mini"].at("1 d").by_nuclide()["Co60"]
         self.assertAlmostEqual(ratio, 2.0, places=4)
-        self.assertIn("ratio 2", repr(comparison))
+        self.assertIn("ratio: to mini", repr(comparison))
         self.assertIn("Co60", repr(comparison.top(3)))
 
 
@@ -311,3 +347,12 @@ class Jeff4Test(unittest.TestCase):
         for nuclide in ("Th234", "U234", "Ra226", "Rn222", "Po210", "Pb206"):
             self.assertIn(nuclide, chain)
         self.assertEqual(chain.nuclides[-1], "Pb206")
+
+    def test_spontaneous_fission(self):
+        """Cf252 decay: 3 % spontaneous fission, the products come from the sfy part"""
+        cf = nis.Material(atoms={"Cf252": 1e20})
+        with_yields = nis.decay(cf, ["1 d"])[0]
+        without = nis.decay(cf, ["1 d"], library=nis.Library("jeff4", sf_yields=False))[0]
+        self.assertGreater(with_yields.by_nuclide("atoms").get("Cs137", 0.0), 0.0)
+        self.assertNotIn("Cs137", without.atoms)
+        self.assertGreater(without.sink, 0.0)

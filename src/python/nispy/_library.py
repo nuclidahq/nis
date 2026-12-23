@@ -95,8 +95,8 @@ def mode_name(rtyp: float) -> str:
 # the library
 
 _LOAD = {"decay": core.decay_data_from_file, "reactions": core.reaction_data_from_file,
-         "yields": core.fission_yields_from_file}
-_PART = {"decay": "decay", "reactions": "reactions", "yields": "nfy"}
+         "yields": core.fission_yields_from_file, "sf_yields": core.fission_yields_from_file}
+_PART = {"decay": "decay", "reactions": "reactions", "yields": "nfy", "sf_yields": "sfy"}
 # the data read from the files, shared by all the libraries that have not changed it
 _SHARED = {}
 _SHARED_MATS = {}
@@ -104,7 +104,8 @@ _SHARED_MATS = {}
 
 class Library:
     """
-    Nuclear data for NIS: decay data, neutron cross sections and fission yields.
+    Nuclear data for NIS: decay data, neutron cross sections, and fission yields (neutron induced: yields,
+    spontaneous: sf_yields).
 
         nis.Library("jeff4")                                    # JEFF-4.0, all its parts
         nis.Library(decay="endfbviii0", reactions="jeff4")      # the parts from different libraries
@@ -112,10 +113,11 @@ class Library:
 
     A library name is downloaded once (nis.data.download) and each file is read once, when it is first needed.
     The libraries: jeff4 (all the parts), jeff311 (decay data and yields), endfbvii1 and endfbviii0 (decay data).
-    reactions=False or yields=False leaves a part out.
+    reactions=False, yields=False or sf_yields=False leaves a part out.
     """
 
-    def __init__(self, name: str = None, *, decay=None, reactions=None, yields=None, title: str = None):
+    def __init__(self, name: str = None, *, decay=None, reactions=None, yields=None, sf_yields=None,
+                 title: str = None):
         if name is not None and name not in LIBRARIES:
             raise ValueError(f"no library {name!r}: the libraries are {', '.join(LIBRARIES)} "
                              "(or give the files: Library(decay='file.dec', reactions='file.reac'))")
@@ -124,6 +126,7 @@ class Library:
             "decay": decay if decay is not None else name,
             "reactions": reactions if reactions is not None else (name if "reactions" in parts else None),
             "yields": yields if yields is not None else (name if "nfy" in parts else None),
+            "sf_yields": sf_yields if sf_yields is not None else (name if "sfy" in parts else None),
         }
         for kind, source in self._sources.items():
             if source is False:
@@ -164,10 +167,14 @@ class Library:
     def has_yields(self) -> bool:
         return self._sources["yields"] is not None
 
+    @property
+    def has_sf_yields(self) -> bool:
+        return self._sources["sf_yields"] is not None
+
     # the data ------------------------------------------------------------------------------------------------
 
     def path(self, kind: str) -> Path:
-        """The file of a part ("decay", "reactions" or "yields"), downloaded if needed."""
+        """The file of a part ("decay", "reactions", "yields" or "sf_yields"), downloaded if needed."""
         source = self._sources[kind]
         if source is None:
             raise ValueError(f"{self.title} has no {kind} data")
@@ -205,8 +212,8 @@ class Library:
     def edit(self, kind: str, change) -> "Library":
         """
         Change the core data of a part with change(data): kind is "decay" (core.DecayData), "reactions"
-        (core.ReactionData) or "yields" (core.FissionYieldData). Only this library changes, and copy() makes the
-        change again in the copy. The methods of nuclide() and reaction() use this.
+        (core.ReactionData), "yields" or "sf_yields" (core.FissionYieldData). Only this library changes, and copy()
+        makes the change again in the copy. The methods of nuclide() and reaction() use this.
         """
         if kind not in _LOAD:
             raise ValueError(f"no part {kind!r}: the parts are {', '.join(_LOAD)}")
@@ -238,6 +245,10 @@ class Library:
         return store[key]
 
     def decay_mat(self):
+        """the decay matrix, with the spontaneous fission yields of the library if it has them"""
+        if self.has_sf_yields:
+            return self._matrix("decay_mat", ("decay", "sf_yields"), None,
+                                lambda: core.decay_mat(self._data("decay"), self._data("sf_yields")))
         return self._matrix("decay_mat", ("decay",), None, lambda: core.decay_mat(self._data("decay")))
 
     def energy_data(self):
@@ -278,10 +289,13 @@ class Library:
         """A neutron reaction: reaction("Fe56", "n,p"), reaction("Co59", 102), reaction("Ag109", "n,g", state=1)."""
         zai, mt = zai_of(nuclide), mt_of(reaction)
         found = Reaction(self, zai, mt, state)
-        if not found._cross_sections():
+        if not Reaction(self, zai, mt)._all():
             has = ", ".join(r.name for r in self.reactions(zai)) or "none"
-            raise ValueError(f"{name_of(zai)} has no ({MT_NAMES.get(mt, mt)}) in {self.title}"
-                             + (f" for state {state}" if state is not None else "") + f". It has: {has}")
+            raise ValueError(f"{name_of(zai)} has no ({MT_NAMES.get(mt, mt)}) in {self.title}. It has: {has}")
+        if state is not None and state not in found.states:
+            states = Reaction(self, zai, mt).states
+            raise ValueError(f"{found.name.rsplit(' state', 1)[0]} makes no final state {state} in {self.title}: "
+                             f"its states are {states}")
         return found
 
     def add_reaction(self, nuclide, reaction, energies, values, state: int = -1) -> "Reaction":
@@ -378,7 +392,8 @@ class Nuclide:
     def __repr__(self) -> str:
         if self.stable:
             return f"{self.name}: stable" + ("" if self.in_data else " (not in the decay data)")
-        modes = ", ".join(f"{b.mode} {100*b.branching:.4g} % -> {b.daughter or '-'}" for b in self.modes)
+        modes = ", ".join(f"{b.mode} {100*b.branching:.4g} % -> {b.daughter or '-'}" for b in self.modes) \
+            or "no decay modes (to the sink)"
         return f"{self.name}: half-life {format_time(self.half_life)}, {modes}"
 
 
@@ -432,7 +447,8 @@ class DecayChain:
                 last = k == len(links) - 1
                 seen = link.daughter in shown
                 shown.add(link.daughter)
-                lines.append(f"{prefix}{'└── ' if last else '├── '}{link.mode} {100*link.branching:.4g} % -> "
+                branch = "└── " if last else "├── "
+                lines.append(f"{prefix}{branch}{link.mode} {100*link.branching:.4g} % -> "
                              f"{label(link.daughter)}{' (see above)' if seen else ''}")
                 if not seen:
                     tree(link.daughter, prefix + ("    " if last else "│   "))
@@ -440,18 +456,78 @@ class DecayChain:
         return "\n".join(lines)
 
 
+_INELASTIC_MT, _ANYTHING_MT = 4, 5
+
+
+def _split(total: float, states: dict) -> dict:
+    """the rate of each final state, the same as split_rate_by_state of the core"""
+    states_sum = sum(states.values())
+    if states_sum <= 0:
+        return {0: total}
+    if 0 not in states and states_sum <= total:
+        split = dict(states)
+        split[0] = total - states_sum
+        return split
+    return {state: total*rate/states_sum for state, rate in states.items()}
+
+
 class Reaction:
     """
-    A neutron reaction of a nuclide in a library (all its final states, or one). The values are in barns, the
-    energies in eV. scale(), values = ... and remove() change the data of that library only.
+    A neutron reaction of a nuclide in a library, as NIS uses it: the values are in barns, the energies in eV.
+
+    The data of a reaction can have a total cross section and a cross section for each final state of the product
+    (MF=10). NIS uses the total, and the states only for the fractions. at(), average() and branching() give the
+    values that NIS uses. scale(), values = ... and remove() change the data of that library only.
     """
 
     def __init__(self, library: Library, zai: int, mt: int, state: int = None):
         self.library, self.zai, self.mt, self.state = library, zai, mt, state
 
     def _cross_sections(self, data=None) -> list:
+        """all the cross sections of the reaction in the data (of the state, if one is given)"""
         data = data if data is not None else self.library._data("reactions")
         return [xs for xs in data.find(self.zai, self.mt) if self.state is None or xs.final_state == self.state]
+
+    def _all(self) -> list:
+        return [xs for xs in self.library._data("reactions").find(self.zai, self.mt)]
+
+    def _used(self, xs) -> bool:
+        """if NIS uses this cross section for the rate (the others give only the fractions of the states)"""
+        if self.mt == _INELASTIC_MT:
+            return xs.final_state > 0
+        if self.mt == _ANYTHING_MT:
+            return xs.product_za > 0
+        return xs.final_state == -1
+
+    def _key(self, xs) -> int:
+        """the final state (or, for MT=5, the product ZAI) of a cross section"""
+        if self.mt == _ANYTHING_MT:
+            return xs.product_za*10 + max(xs.final_state, 0)
+        return xs.final_state
+
+    def _rates(self, value) -> dict:
+        """{state: rate} as NIS splits it, where value(xs) is the rate of one cross section"""
+        found = self._all()
+        if self.mt in (_INELASTIC_MT, _ANYTHING_MT):
+            rates = {}
+            for xs in found:
+                if self._used(xs):
+                    rates[self._key(xs)] = rates.get(self._key(xs), 0.0) + value(xs)
+            return rates
+        total = sum(value(xs) for xs in found if xs.final_state == -1)
+        states = {}
+        for xs in found:
+            if xs.final_state != -1:
+                states[xs.final_state] = states.get(xs.final_state, 0.0) + value(xs)
+        return _split(total, states)
+
+    def _pick(self, rates: dict) -> float:
+        if self.state is None:
+            return sum(rates.values())
+        if self.mt == _ANYTHING_MT:
+            # the state is a product ZAI (from states), or a final state
+            return sum(v for k, v in rates.items() if (k == self.state if self.state >= 10 else k % 10 == self.state))
+        return rates.get(self.state, 0.0)
 
     @property
     def name(self) -> str:
@@ -460,71 +536,103 @@ class Reaction:
 
     @property
     def states(self) -> list:
-        """the final states of the cross sections (-1: not split into states)"""
-        return [xs.final_state for xs in self._cross_sections()]
+        """the final states of the product that NIS makes (for MT=5: the product ZAIs)"""
+        return sorted(self._rates(lambda xs: 1.0))
+
+    def _product(self, state: int):
+        if self.mt == _ANYTHING_MT:
+            product = state
+        elif self.mt == _INELASTIC_MT:
+            product = self.zai - self.zai % 10 + state         # the isomer of the same nuclide
+        else:
+            try:
+                product, _ = core.reaction_products(self.zai, self.mt, max(state, 0))
+            except ValueError:
+                return None
+        if product not in tracked():
+            product -= product % 10        # NIS makes the ground state if it does not follow the isomer
+        return name_of(product) if product in tracked() else None
 
     @property
     def products(self) -> list:
-        """the product nuclide of each final state (None if the reaction has more than one product, e.g. MT=5)"""
-        result = []
-        for xs in self._cross_sections():
-            try:
-                product, _ = core.reaction_products(self.zai, self.mt, max(xs.final_state, 0))
-                result.append(name_of(product) if product in tracked() else None)
-            except ValueError:
-                result.append(None)
-        return result
+        """the product nuclide of each state (None if NIS does not follow it: it goes to the sink)"""
+        return [self._product(state) for state in self.states]
 
     def _one(self):
-        found = self._cross_sections()
+        """the cross section that values and energies give: the total, or the one of the state"""
+        found = [xs for xs in self._cross_sections() if self.state is not None or self._used(xs)]
         if len(found) != 1:
-            raise ValueError(f"{self.name} has {len(found)} cross sections (final states {self.states}): "
-                             "give the state, e.g. lib.reaction(nuclide, reaction, state=0)")
+            raise ValueError(f"{self.name} has {len(found)} cross sections here (final states "
+                             f"{[xs.final_state for xs in self._all()]}): give the state, "
+                             "e.g. lib.reaction(nuclide, reaction, state=0)")
         return found[0]
 
     @property
     def energies(self) -> np.ndarray:
+        """the energies of the values (eV): the group bounds"""
         return np.asarray(self._one().energies)
 
     @property
     def values(self) -> np.ndarray:
+        """the cross section (b) at each energy: values[g] is for the group from energies[g] to energies[g+1], the
+        last value is not used. It is the total, or the cross section of the state (MF=10, for the fraction)."""
         return np.asarray(self._one().values)
 
     @values.setter
     def values(self, values):
-        if len(self._cross_sections()) != 1:
-            self._one()
+        target = self._one()
         values = [float(v) for v in values]
-        zai, mt, state = self.zai, self.mt, self.state
+        if len(values) not in (len(target.values), len(target.values) - 1):
+            raise ValueError(f"{len(values)} values for a cross section with {len(target.values) - 1} groups")
+        values += [0.0]*(len(target.values) - len(values))
+        zai, mt, state, used = self.zai, self.mt, target.final_state, self._used(target)
+        key = self._key(target)
 
         def change(data):
-            for xs in Reaction(None, zai, mt, state)._cross_sections(data):
-                if len(values) not in (len(xs.values), len(xs.values) - 1):
-                    raise ValueError(f"{len(values)} values for a cross section with {len(xs.values) - 1} groups")
-                xs.values = values + [0.0]*(len(xs.values) - len(values))
+            reaction = Reaction(None, zai, mt)
+            for xs in data.find(zai, mt):
+                if xs.final_state == state and reaction._used(xs) == used and reaction._key(xs) == key:
+                    xs.values = values
         self.library.edit("reactions", change)
 
     def at(self, energy: float) -> float:
-        """the cross section in barns at an energy in eV (the value of its group), all the states together"""
-        total = 0.0
-        for xs in self._cross_sections():
-            e, v = np.asarray(xs.energies), np.asarray(xs.values)
+        """the cross section (b) at an energy (eV) that NIS uses: the total, or the part of the state"""
+        def value(xs):
+            e = np.asarray(xs.energies)
             k = int(np.searchsorted(e, energy, side="right")) - 1
-            if 0 <= k < len(e) - 1:       # the value of a group is the value at its lower bound
-                total += v[k]
-        return total
+            return float(xs.values[k]) if 0 <= k < len(e) - 1 else 0.0
+        return self._pick(self._rates(value))
 
     def average(self, spectrum) -> float:
-        """the cross section in barns averaged over a spectrum (see nis.spectrum), all the states together"""
+        """the cross section (b) averaged over a spectrum (see nis.spectrum): the total, or the part of the state"""
         from ._inventory import spectrum as make_spectrum
         s = make_spectrum(spectrum)
         total = float(np.sum(s.y))
-        # the core gives the sum of flux times cross section, in cm2
-        return sum(core.collapse_cross_section(s, list(xs.energies), list(xs.values))
-                   for xs in self._cross_sections())/total/1e-24
+        # the core gives the sum of the flux times the cross section, in cm2
+        return self._pick(self._rates(
+            lambda xs: core.collapse_cross_section(s, list(xs.energies), list(xs.values))/total/1e-24))
+
+    def branching(self, spectrum) -> dict:
+        """{product: fraction} in a spectrum, for example the fraction of Ag110m from Ag109(n,g)"""
+        reaction = Reaction(self.library, self.zai, self.mt)
+        rates = reaction._rates(lambda xs: reaction._collapse(xs, spectrum))
+        total = sum(rates.values())
+        result = {}
+        for state, rate in sorted(rates.items()):
+            product = reaction._product(state) or "SINK"
+            result[product] = result.get(product, 0.0) + (rate/total if total > 0 else 0.0)
+        return result
+
+    def _collapse(self, xs, spectrum):
+        from ._inventory import spectrum as make_spectrum
+        s = make_spectrum(spectrum)
+        return core.collapse_cross_section(s, list(xs.energies), list(xs.values))
 
     def scale(self, factor: float) -> "Reaction":
-        """multiply the cross section by a factor (all the states, or the state of this reaction)"""
+        """
+        Multiply the reaction by a factor: all its cross sections, so the fractions of the states stay the same.
+        With a state, only the cross section of that state: this changes the fractions.
+        """
         zai, mt, state, factor = self.zai, self.mt, self.state, float(factor)
 
         def change(data):
@@ -539,21 +647,31 @@ class Reaction:
         self.library.edit("reactions", lambda data: data.remove_reactions(zai, mt))
 
     def plot(self, ax=None, **kwargs):
-        """the cross section against energy, on log-log axes (needs matplotlib)"""
+        """the cross sections against energy, on log-log axes (needs matplotlib)"""
         import matplotlib.pyplot as plt
         ax = ax or plt.subplots(figsize=(7, 4))[1]
-        for xs, product in zip(self._cross_sections(), self.products):
-            label = f"{self.name} -> {product}" if product else self.name
+        for xs in self._cross_sections():
+            if xs.final_state == -1 or not self._used(xs) and self.mt in (_INELASTIC_MT, _ANYTHING_MT):
+                label = f"{self.name}, total"
+            else:
+                label = f"{self.name} -> {self._product(self._key(xs)) or 'sink'}"
             ax.step(np.asarray(xs.energies), np.asarray(xs.values), where="post", label=label, **kwargs)
         ax.set_xscale("log")
         ax.set_yscale("log")
         ax.set_xlabel("Neutron energy (eV)")
         ax.set_ylabel("Cross section (b)")
         ax.set_title(self.library.title)
+        ax.grid(True, which="major", alpha=0.3)
         ax.legend()
+        ax.figure.tight_layout()
         return ax
 
     def __repr__(self) -> str:
-        products = list(dict.fromkeys(p or "several" for p in self.products))
+        if self.state is not None:
+            products = [self._product(self.state) or "sink"]
+        else:
+            products = list(dict.fromkeys(p or "sink" for p in self.products))
+        if len(products) > 4:
+            products = products[:3] + [f"... ({len(products)} products)"]
         return f"{self.name} -> {', '.join(products)}: {self.at(1.41e7):.4g} b at 14.1 MeV, " \
                f"{self.at(0.0253):.4g} b at 0.0253 eV ({self.library.title})"
