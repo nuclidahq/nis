@@ -17,8 +17,8 @@ RELEASE_URL = "https://github.com/nuclidahq/nis/releases/download/{tag}/{name}"
 SUMS = "SHA256SUMS"
 
 _SUFFIX = {"decay": "dec", "nfy": "nfy", "sfy": "sfy", "reactions": "reac"}
-# the parts that download() gets if no parts are given: not the cross sections, as they are big
-_DEFAULT = ("decay", "nfy", "sfy")
+# the parts that download() gets with source="original" if no parts are given: the cross sections need rustjoy
+_ORIGINAL = ("decay", "nfy", "sfy")
 
 
 def _has(lib, part: str) -> bool:
@@ -103,7 +103,8 @@ def download(library: str = "jeff4", parts=None, folder=None, force: bool = Fals
              (ENDF/B-VIII.0). The ENDF/B libraries have only the decay data.
     parts:   a list of "decay" (the decay data), "nfy" (the neutron induced fission yields), "sfy" (the
              spontaneous fission yields) and "reactions" (the neutron cross sections in 1102 groups, JEFF-4.0
-             only, a big file). None: the decay data and the fission yields of the library.
+             only, 106 MB to download and 900 MB on disk). None: all the files of the library (with
+             source="original": all but the reactions).
     folder:  where the files go. None: data_folder().
     force:   download the files again, also if they are there.
     source:  "release": the NIS data files of the NIS data release on GitHub, made from the files of the
@@ -115,7 +116,9 @@ def download(library: str = "jeff4", parts=None, folder=None, force: bool = Fals
     A file that is there is not downloaded again. Each download is checked (SHA-256 or MD5).
     """
     lib = libraries.get(library)
-    parts = list(parts) if parts is not None else [p for p in _DEFAULT if _has(lib, p)]
+    if parts is None:
+        parts = [p for p in _parts(lib) if source != "original" or p in _ORIGINAL]
+    parts = list(parts)
     for part in parts:
         if part not in _SUFFIX:
             raise ValueError(f"no part '{part}', the parts are: {', '.join(_SUFFIX)}")

@@ -509,6 +509,25 @@ class CommandLineTests(unittest.TestCase):
 class DownloadTests(unittest.TestCase):
     """fetch.download continues a stopped download with a range request."""
 
+    def test_progress_in_a_log(self) -> None:
+        import io
+        from nisdata import fetch
+
+        # a small file comes in one part: one line in a log, not the same 100% line twice
+        log = io.StringIO()
+        progress = fetch.Progress(1000, stream=log)
+        progress.add(1000)
+        progress.end()
+        self.assertEqual(log.getvalue().count("\n"), 1, log.getvalue())
+        self.assertIn("100.0%", log.getvalue())
+        # a part that is not shown yet is shown at the end
+        log = io.StringIO()
+        progress = fetch.Progress(1000, stream=log)
+        progress.add(500)
+        progress.add(500)
+        progress.end()
+        self.assertEqual(log.getvalue().splitlines()[-1].split()[1], "100.0%", log.getvalue())
+
     def test_continue_after_a_drop(self) -> None:
         import http.server
         import threading

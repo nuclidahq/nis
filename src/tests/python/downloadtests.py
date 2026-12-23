@@ -137,8 +137,16 @@ class ReleaseDownloadTests(unittest.TestCase):
         # the xz downloads are removed, only the NIS files stay
         self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["test.dec", "test.reac"])
 
-    def test_the_default_parts_have_no_reactions(self) -> None:
-        self.assertEqual(list(nis.data.download("test", folder=self.folder)), ["decay"])
+    def test_the_default_parts(self) -> None:
+        # all the files of the library, the cross sections too
+        self.assertEqual(list(nis.data.download("test", folder=self.folder)), ["decay", "reactions"])
+
+    def test_the_default_parts_of_the_original_files(self) -> None:
+        # the cross sections need rustjoy, so they are not in the default of source="original"
+        with mock.patch("nispy._data._from_original", side_effect=lambda lib, part, target: target) as made:
+            files = nis.data.download("test", folder=self.folder, source="original")
+        self.assertEqual(list(files), ["decay"])
+        self.assertEqual(made.call_count, 1)
 
     def test_a_bad_download(self) -> None:
         self.files["test.dec.xz"] = lzma.compress(b"changed")

@@ -29,7 +29,7 @@ YEAR = 365.25*24*3600
 MEV = 1.602176634e-13   # J
 
 # the data
-files = nis.data.download("jeff4")
+files = nis.data.download("jeff4", parts=["decay", "nfy"])
 decay_data = core.decay_data_from_file(files["decay"])
 decay_mat = core.decay_mat(decay_data)
 energy_data = core.decay_energy_data(decay_data)
