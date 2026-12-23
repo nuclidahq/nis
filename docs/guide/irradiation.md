@@ -36,8 +36,14 @@ A `Spectrum` with an incorrect number of values gives a `ValueError`.
 reaction_mat = core.reaction_mat(reaction_data, spectrum)
 ```
 
-The matrix has the rate of each reaction (1/s) for this spectrum. Make it again only if the shape of the spectrum
-changes. For a different flux, you do not make it again.
+The matrix has the rate of each reaction (1/s) for this spectrum. For a different flux of a step, you do not make it
+again.
+
+:::{warning}
+Make the matrix again each time that you change the spectrum, also if only its total changes. `compute_steps` uses the
+total of `model.spectrum` to scale the matrix. If the matrix is from a different spectrum, the result is incorrect, and
+there is no error.
+:::
 
 ## The steps
 

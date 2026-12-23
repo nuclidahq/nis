@@ -93,6 +93,6 @@ By default, `nis` does not check the input. Use `--validate` for a new input. Th
 |---|---|
 | 0 | the run is done |
 | 1 | the run failed |
-| 2 | the input has an error |
+| 2 | the input has an error, or a warning with `--strict` |
 
 An error in the options gives a different code, that is not 0.

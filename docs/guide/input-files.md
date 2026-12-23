@@ -44,7 +44,7 @@ spectrum
 - There is one `dt` line for each step: the length in s, then the flux in n/m²/s. The flux is optional.
 - `spectrum` has two lines: the group bounds, then the values. Each must be on one line.
 - A line that starts with `#` is a comment.
-- A block ends at an empty line or at a comment. Do not put them in a block.
+- A block ends at an empty line, at a line with only spaces, or at a comment. Do not put them in a block.
 - The indent of the lines in a block is optional.
 - The text format has no threshold.
 
