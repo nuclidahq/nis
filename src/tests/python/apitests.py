@@ -1,0 +1,313 @@
+"""
+Tests of the simple API: nis.Material, nis.spectrum, nis.irradiate, nis.compare and nis.Library.
+
+Most tests use the small data in src/tests/resources/mini (Al27, Co59, Nb93), so they run in CI. The tests with
+the JEFF-4.0 data run only if it is downloaded (nis.data.download("jeff4"), or set NIS_DATA to its folder).
+"""
+
+import math
+import unittest
+
+import numpy as np
+
+import nispy as nis
+from nispy._abundances import ABUNDANCES, ISOTOPE_MASSES
+from nispy._units import format_time, grams, seconds
+
+from .testdata import ROOT, has_data
+
+MINI_DIR = ROOT / "src" / "tests" / "resources" / "mini"
+AVOGADRO = 6.02214076e23
+
+
+def mini_library():
+    return nis.Library(decay=str(MINI_DIR / "decay.dec"), reactions=str(MINI_DIR / "reactions.reac"), title="mini")
+
+
+def has_jeff4():
+    folder = nis.data.data_folder()
+    return all(has_data(folder / f"jeff4.{ext}") for ext in ("dec", "reac", "nfy"))
+
+
+class UnitsTest(unittest.TestCase):
+
+    def test_times(self):
+        self.assertEqual(seconds(5), 5.0)
+        self.assertEqual(seconds("1 h"), 3600.0)
+        self.assertEqual(seconds("2d"), 172800.0)
+        self.assertEqual(seconds("1 y"), 365.25*86400)
+        self.assertEqual(seconds("1.5e3 s"), 1500.0)
+        self.assertAlmostEqual(seconds("10 µs"), 1e-5)
+        for bad in ("-1 s", "1 parsec", "h", float("nan")):
+            with self.assertRaises(ValueError):
+                seconds(bad)
+
+    def test_masses(self):
+        self.assertEqual(grams("1 kg"), 1000.0)
+        self.assertEqual(grams("5 mg"), 5e-3)
+        self.assertEqual(grams(2), 2.0)
+        with self.assertRaises(ValueError):
+            grams("1 lb")
+
+    def test_format_time(self):
+        self.assertEqual(format_time(3600), "1 h")
+        self.assertEqual(format_time(float("inf")), "stable")
+
+
+class MaterialTest(unittest.TestCase):
+
+    def test_the_abundances_sum_to_one(self):
+        for element, isotopes in ABUNDANCES.items():
+            self.assertAlmostEqual(sum(isotopes.values()), 1.0, delta=1e-5, msg=element)     # 6 digits
+            for nuclide in isotopes:
+                self.assertIn(nuclide, ISOTOPE_MASSES)
+
+    def test_natural_tungsten(self):
+        w = nis.Material("W", mass="1 kg")
+        molar = sum(f*ISOTOPE_MASSES[n] for n, f in ABUNDANCES["W"].items())
+        self.assertAlmostEqual(molar, 183.84, places=2)
+        self.assertAlmostEqual(sum(w.atoms.values()), 1000/molar*AVOGADRO, delta=1e15)
+        self.assertAlmostEqual(w.atoms["W184"]/sum(w.atoms.values()), ABUNDANCES["W"]["W184"])
+        self.assertAlmostEqual(w.mass, 1000.0)
+
+    def test_mass_fractions(self):
+        m = nis.Material({"Co59": 1, "Al27": 3}, mass="4 g")
+        self.assertAlmostEqual(m.atoms["Co59"]*ISOTOPE_MASSES["Co59"]/AVOGADRO, 1.0)
+        self.assertAlmostEqual(m.atoms["Al27"]*ISOTOPE_MASSES["Al27"]/AVOGADRO, 3.0)
+
+    def test_atom_fractions(self):
+        m = nis.Material({"Li6": 0.9, "Li7": 0.1}, mass="10 g", fractions="atom")
+        self.assertAlmostEqual(m.atoms["Li6"]/m.atoms["Li7"], 9.0)
+        mass = sum(n*ISOTOPE_MASSES[k] for k, n in m.atoms.items())/AVOGADRO
+        self.assertAlmostEqual(mass, 10.0)
+
+    def test_atoms(self):
+        m = nis.Material(atoms={"co59": 1e20})
+        self.assertEqual(m.atoms, {"Co59": 1e20})
+
+    def test_bad_input(self):
+        with self.assertRaises(ValueError):
+            nis.Material("W")
+        with self.assertRaises(ValueError):
+            nis.Material("Xx", mass="1 g")
+        with self.assertRaises(ValueError):
+            nis.Material({"W": -1}, mass="1 g")
+
+
+class SpectrumTest(unittest.TestCase):
+
+    def test_one_energy(self):
+        s = nis.spectrum("14 MeV")
+        self.assertEqual(len(s.y), 1)
+        self.assertAlmostEqual(math.sqrt(s.x[0]*s.x[1]), 14e6, delta=1e3)
+        self.assertAlmostEqual(math.sqrt(nis.spectrum("dt").x[0]*nis.spectrum("dt").x[1]), 14.1e6, delta=1e3)
+
+    def test_shapes(self):
+        for kind in ("thermal", "fission"):
+            s = nis.spectrum(kind)
+            self.assertAlmostEqual(sum(s.y), 1.0)
+            self.assertEqual(len(s.x), len(s.y) + 1)
+        thermal, fission = nis.spectrum("thermal"), nis.spectrum("fission")
+        peak = lambda s: s.x[int(np.argmax(np.asarray(s.y)/np.diff(np.log(s.x))))]
+        self.assertLess(peak(thermal), 0.1)
+        self.assertGreater(peak(fission), 1e5)
+
+    def test_groups(self):
+        s = nis.spectrum([1.0, 10.0, 100.0], [1.0, 2.0])
+        self.assertEqual(list(s.y), [1.0, 2.0])
+        with self.assertRaises(ValueError):
+            nis.spectrum("very fast")
+
+
+class NamesTest(unittest.TestCase):
+
+    def test_nuclide_names(self):
+        from nispy._library import mt_of, zai_of
+        self.assertEqual(zai_of("Co60"), 270600)
+        self.assertEqual(zai_of("co-60"), 270600)
+        self.assertEqual(zai_of("U 238"), 922380)
+        self.assertEqual(zai_of("Am242m"), 952421)
+        self.assertEqual(zai_of(270600), 270600)
+        for bad in ("Xx99", "Co", "Co600", "Co60z"):
+            with self.assertRaises(ValueError):
+                zai_of(bad)
+        self.assertEqual(mt_of("n,g"), 102)
+        self.assertEqual(mt_of("(n,gamma)"), 102)
+        self.assertEqual(mt_of("n, 2n"), 16)
+        self.assertEqual(mt_of(103), 103)
+        with self.assertRaises(ValueError):
+            mt_of("n,banana")
+
+
+class LibraryTest(unittest.TestCase):
+
+    def test_bad_library(self):
+        with self.assertRaises(ValueError):
+            nis.Library("jeff99")
+        with self.assertRaises(ValueError):
+            nis.Library(decay="jeff311", reactions="jeff311")     # jeff311 has no cross sections
+        with self.assertRaises(FileNotFoundError):
+            nis.Library(decay="no/such/file.dec").path("decay")
+
+    def test_nuclide(self):
+        lib = mini_library()
+        co60 = lib.nuclide("Co60")
+        self.assertAlmostEqual(co60.half_life/(365.25*86400), 5.27, places=2)
+        self.assertAlmostEqual(co60.decay_constant, math.log(2)/co60.half_life, delta=1e-15)
+        self.assertEqual([(b.mode, b.daughter) for b in co60.modes], [("β-", "Ni60")])
+        self.assertTrue(lib.nuclide("Co59").stable)
+        self.assertEqual(lib.nuclide("Co59").half_life, float("inf"))
+        self.assertIn("Co60: half-life", repr(co60))
+
+    def test_decay_chain(self):
+        chain = mini_library().decay_chain("Co60")
+        self.assertEqual(chain.nuclides, ["Co60", "Ni60"])
+        self.assertEqual(len(chain.links), 1)
+        self.assertIn("Ni60", chain)
+        self.assertIn("└── β- 100 % -> Ni60", repr(chain))
+
+    def test_reactions(self):
+        lib = mini_library()
+        names = [r.name for r in lib.reactions("Co59")]
+        self.assertIn("Co59(n,g)", names)
+        ng = lib.reaction("Co59", "n,g")
+        self.assertIn("Co60", ng.products)
+        self.assertGreater(ng.at(0.0253), 10.0)                 # 37 b at thermal energy
+        self.assertAlmostEqual(ng.average("thermal"), ng.average(nis.spectrum("thermal")))
+        with self.assertRaises(ValueError):
+            lib.reaction("Co59", "n,f")
+
+    def test_average_is_in_barns(self):
+        lib = mini_library()
+        lib.add_reaction("Al27", 37, [1.0, 1e6, 2e7], [2.0, 4.0])
+        reaction = lib.reaction("Al27", "n,4n")
+        self.assertAlmostEqual(reaction.average(nis.spectrum([1e6, 2e7], [5.0])), 4.0)
+        self.assertAlmostEqual(reaction.average(nis.spectrum([1.0, 1e6, 2e7], [1.0, 3.0])), 3.5)
+        self.assertEqual(reaction.at(5e5), 2.0)
+        self.assertEqual(reaction.at(3e7), 0.0)
+        with self.assertRaises(ValueError):
+            lib.add_reaction("Al27", 37, [1.0, 2e7], [1.0])
+
+    def test_a_change_stays_in_its_library(self):
+        lib = mini_library()
+        before = lib.reaction("Co59", "n,g").at(0.0253)
+        changed = lib.copy("Co59(n,g) x2")
+        changed.reaction("Co59", "n,g").scale(2)
+        self.assertAlmostEqual(changed.reaction("Co59", "n,g").at(0.0253), 2*before, places=4)
+        self.assertEqual(lib.reaction("Co59", "n,g").at(0.0253), before)
+        # a new library of the same files has the data of the files
+        self.assertEqual(mini_library().reaction("Co59", "n,g").at(0.0253), before)
+        # a copy of the copy has the change too, and a new change only there
+        again = changed.copy()
+        again.reaction("Co59", "n,g").scale(0.5)
+        self.assertAlmostEqual(again.reaction("Co59", "n,g").at(0.0253), before, places=4)
+        self.assertAlmostEqual(changed.reaction("Co59", "n,g").at(0.0253), 2*before, places=4)
+
+    def test_change_the_half_life(self):
+        lib, changed = mini_library(), mini_library()
+        changed.nuclide("Co60").half_life = "1 y"
+        self.assertEqual(changed.nuclide("Co60").half_life, seconds("1 y"))
+        self.assertAlmostEqual(changed.nuclide("Co60").decay_constant, math.log(2)/seconds("1 y"))
+        self.assertAlmostEqual(lib.nuclide("Co60").half_life/seconds("1 y"), 5.27, places=2)
+        co60 = nis.Material(atoms={"Co60": 1e20})
+        a = nis.irradiate(co60, library=lib, schedule=nis.Schedule().cool("1 s"))
+        b = nis.irradiate(co60, library=changed, schedule=nis.Schedule().cool("1 s"))
+        self.assertAlmostEqual(b.activity[0]/a.activity[0], lib.nuclide("Co60").half_life/seconds("1 y"),
+                               places=3)
+
+    def test_remove_and_set_values(self):
+        lib = mini_library()
+        ng = lib.reaction("Co59", "n,g")
+        n = len(ng.values)
+        ng.values = np.ones(n - 1)
+        self.assertEqual(lib.reaction("Co59", "n,g").at(0.0253), 1.0)
+        with self.assertRaises(ValueError):
+            ng.values = [1.0, 2.0]
+        lib.reaction("Co59", "n,g").remove()
+        self.assertNotIn("Co59(n,g)", [r.name for r in lib.reactions("Co59")])
+        self.assertIn("Co59(n,g)", [r.name for r in mini_library().reactions("Co59")])
+
+
+class IrradiateTest(unittest.TestCase):
+
+    def test_cobalt(self):
+        """the Co60 from Co59(n,g) in a thermal flux, against the rate equation"""
+        lib = mini_library()
+        cobalt = nis.Material("Co59", mass="1 g")
+        flux, t = 1e12, seconds("1 d")
+        result = nis.irradiate(cobalt, spectrum="thermal", flux=flux, time=t, cooling=["1 y"], library=lib)
+        self.assertEqual(result.labels, ["end of irradiation", "1 y"])
+        sigma = lib.reaction("Co59", "n,g").average("thermal")*1e-24                    # cm2
+        lam = lib.nuclide("Co60").decay_constant
+        n59 = cobalt.atoms["Co59"]
+        expected = n59*sigma*flux*(1 - math.exp(-lam*t))                                  # Bq, Co59 burn-up is small
+        co60 = result.at("end of irradiation").by_nuclide("activity")["Co60"]
+        self.assertAlmostEqual(co60/expected, 1.0, places=3)
+        self.assertAlmostEqual(result.at("1 y").by_nuclide()["Co60"]/co60, math.exp(-lam*seconds("1 y")), places=6)
+        self.assertGreater(result.heat[0], 0)
+        self.assertEqual(result.top(1)[0].nuclide, "Co60")
+        self.assertIn("Co60", repr(result))
+
+    def test_the_activity_is_the_core_activity(self):
+        lib = mini_library()
+        result = nis.irradiate(nis.Material("Al", mass="1 g"), spectrum="14 MeV", flux=1e10, time="1 h",
+                               cooling=["10 min"], library=lib)
+        for snapshot in result:
+            vector = nis.core.vector_from_inventory(snapshot.atoms)
+            self.assertAlmostEqual(snapshot.activity/nis.core.compute_activity(lib.energy_data(), vector), 1.0,
+                                   places=10)
+            self.assertAlmostEqual(snapshot.heat/nis.core.compute_decay_heat(lib.energy_data(), vector).total,
+                                   1.0, places=10)
+
+    def test_schedule(self):
+        lib = mini_library()
+        cobalt = nis.Material("Co59", mass="1 g")
+        one = nis.irradiate(cobalt, spectrum="thermal", flux=1e12, time="2 d", library=lib)
+        two = nis.irradiate(cobalt, spectrum="thermal", library=lib,
+                            schedule=nis.Schedule().irradiate("1 d", flux=1e12).irradiate("1 d", flux=1e12))
+        self.assertAlmostEqual(two.activity[-1]/one.activity[-1], 1.0, places=8)
+        self.assertEqual(len(two), 2)
+
+    def test_bad_input(self):
+        lib = mini_library()
+        cobalt = nis.Material("Co59", mass="1 g")
+        with self.assertRaises(ValueError):
+            nis.irradiate(cobalt, spectrum="thermal", flux=1e12, time="1 d", cooling=["1 d", "1 h"], library=lib)
+        with self.assertRaises(ValueError):
+            nis.irradiate(cobalt, spectrum="thermal", flux=-1, time="1 d", library=lib)
+        with self.assertRaises(ValueError):
+            nis.irradiate(cobalt, spectrum="thermal", flux=1e12, time="1 d", library=nis.Library(
+                decay=str(MINI_DIR / "decay.dec")))
+        with self.assertRaises(KeyError):
+            nis.irradiate(cobalt, spectrum="thermal", flux=1e12, time="1 d", library=lib).at("1 w")
+
+    def test_compare(self):
+        lib = mini_library()
+        changed = lib.copy("x2")
+        changed.reaction("Co59", "n,g").scale(2)
+        comparison = nis.compare(nis.Material("Co59", mass="1 g"), {"mini": lib, "x2": changed},
+                                 spectrum="thermal", flux=1e10, time="1 h", cooling=["1 d"])
+        ratio = comparison["x2"].at("1 d").by_nuclide()["Co60"]/comparison["mini"].at("1 d").by_nuclide()["Co60"]
+        self.assertAlmostEqual(ratio, 2.0, places=4)
+        self.assertIn("ratio 2", repr(comparison))
+        self.assertIn("Co60", repr(comparison.top(3)))
+
+
+@unittest.skipUnless(has_jeff4(), "needs the JEFF-4.0 data: nis.data.download('jeff4')")
+class Jeff4Test(unittest.TestCase):
+
+    def test_tungsten(self):
+        """the same as the core functions, examples/python: 1 kg W, 14 MeV, 1e14 n/cm2/s, 1 y"""
+        w = nis.Material("W", mass="1 kg")
+        result = nis.irradiate(w, spectrum=nis.spectrum([1.40e7, 1.42e7], [1.0]), flux=1e14, time="1 y",
+                               cooling=["1 y"])
+        self.assertAlmostEqual(result.activity[0]/4.7712e14, 1.0, places=3)
+        self.assertAlmostEqual(result.heat[0]/10.755, 1.0, places=3)
+        self.assertEqual(result.top(1, at=0)[0].nuclide, "W185")
+        self.assertEqual(result.at("1 y").top(1)[0].nuclide, "W181")
+
+    def test_uranium_chain(self):
+        chain = nis.Library("jeff4").decay_chain("U238", min_branching=0.01)
+        for nuclide in ("Th234", "U234", "Ra226", "Rn222", "Po210", "Pb206"):
+            self.assertIn(nuclide, chain)
+        self.assertEqual(chain.nuclides[-1], "Pb206")

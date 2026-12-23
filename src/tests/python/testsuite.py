@@ -20,6 +20,7 @@ from .nisprogramtests import *
 from .minidatatests import *
 from .downloadtests import *
 from .paritytests import *
+from .apitests import *
 
 
 def main():
