@@ -199,7 +199,7 @@ lib = nis.Library("jeff4")
 for reaction in lib.reactions("Ni58"):
     sigma = reaction.average("14 MeV")
     if sigma > 0.01:
-        print(f"{reaction.name:14s} -> {', '.join(p or 'sink' for p in reaction.products):14s} {sigma:.4f} b")
+        print(f"{reaction.name:14s} -> {', '.join(reaction.products):14s} {sigma:.4f} b")
 ```
 
 ```text

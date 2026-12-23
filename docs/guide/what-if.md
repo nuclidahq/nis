@@ -44,7 +44,7 @@ test = lib.copy("my test")       # the title is the name in the results
 
 | Change | Code |
 |---|---|
-| multiply by a factor | `lib.reaction("W182", "n,2n").scale(1.1)` |
+| multiply by a factor (0 or more) | `lib.reaction("W182", "n,2n").scale(1.1)` |
 | multiply one final state only | `lib.reaction("Ag109", "n,g", state=1).scale(1.2)` |
 | give new values | `lib.reaction("Fe56", "n,p").values = new_values` |
 | remove the reaction | `lib.reaction("Fe56", "n,p").remove()` |
@@ -67,13 +67,14 @@ print(lib.reaction("Co59", "n,g").at(0.0253), changed.reaction("Co59", "n,g").at
 
 ### New values
 
-Set `values` to change the value of each group. The energies stay the same. Give one value for each group (the
-length of `energies` minus 1), or the same length as `values`.
+Set `values` to change the value of each group. The energies stay the same. `values` has one value for each group:
+`values[g]` is for the group from `energies[g]` to `energies[g + 1]`, so there is one more energy than values.
+The values must be 0 or more.
 
 ```python
 reaction = test.reaction("Fe56", "n,p")
 values = reaction.values.copy()
-values[reaction.energies[:len(values)] > 1.5e7] = 0.0      # no (n,p) above 15 MeV
+values[reaction.energies[:-1] >= 1.5e7] = 0.0      # no (n,p) in the groups from 15 MeV
 reaction.values = values
 ```
 
@@ -232,6 +233,15 @@ print(comparison.top(4, at="10 y"))
 A nuclide that one library does not make has `-` in its column.
 
 ### The results of one library
+
+The table is a list of rows: `row.nuclide`, `row.values` (a value for each library, or `None`) and `row.ratios`
+(the ratio to the first library, for each other library):
+
+```python
+table = comparison.top(4, at="10 y")
+for row in table:
+    print(row.nuclide, row.ratios["ENDF/B-VIII.0 decay"])
+```
 
 `comparison["JEFF-4.0"]` is the {py:class}`~nispy.Result` of that library, with all its methods:
 

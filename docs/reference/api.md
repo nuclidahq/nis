@@ -27,7 +27,9 @@ Irradiate a material, then let it cool. Give `spectrum`, `flux` and `time` for o
 :param cooling: the cooling times, from the end of the irradiation.
 :param library: the nuclear data.
 :param schedule: the steps, in place of `flux`, `time` and `cooling`.
-:raises ValueError: if a value is missing or not correct.
+:raises ValueError: if a value is missing or not correct, or if `flux`, `time` or `cooling` are given with a
+  `schedule`.
+:raises TypeError: if `material` is not a {py:class}`Material`.
 ::::
 
 ::::{py:function} decay(material: Material, times, *, library="jeff4") -> Result
@@ -113,7 +115,7 @@ The steps: `Step(dt, flux, spectrum, label)`.
 
 ::::{py:class} Result
 The results of a calculation: one {py:class}`Snapshot` for each time. `print(result)` gives a table.
-`len(result)`, `result[i]` and `for snapshot in result` work as for a list.
+`len(result)`, `result[i]` (by index) and `for snapshot in result` work as for a list.
 
 :::{py:attribute} labels
 :type: list[str]
@@ -140,13 +142,15 @@ The total decay heat (W) at each time.
 :::
 
 :::{py:method} at(when) -> Snapshot
-One snapshot: by its index (`-1`), its label (`"end of irradiation"`), or its cooling time (`"1 d"`, `"24 h"`).
+One snapshot: by its label (`"end of irradiation"`, `"1 d"`), or by a time (`"24 h"`, or `86400` seconds). A time is
+the cooling time, else the time from the start. A number is seconds, not an index: use `result[i]` for an index.
 
 :raises KeyError: if there is no such snapshot.
 :::
 
-:::{py:method} top(n: int = 10, by: str = "activity", at=-1) -> Table
-The `n` main nuclides at one time. `by` is `"activity"`, `"heat"` or `"atoms"`.
+:::{py:method} top(n: int = 10, by: str = "activity", at=None) -> Table
+The `n` main nuclides at one time (see {py:meth}`at`), at the last time if `at` is `None`. `by` is `"activity"`,
+`"heat"` or `"atoms"`.
 :::
 
 :::{py:method} to_pandas(by: str = "activity") -> pandas.DataFrame
@@ -174,7 +178,8 @@ The time from the start (s).
 :::{py:attribute} cooling
 :type: float | None
 
-The time from the end of the irradiation (s). `None` during an irradiation, and in {py:func}`decay`.
+The time from the end of the last irradiation (s), or from the start if there was no irradiation, for example in
+{py:func}`decay`. `None` during an irradiation.
 :::
 
 :::{py:attribute} atoms
@@ -214,6 +219,12 @@ The `n` main nuclides, as a table.
 A list of rows `Row(nuclide, value, fraction, half_life)`, largest first. `print(table)` gives a table.
 ::::
 
+::::{py:class} ComparisonTable
+A list of rows `ComparisonRow(nuclide, values, ratios)`. `values` is a dictionary: the value of each library, or `None`
+if the library does not make the nuclide. `ratios` is a dictionary: for each library after the first, the ratio to the
+first library, or `None`. `print(table)` gives a table.
+::::
+
 ::::{py:class} Comparison
 The results of {py:func}`compare`. `print(comparison)` gives the activity and the heat of each library at each time,
 with the ratio to the first library.
@@ -222,8 +233,8 @@ with the ratio to the first library.
 The result of one library.
 :::
 
-:::{py:method} top(n: int = 10, by: str = "activity", at=-1)
-The main nuclides of the first library at one time, with the value of each library and the ratios.
+:::{py:method} top(n: int = 10, by: str = "activity", at=None) -> ComparisonTable
+The main nuclides at one time (the last time if `at` is `None`), with the value of each library and the ratios.
 :::
 
 :::{py:method} plot(by: str = "activity", axes=None)
@@ -263,7 +274,8 @@ All the neutron reactions of a nuclide.
 
 :::{py:method} reaction(nuclide, reaction, state: int = None) -> Reaction
 One reaction: a name such as `"n,g"`, `"n,2n"`, `"n,p"`, or an MT number. With a `state` (0 ground state, 1 first
-isomer), only the part to that final state.
+isomer), only the part to that final state. For (n,x) (MT 5), which has more than one product, the state is the final
+state of each product.
 
 :raises ValueError: if the nuclide does not have the reaction. The message gives the reactions that it has.
 :::
@@ -278,8 +290,8 @@ Add a reaction that is not in the data. `energies` are the group bounds (eV), on
 A copy with the same changes. A change of the copy does not change this library.
 :::
 
-:::{py:method} edit(kind: str, change) -> Library
-Change the core data of a part with a function `change(data)`. `kind` is `"decay"`, `"reactions"`, `"yields"` or
+:::{py:method} edit(part: str, change) -> Library
+Change the core data of a part with a function `change(data)`. `part` is `"decay"`, `"reactions"`, `"yields"` or
 `"sf_yields"`.
 :::
 
@@ -295,7 +307,7 @@ The core reaction matrix for a spectrum, with the fission yields if the library 
 The core decay energy data.
 :::
 
-:::{py:method} path(kind: str) -> pathlib.Path
+:::{py:method} path(part: str) -> pathlib.Path
 The file of a part, downloaded if necessary.
 :::
 ::::
@@ -394,19 +406,23 @@ The final states of the product.
 :::{py:attribute} products
 :type: list[str]
 
-The product of each final state. `None` is the sink.
+The product of each final state, in the order of {py:attr}`states`: `"SINK"` if NIS does not follow it. For (n,x)
+(MT 5), all the products.
 :::
 
 :::{py:attribute} energies
 :type: numpy.ndarray
 
-The group bounds (eV).
+The group bounds (eV): one more than the values.
 :::
 
 :::{py:attribute} values
 :type: numpy.ndarray
 
-The cross section of each group (b). Set it to change the library.
+The cross section of each group (b): `values[g]` is for the group from `energies[g]` to `energies[g + 1]`. Set it,
+with one value for each group, to change the library.
+
+:raises ValueError: (when set) if the number of values is not the number of groups, or if a value is below 0.
 :::
 
 :::{py:method} at(energy: float) -> float
@@ -423,6 +439,8 @@ The fraction of each product in a spectrum.
 
 :::{py:method} scale(factor: float) -> Reaction
 Multiply the cross section by a factor. With no state, the total and the cross sections of the states.
+
+:raises ValueError: if the factor is below 0.
 :::
 
 :::{py:method} remove() -> None

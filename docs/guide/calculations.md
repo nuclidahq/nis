@@ -59,6 +59,7 @@ nis.Material(atoms={"Co59": 1e22})              # the atoms, as they are
 ```
 
 - An element gets the natural abundances of its isotopes (NIST).
+- `irradiate` and `decay` need a `Material`. A dictionary is not a material: use `nis.Material(atoms={...})`.
 - The fractions are normalised to a sum of 1. Thus `{"H": 2, "O": 1}` is correct.
 - You can mix elements and nuclides: `{"Li6": 0.9, "Li7": 0.1}`, or `{"Fe": 0.99, "B10": 0.01}`.
 
@@ -169,6 +170,7 @@ Co59 (1 g), Schedule(irradiate 8 h, cool 16 h, irradiate 8 h, cool 16 h, irradia
 ```
 
 - The `spectrum` of `irradiate` is used for the steps with no spectrum.
+- Do not give `flux`, `time` or `cooling` with a schedule: the schedule has its own steps. It is an error.
 - Give a label to a step to find it in the results: `.cool("1 y", label="storage")`.
 - A step can have a different spectrum: `.irradiate("1 h", flux=1e12, spectrum="fission")`.
 
@@ -192,13 +194,17 @@ print(result.activity)         # Bq, one value for each time (also result.heat, 
 
 ### One time
 
-Get a snapshot by its index, its label, or its cooling time:
+Get a snapshot by its index with `result[i]`, or by its label or its time with `result.at()`:
 
 ```python
-result[-1]                    # the last time
-result.at("1 d")              # the label, or the cooling time
+result[-1]                    # the last time (an index)
+result.at("1 d")              # the label
 result.at("24 h")             # the same: a cooling time in other units
+result.at(86400)              # the same: a time in seconds
 ```
+
+`at()` looks for the label, then for the cooling time, then for the time from the start. A number in `at()` is always
+seconds, never an index.
 
 | A snapshot has | Gives |
 |---|---|
@@ -206,7 +212,7 @@ result.at("24 h")             # the same: a cooling time in other units
 | `atoms` | a dictionary: the atoms of each nuclide |
 | `by_nuclide(by)` | a dictionary, largest first: `by` is `"activity"`, `"heat"` or `"atoms"` |
 | `top(n, by)` | a table of the `n` largest nuclides |
-| `label`, `time`, `cooling` | the label, the time from the start, and the cooling time (s) |
+| `label`, `time`, `cooling` | the label, the time from the start (s), and the cooling time (s): from the end of the irradiation, or from the start if there was no irradiation. `None` during an irradiation |
 | `sink` | the atoms that went to the sink (see [Basic concepts](concepts.md)) |
 
 ```python

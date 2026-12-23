@@ -153,7 +153,7 @@ for link in chain.links:      # DecayLink(parent, daughter, mode, branching)
 for reaction in lib.reactions("Ni58"):
     sigma = reaction.average("14 MeV")
     if sigma > 0.01:
-        print(f"{reaction.name:14s} -> {', '.join(p or 'sink' for p in reaction.products):14s} {sigma:.4f} b")
+        print(f"{reaction.name:14s} -> {', '.join(reaction.products):14s} {sigma:.4f} b")
 ```
 
 ```text
@@ -202,8 +202,8 @@ ValueError: Fe56 has no (n,f) in JEFF-4.0. It has: Fe56(n,x), Fe56(n,2n), Fe56(n
 |---|---|
 | `at(energy)` | the cross section (b) at one energy (eV) |
 | `average(spectrum)` | the mean cross section (b) in a spectrum: a name such as `"thermal"`, or a `core.Spectrum` |
-| `energies`, `values` | the data: the group bounds (eV) and the value of each group (b) |
-| `states`, `products` | the final states, and the product of each state |
+| `energies`, `values` | the data: the group bounds (eV), and the value of each group (b): one value fewer than the energies |
+| `states`, `products` | the final states (0 is the ground state, 1 the first isomer), and the product of each state: `"SINK"` if NIS does not follow it |
 | `name`, `zai`, `mt` | `"Fe56(n,p)"`, the ZAI of the target and the MT number |
 
 ```python

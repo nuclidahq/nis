@@ -16,13 +16,14 @@ The core functions (nis.core) and the data files (nis.data.download) are there f
 
 from ._nispy import __version__, core, data, zai
 from ._data import LIBRARIES, data_folder, download
-from ._library import Library
-from ._inventory import Material, Result, Schedule, compare, decay, irradiate, spectrum
+from ._library import DecayChain, Library, Nuclide, Reaction
+from ._inventory import (Comparison, ComparisonTable, Material, Result, Schedule, Snapshot, Table, compare, decay,
+                         irradiate, spectrum)
 
 # the downloads are in the data module, with the other data functions
 data.download = download
 data.data_folder = data_folder
 data.LIBRARIES = LIBRARIES
 
-__all__ = ["Library", "Material", "Result", "Schedule", "compare", "core", "data", "decay", "irradiate",
-           "spectrum", "zai"]
+__all__ = ["Comparison", "ComparisonTable", "DecayChain", "Library", "Material", "Nuclide", "Reaction", "Result",
+           "Schedule", "Snapshot", "Table", "compare", "core", "data", "decay", "irradiate", "spectrum", "zai"]

@@ -143,6 +143,19 @@ def spectrum(kind, values=None) -> core.Spectrum:
     return core.Spectrum([0.995*energy, 1.005*energy], [1.0])
 
 
+def _time_text(time) -> str:
+    """the text of a time for a label: as given if it is a text, else a short time ("1 h" for 3600)"""
+    return time.strip() if isinstance(time, str) else format_time(seconds(time))
+
+
+def _spectrum_text(s) -> str:
+    if isinstance(s, str):
+        return s.strip()
+    s = spectrum(s)
+    groups = len(s.y)
+    return f"{groups} group{'' if groups == 1 else 's'} {s.x[0]:.3g}-{s.x[-1]:.3g} eV"
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # schedules
 
@@ -162,11 +175,11 @@ class Schedule:
     def irradiate(self, time, flux: float, spectrum=None, label: str = None) -> "Schedule":
         if flux <= 0:
             raise ValueError("an irradiation needs a flux above 0 (use cool() for no flux)")
-        self.steps.append(Step(seconds(time), float(flux), spectrum, label or f"irradiate {time}"))
+        self.steps.append(Step(seconds(time), float(flux), spectrum, label or f"irradiate {_time_text(time)}"))
         return self
 
     def cool(self, time, label: str = None) -> "Schedule":
-        self.steps.append(Step(seconds(time), 0.0, None, label or f"cool {time}"))
+        self.steps.append(Step(seconds(time), 0.0, None, label or f"cool {_time_text(time)}"))
         return self
 
     def __repr__(self) -> str:
@@ -210,8 +223,8 @@ class Snapshot:
     The inventory at one time: atoms, activity (Bq) and decay heat (W), in total and of each nuclide.
 
     label: the name of the time ("end of irradiation", "1 d"), time: from the start (s), cooling: from the end of the
-    last irradiation (s, None during the irradiation), atoms: {nuclide: atoms}, sink: the atoms of the products that
-    NIS does not follow, from the start.
+    last irradiation, or from the start if there was no irradiation (s, None during an irradiation), atoms:
+    {nuclide: atoms}, sink: the atoms of the products that NIS does not follow, from the start.
     """
 
     def __init__(self, label: str, time: float, atoms: dict, library: Library):
@@ -265,7 +278,7 @@ class Result:
     The results of an irradiation, one Snapshot for each time. print(result) gives a table.
 
         result.activity, result.heat    # NumPy arrays, one value for each time
-        result.at("1 d").top(5)         # one time: by its label, its index, or the cooling time
+        result[-1], result.at("1 d")    # one time: by its index, or by its label or time
         result.top(5)                   # the last time
         result.to_pandas()              # nuclides x times (needs pandas)
         result.plot()                   # activity and heat (needs matplotlib)
@@ -301,23 +314,32 @@ class Result:
         return np.array([s.heat for s in self.snapshots])
 
     def at(self, when) -> Snapshot:
-        """a Snapshot by its index (-1), its label ("1 d", "end of irradiation") or a cooling time ("24 h")"""
-        if isinstance(when, int):
-            return self.snapshots[when]
-        for s in self.snapshots:
-            if s.label == when:
-                return s
+        """
+        A Snapshot by its label ("end of irradiation", "1 d") or by a time: a text ("24 h") or seconds (86400). A time
+        is the cooling time, else the time from the start. For an index, use result[-1].
+        """
+        if isinstance(when, str):
+            for s in self.snapshots:
+                if s.label == when.strip():
+                    return s
         try:
             t = seconds(when)
         except ValueError:
             raise KeyError(f"no result {when!r}, the results are: {', '.join(self.labels)}") from None
-        for s in self.snapshots:
-            if getattr(s, "cooling", None) is not None and math.isclose(s.cooling, t, rel_tol=1e-9, abs_tol=1e-9):
-                return s
-        raise KeyError(f"no result at {when!r}, the results are: {', '.join(self.labels)}")
+        for key in ("cooling", "time"):
+            for s in self.snapshots:
+                value = getattr(s, key)
+                if value is not None and math.isclose(value, t, rel_tol=1e-9, abs_tol=1e-9):
+                    return s
+        raise KeyError(f"no result at {when!r}, the results are: {', '.join(self.labels)} "
+                       "(for an index, use result[i])")
 
-    def top(self, n: int = 10, by: str = "activity", at=-1) -> Table:
-        return self.at(at).top(n, by)
+    def _at(self, when) -> Snapshot:
+        return self.snapshots[-1] if when is None else self.at(when)
+
+    def top(self, n: int = 10, by: str = "activity", at=None) -> Table:
+        """the n main nuclides at one time (see at()), the last time if at is None"""
+        return self._at(at).top(n, by)
 
     def to_pandas(self, by: str = "activity"):
         """a DataFrame: one row for each nuclide, one column for each time ("activity", "heat" or "atoms")"""
@@ -365,9 +387,7 @@ def _library(library) -> Library:
 def _material(material) -> Material:
     if isinstance(material, Material):
         return material
-    if isinstance(material, dict):
-        return Material(atoms=material)
-    raise TypeError("give a nis.Material, or a dict of atoms like {'Co59': 1e20}")
+    raise TypeError("give a nis.Material, e.g. nis.Material('Co59', mass='1 g') or nis.Material(atoms={'Co59': 1e20})")
 
 
 def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=(), *, library="jeff4",
@@ -386,6 +406,8 @@ def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=()
               of its steps, and flux is not used).
     """
     material, library = _material(material), _library(library)
+    if schedule is not None and (flux is not None or time is not None or len(cooling) > 0):
+        raise ValueError("give a schedule, or flux, time and cooling: not both (a schedule has its own steps)")
     if schedule is None:
         if time is None or flux is None or spectrum is None:
             raise ValueError("give spectrum, flux and time (or a schedule)")
@@ -396,16 +418,17 @@ def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=()
         if flux <= 0:
             raise ValueError("the flux must be above 0")
         steps = [Step(seconds(time), float(flux), None, "end of irradiation")]
-        steps += [Step(b - a, 0.0, None, str(c)) for a, b, c in zip([0.0] + times, times, cooling)]
+        steps += [Step(b - a, 0.0, None, _time_text(c)) for a, b, c in zip([0.0] + times, times, cooling)]
         description = (f"{material.name} ({material.mass:.4g} g), {_spectrum_text(spectrum)} at {flux:g} n/cm²/s "
-                       f"for {time}, {library.title}")
+                       f"for {_time_text(time)}, {library.title}")
     else:
         steps = schedule.steps
         description = f"{material.name} ({material.mass:.4g} g), {schedule}, {library.title}"
     if not steps:
         raise ValueError("the schedule has no steps")
 
-    atoms, t, snapshots, end_of_irradiation, sink = dict(material.atoms), 0.0, [], None, 0.0
+    # the cooling time is from the end of the last irradiation, or from the start before any irradiation
+    atoms, t, snapshots, end_of_irradiation, sink = dict(material.atoms), 0.0, [], 0.0, 0.0
     for step in steps:
         model = core.BasicModel()
         model.nuclides = atoms
@@ -427,7 +450,7 @@ def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=()
         snapshot.sink = sink
         if step.flux > 0:
             end_of_irradiation = t
-        snapshot.cooling = None if end_of_irradiation is None or step.flux > 0 else t - end_of_irradiation
+        snapshot.cooling = None if step.flux > 0 else t - end_of_irradiation
         snapshots.append(snapshot)
     result = Result(snapshots, material, library, description)
     result._show_start = schedule is not None
@@ -446,15 +469,11 @@ def decay(material, times, *, library="jeff4") -> Result:
         raise ValueError("the times are from the start: above 0, each one longer than the one before")
     schedule = Schedule()
     for start, end, label in zip([0.0] + values, values, times):
-        schedule.cool(end - start, label=str(label))
+        schedule.cool(end - start, label=_time_text(label))
     result = irradiate(material, library=library, schedule=schedule)
     result._show_start = False
     result.description = f"{material.name} ({material.mass:.4g} g), decay, {library.title}"
     return result
-
-
-def _spectrum_text(s) -> str:
-    return s if isinstance(s, str) else "the given spectrum"
 
 
 class Comparison:
@@ -469,27 +488,23 @@ class Comparison:
     def __getitem__(self, name) -> Result:
         return self.results[name]
 
-    def top(self, n: int = 10, by: str = "activity", at=-1):
-        """the main nuclides (of all the libraries) at one time, with the value of each library"""
-        tables = {name: r.at(at).by_nuclide(by) for name, r in self.results.items()}
+    def top(self, n: int = 10, by: str = "activity", at=None) -> "ComparisonTable":
+        """the main nuclides (of all the libraries) at one time, with the value of each library and the ratios"""
+        tables = {name: r._at(at).by_nuclide(by) for name, r in self.results.items()}
         nuclides = []
         for values in tables.values():
             for nuclide in list(values)[:n]:
                 if nuclide not in nuclides:
                     nuclides.append(nuclide)
-        first = next(iter(self.results))
-        label = self.results[first].at(at).label
         names = list(tables)
-        lines = [f"{label}: {by} ({_UNITS[by]})", "  " + f"{'nuclide':10s}" +
-                 "".join(f" {name[:20]:>20s}" for name in names) + "".join(
-                     f" {ratio:>9s}" for ratio in _ratio_names(names))]
+        rows = []
         for nuclide in nuclides:
-            values = [tables[name].get(nuclide) for name in names]
-            cells = "".join(f" {v:20.4e}" if v is not None else f" {'-':>20s}" for v in values)
-            ratios = "".join(f" {v/values[0]:9.4f}" if (v is not None and values[0]) else f" {'-':>9s}"
-                             for v in values[1:])
-            lines.append(f"  {nuclide:10s}{cells}{ratios}")
-        return _Text("\n".join(lines))
+            values = {name: tables[name].get(nuclide) for name in names}
+            first = values[names[0]]
+            ratios = {name: (values[name]/first if values[name] is not None and first else None) for name in names[1:]}
+            rows.append(ComparisonRow(nuclide, values, ratios))
+        label = self.results[names[0]]._at(at).label
+        return ComparisonTable(rows, names, by, f"{label}: {by} ({_UNITS[by]})")
 
     def plot(self, by: str = "activity", axes=None):
         """the activity (or "heat") of each library, and the ratio to the first one below (needs matplotlib)"""
@@ -534,9 +549,31 @@ def _ratio_names(names: list) -> list:
     return ["ratio"] if len(names) == 2 else [f"ratio {k + 2}" for k in range(len(names) - 1)]
 
 
-class _Text(str):
+ComparisonRow = namedtuple("ComparisonRow", "nuclide values ratios")
+
+
+class ComparisonTable(list):
+    """
+    Rows of ComparisonRow(nuclide, values, ratios): values is {library: value or None}, ratios is {library: value /
+    value of the first library, or None} for the other libraries. Printed as a table.
+    """
+
+    def __init__(self, rows, names: list, by: str, title: str = ""):
+        super().__init__(rows)
+        self.names, self.by, self.title = names, by, title
+
     def __repr__(self) -> str:
-        return str(self)
+        names = self.names
+        lines = [self.title] if self.title else []
+        lines.append("  " + f"{'nuclide':10s}" + "".join(f" {name[:20]:>20s}" for name in names)
+                     + "".join(f" {ratio:>9s}" for ratio in _ratio_names(names)))
+        for row in self:
+            cells = "".join(f" {row.values[name]:20.4e}" if row.values[name] is not None else f" {'-':>20s}"
+                            for name in names)
+            ratios = "".join(f" {row.ratios[name]:9.4f}" if row.ratios[name] is not None else f" {'-':>9s}"
+                             for name in names[1:])
+            lines.append(f"  {row.nuclide:10s}{cells}{ratios}")
+        return "\n".join(lines)
 
 
 def compare(material, libraries, **kwargs) -> Comparison:
