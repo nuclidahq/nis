@@ -2,7 +2,7 @@
 nispy: the Python module of NIS, a nuclear inventory solver.
 
     import nispy as nis
-    files = nis.data.download("jeff4")     # the decay data and the fission yields of JEFF-4.0
+    files = nis.data.download("jeff4")     # the decay data, fission yields and cross sections of JEFF-4.0
     decay_data = nis.core.decay_data_from_file(files["decay"])
 """
 
