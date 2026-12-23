@@ -175,6 +175,12 @@ TEST_CASE( "Validate gives errors for bad input", "[validate]" ) {
         const auto issues = validate::check<double>(model);
         REQUIRE( validate::has_errors(issues) );
         REQUIRE( any_contains(issues, "Xx99") );
+        REQUIRE( validate::unknown_nuclides<double>(model.nuclides) == std::vector<std::string>{"Xx99"} );
+    }
+    SECTION( "the sink of a result is not an unknown nuclide" ){
+        auto model = good_model();
+        model.nuclides["SINK"] = 1.0;
+        REQUIRE( validate::check<double>(model).empty() );
     }
     SECTION( "negative or nan atoms" ){
         auto model = good_model();
