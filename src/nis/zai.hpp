@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <map>
+#include <string>
 #include <tuple>
 
 
@@ -11,6 +12,8 @@ namespace nis {
 
         using triple = std::tuple<int, int, int>;
 
+        // the name of the sink in an inventory, it has no ZAI
+        inline const std::string SINK_NAME = "SINK";
         const int ALPHA = 20040;
         const int PROTON = 10010;
         // would be better to make at compile time

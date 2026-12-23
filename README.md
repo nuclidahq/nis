@@ -592,6 +592,9 @@ Notes:
 - A half-life of infinity (or 0) is stable. `DecayNuclide.decay_constant` can be read and set too.
 - NIS does not check the branching ratios. `DecayNuclide.total_branching_ratio` gives their sum.
 - Only nuclides in `nis.data.ALL_ZAIS()` are in the matrices. A product that is not tracked goes to the sink.
+- In the results, the atoms in the sink have the name `SINK`.
+- `compute_steps` and `compute_inventory` give a Python warning for a nuclide name that NIS does not know (for example
+  `U-235`), as its atoms are not used.
 
 To solve irradiation and cooling steps, use `compute_steps`. Each step starts from the result of the step before,
 and it gives one result for each step. The flux of a step is in n/m^2/s, like in the input files:

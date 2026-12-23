@@ -150,3 +150,17 @@ TEST_CASE( "convert_by_lethargy keeps the total flux" ) {
         REQUIRE_THAT( total, Catch::Matchers::WithinRel(1.0, 1e-5) );
     }
 }
+
+TEST_CASE( "a bad spectrum gives an exception" ) {
+    // the number of values: too many, too few, and no group
+    REQUIRE_THROWS_AS( SpectrumD(VecD{1.0, 2.0}, VecD{1.0, 2.0}), std::invalid_argument );
+    REQUIRE_THROWS_AS( SpectrumD(VecD{1.0, 2.0, 3.0}, VecD{1.0}), std::invalid_argument );
+    REQUIRE_THROWS_AS( SpectrumD(VecD{1.0}, VecD{}), std::invalid_argument );
+    REQUIRE_THROWS_AS( SpectrumD(VecD{}, VecD{}), std::invalid_argument );
+
+    // energies that go down
+    const SpectrumD good(VecD{1.0, 2.0}, VecD{1.0});
+    REQUIRE_THROWS_AS( convert_by_lethargy<double>(SpectrumD(VecD{2.0, 1.0}, VecD{1.0}), VecD{1.0, 2.0}), std::invalid_argument );
+    REQUIRE_THROWS_AS( convert_by_lethargy<double>(good, VecD{2.0, 1.0}), std::invalid_argument );
+    REQUIRE_THROWS_AS( convert_by_energy<double>(good, VecD{1.0}), std::invalid_argument );
+}

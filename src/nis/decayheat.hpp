@@ -1,8 +1,9 @@
 #ifndef DECAY_HEAT_HPP
 #define DECAY_HEAT_HPP
 
-#include <cassert>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 
 #include <Eigen/Core>
 
@@ -49,7 +50,10 @@ namespace nis {
         template<typename T=double>
         Eigen::VectorX<T> compute_activities(const DecayEnergyData<T>& energy_data,
                                              const Eigen::VectorX<T>& inventory){
-            assert(inventory.size() == energy_data.decay_constants.size());
+            if(inventory.size() != energy_data.decay_constants.size()){
+                throw std::invalid_argument("The inventory must have " + std::to_string(energy_data.decay_constants.size()) +
+                                            " items (see vector_from_inventory), it has " + std::to_string(inventory.size()) + ".\n");
+            }
             return energy_data.decay_constants.cwiseProduct(inventory);
         }
 
