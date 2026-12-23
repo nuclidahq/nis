@@ -73,7 +73,8 @@ namespace nis{
                         iss.clear();
                     } else if (line == "nuclides") {
                         while (std::getline(is, line)) {
-                            if (line.empty() || line[0] == '#') {
+                            // a line with only whitespace ends the block too
+                            if (util::string_rtrim(line).empty() || line[0] == '#') {
                                 break;
                             }
                             iss.str(line);
@@ -86,7 +87,7 @@ namespace nis{
                         std::vector<double> values;
                         int line_count = 0;
                         while (std::getline(is, line)) {
-                            if (line.empty() || line[0] == '#') {
+                            if (util::string_rtrim(line).empty() || line[0] == '#') {
                                 break;
                             }
                             line_count++;

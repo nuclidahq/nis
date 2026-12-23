@@ -7,6 +7,7 @@
 #include <map>
 
 #include "nis/model.hpp"
+#include "nis/util.hpp"
 
 namespace nis{
     namespace io {
@@ -33,7 +34,8 @@ namespace nis{
                         continue;
                     }else if (line == "nuclides") {
                         while (std::getline(is, line)) {
-                            if (line.empty() || line[0] == '#') {
+                            // a line with only whitespace ends the block too
+                            if (util::string_rtrim(line).empty() || line[0] == '#') {
                                 break;
                             }
                             iss.str(line);
