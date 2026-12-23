@@ -23,7 +23,8 @@ The time steps, in order.
 :::{py:attribute} spectrum
 :type: Spectrum | None
 
-The neutron spectrum. `None` is decay only.
+The neutron spectrum, or `None`. {py:func}`compute_steps` uses only its total. The reaction rates come from `reaction_mat`, so make
+`reaction_mat` from the same spectrum.
 :::
 
 :::{py:attribute} dt
