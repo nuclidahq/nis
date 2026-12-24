@@ -39,6 +39,22 @@ using namespace nis;
 
 namespace {
 
+    // A field of a gradient as a python property that is converted once, then kept in the object.
+    // def_readonly converts a std::vector or an Eigen matrix again at each read: for the d_xs_values of a full
+    // library (about 90000 cross sections) that is 0.4 s for each read, so a loop over the cross sections takes hours.
+    // The class needs py::dynamic_attr() for the cache.
+    template<typename Class, typename Member>
+    auto converted_once(Member Class::*member, const std::string& name){
+        const std::string key = "_converted_" + name;
+        return [member, key](const py::object& self) -> py::object {
+            py::dict cache = self.attr("__dict__");
+            if(!cache.contains(key)){
+                cache[py::str(key)] = py::cast(self.cast<const Class&>().*member);
+            }
+            return cache[py::str(key)];
+        };
+    }
+
     // A 1-D array of float64 in python, for the big lists of numbers (e.g. the 1102 groups of a cross section).
     // A copy: one memory copy, not a python float for each item (a list of 1102 floats takes ~30x longer).
     // A copy, not a view of the C++ data: a view would be invalid after the vector changes size.
@@ -479,11 +495,11 @@ PYBIND11_MODULE(_nispy, m) {
     // gradients by the adjoint method: J = weights . n(end), see nis/cram_adjoint.hpp and nis/gradient.hpp
     using CramGradientPyType = core::cram48::Gradient<double>;
     py::class_<CramGradientPyType>(m_core, "Cram48Gradient",
-                                   "The CRAM48 result nt, J = weights . nt, and dJ/dn0, dJ/dmat (in the pattern of mat) and dJ/ddt.")
-        .def_readonly("nt", &CramGradientPyType::nt)
+                                   "The CRAM48 result nt, J = weights . nt, and dJ/dn0, dJ/dmat (in the pattern of mat) and dJ/ddt.", py::dynamic_attr())
+        .def_property_readonly("nt", converted_once(&CramGradientPyType::nt, "nt"))
         .def_readonly("value", &CramGradientPyType::value)
-        .def_readonly("d_n0", &CramGradientPyType::d_n0)
-        .def_readonly("d_mat", &CramGradientPyType::d_mat)
+        .def_property_readonly("d_n0", converted_once(&CramGradientPyType::d_n0, "d_n0"))
+        .def_property_readonly("d_mat", converted_once(&CramGradientPyType::d_mat, "d_mat"))
         .def_readonly("d_dt", &CramGradientPyType::d_dt);
     m_core.def("solver_cram48_gradient", &core::cram48::solve_with_gradient<double>,
                py::arg("mat"), py::arg("n0"), py::arg("dt"), py::arg("weights"),
@@ -495,15 +511,15 @@ PYBIND11_MODULE(_nispy, m) {
     using StepsGradientPyType = solver::StepsGradient<double>;
     py::class_<StepsGradientPyType>(m_core, "StepsGradient",
                                     "The inventory after each step (nt), J (value), dJ/dn0, dJ/d(entries of decay_mat and "
-                                    "reaction_mat), and for each step dJ/ddt, dJ/dscale and dJ/dflux.")
-        .def_readonly("nt", &StepsGradientPyType::nt)
+                                    "reaction_mat), and for each step dJ/ddt, dJ/dscale and dJ/dflux.", py::dynamic_attr())
+        .def_property_readonly("nt", converted_once(&StepsGradientPyType::nt, "nt"))
         .def_readonly("value", &StepsGradientPyType::value)
-        .def_readonly("d_n0", &StepsGradientPyType::d_n0)
-        .def_readonly("d_decay_mat", &StepsGradientPyType::d_decay_mat)
-        .def_readonly("d_reaction_mat", &StepsGradientPyType::d_reaction_mat)
-        .def_readonly("d_dt", &StepsGradientPyType::d_dt)
-        .def_readonly("d_scale", &StepsGradientPyType::d_scale)
-        .def_readonly("d_flux", &StepsGradientPyType::d_flux);
+        .def_property_readonly("d_n0", converted_once(&StepsGradientPyType::d_n0, "d_n0"))
+        .def_property_readonly("d_decay_mat", converted_once(&StepsGradientPyType::d_decay_mat, "d_decay_mat"))
+        .def_property_readonly("d_reaction_mat", converted_once(&StepsGradientPyType::d_reaction_mat, "d_reaction_mat"))
+        .def_property_readonly("d_dt", converted_once(&StepsGradientPyType::d_dt, "d_dt"))
+        .def_property_readonly("d_scale", converted_once(&StepsGradientPyType::d_scale, "d_scale"))
+        .def_property_readonly("d_flux", converted_once(&StepsGradientPyType::d_flux, "d_flux"));
     m_core.def("compute_steps_gradient", [](const BasicModelPyType& model,
                                             const Eigen::SparseMatrix<double>& decay_mat,
                                             const Eigen::VectorX<double>& weights,
@@ -533,9 +549,9 @@ PYBIND11_MODULE(_nispy, m) {
                )pbdoc");
 
     py::class_<data::ReactionGradient>(m_core, "ReactionGradient",
-                                       "dJ/d(spectrum values) and, for each cross section, dJ/d(values) in 1/barn.")
-        .def_readonly("d_spectrum", &data::ReactionGradient::d_spectrum)
-        .def_readonly("d_xs_values", &data::ReactionGradient::d_xs_values);
+                                       "dJ/d(spectrum values) and, for each cross section, dJ/d(values) in 1/barn.", py::dynamic_attr())
+        .def_property_readonly("d_spectrum", converted_once(&data::ReactionGradient::d_spectrum, "d_spectrum"))
+        .def_property_readonly("d_xs_values", converted_once(&data::ReactionGradient::d_xs_values, "d_xs_values"));
     m_core.def("reaction_mat_gradient", &data::reaction_matrix_gradient,
                py::arg("reaction_data"), py::arg("spectrum"), py::arg("d_reaction_mat"), py::arg("fission_yields") = nullptr,
                "The chain rule through reaction_mat: from dJ/d(reaction matrix entries) to dJ/d(spectrum) and dJ/d(cross sections).");
@@ -544,10 +560,10 @@ PYBIND11_MODULE(_nispy, m) {
                "All the entries that the reaction matrix can have for this data, with the value 0.");
 
     py::class_<solver::ModelGradient>(m_core, "ModelGradient",
-                                      "steps (a StepsGradient), dJ/d(model.spectrum values) and, for each cross section, dJ/d(values).")
-        .def_readonly("steps", &solver::ModelGradient::steps)
-        .def_readonly("d_spectrum", &solver::ModelGradient::d_spectrum)
-        .def_readonly("d_xs_values", &solver::ModelGradient::d_xs_values);
+                                      "steps (a StepsGradient), dJ/d(model.spectrum values) and, for each cross section, dJ/d(values).", py::dynamic_attr())
+        .def_property_readonly("steps", converted_once(&solver::ModelGradient::steps, "steps"))
+        .def_property_readonly("d_spectrum", converted_once(&solver::ModelGradient::d_spectrum, "d_spectrum"))
+        .def_property_readonly("d_xs_values", converted_once(&solver::ModelGradient::d_xs_values, "d_xs_values"));
     m_core.def("compute_model_gradient", &solver::compute_model_gradient,
                py::arg("model"), py::arg("decay_mat"), py::arg("reaction_data"), py::arg("weights"),
                py::arg("fission_yields") = nullptr, py::arg("spectrum_total") = py::none(),

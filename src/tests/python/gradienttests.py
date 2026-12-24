@@ -88,6 +88,16 @@ class GradientTest(unittest.TestCase):
         self.assertEqual(len(g.d_xs_values), len(reaction_data()))
         self.assertEqual(len(g.steps.nt), len(STEPS))
 
+    def test_fields_are_converted_once(self):
+        # a full library has about 90000 cross sections: a new conversion at each read makes a loop take hours
+        m = model(SPECTRUM, STEPS)
+        g = core.compute_model_gradient(m, core.decay_mat(decay_data()), reaction_data(), self.weights)
+        self.assertIs(g.d_xs_values, g.d_xs_values)
+        self.assertIs(g.d_spectrum, g.d_spectrum)
+        self.assertIs(g.steps, g.steps)
+        self.assertIs(g.steps.d_reaction_mat, g.steps.d_reaction_mat)
+        self.assertIs(g.steps.d_flux, g.steps.d_flux)
+
     def test_spectrum_gradient(self):
         m = model(SPECTRUM, STEPS)
         g = core.compute_model_gradient(m, core.decay_mat(decay_data()), reaction_data(), self.weights)
