@@ -12,7 +12,7 @@ import numpy as np
 
 import nispy as nis
 from nispy._abundances import ABUNDANCES, ISOTOPE_MASSES
-from nispy._units import format_time, grams, seconds
+from nispy._units import electronvolts, format_time, grams, seconds
 
 from .testdata import ROOT, has_data
 
@@ -48,6 +48,11 @@ class UnitsTest(unittest.TestCase):
         self.assertEqual(grams("1 KG"), 1000.0)
         with self.assertRaises(ValueError):
             seconds(True)
+        self.assertEqual(electronvolts("14 MeV"), 14e6)
+        self.assertEqual(electronvolts("2.5 keV"), 2500.0)
+        self.assertEqual(electronvolts(0.0253), 0.0253)
+        with self.assertRaises(ValueError):
+            electronvolts("fast")
 
     def test_masses(self):
         self.assertEqual(grams("1 kg"), 1000.0)
@@ -104,9 +109,21 @@ class MaterialTest(unittest.TestCase):
         with self.assertRaises(ValueError) as error:
             nis.Material("Tc", mass="1 g")              # no natural isotopes
         self.assertIn("no natural isotopes", str(error.exception))
+        self.assertIn("Tc99", str(error.exception))
+        with self.assertRaises(ValueError):
+            nis.Material(atoms={})
+        self.assertEqual(nis.Material("fe", mass="1 g").name, "Fe")
+        self.assertEqual(nis.Material({"fe": 1, "w184": 1}, mass="1 g").name, "Fe, W184")
 
 
 class SpectrumTest(unittest.TestCase):
+
+    def test_bad_groups(self):
+        for bounds, values in (([1, 2, 3], [1.0]), ([1, 2, 3], [1.0, -1.0]), ([3, 2, 1], [1.0, 1.0]),
+                               ([1, 2], [0.0]), ([-1, 2], [1.0])):
+            with self.assertRaises(ValueError):
+                nis.spectrum(bounds, values)
+        self.assertEqual(list(nis.spectrum(14e6).x), list(nis.spectrum("14 MeV").x))
 
     def test_one_energy(self):
         s = nis.spectrum("14 MeV")
@@ -209,6 +226,17 @@ class LibraryTest(unittest.TestCase):
 
     def test_names_and_exports(self):
         lib = mini_library()
+        # the same nuclide or reaction of the same library is equal, whatever its name
+        self.assertEqual(lib.nuclide("Co60"), lib.nuclide("co-60"))
+        self.assertNotEqual(lib.nuclide("Co60"), lib.copy().nuclide("Co60"))
+        self.assertEqual(lib.reaction("Co59", "n,g"), lib.reaction("Co59", 102))
+        self.assertEqual(len({lib.reaction("Co59", "n,g"), lib.reaction("Co59", 102)}), 1)
+        self.assertNotEqual(lib.reaction("Nb93", "n,g"), lib.reaction("Nb93", "n,g", state=1))
+        # an energy can be a text, the same as for a spectrum
+        ng = lib.reaction("Co59", "n,g")
+        self.assertEqual(ng.at("0.0253 eV"), ng.at(0.0253))
+        with self.assertRaises(ValueError):
+            ng.at("thermal")
         for name in ("Snapshot", "Comparison", "ComparisonTable", "Table", "Nuclide", "Reaction", "DecayChain"):
             self.assertIn(name, nis.__all__)
         self.assertIsInstance(lib.reaction("Co59", "n,g"), nis.Reaction)
@@ -248,6 +276,16 @@ class LibraryTest(unittest.TestCase):
         again.reaction("Co59", "n,g").scale(0.5)
         self.assertAlmostEqual(again.reaction("Co59", "n,g").at(0.0253), before, places=4)
         self.assertAlmostEqual(changed.reaction("Co59", "n,g").at(0.0253), 2*before, places=4)
+
+    def test_a_result_keeps_its_data(self):
+        """a change to the library after the calculation does not change the result"""
+        lib = mini_library()
+        co60 = nis.Material(atoms={"Co60": 1e20})
+        result = nis.decay(co60, ["1 y"], library=lib)
+        lib.nuclide("Co60").half_life = "1 y"
+        expected = nis.decay(co60, ["1 y"], library=mini_library()).activity[0]
+        self.assertAlmostEqual(result[0].activity/expected, 1.0, places=12)
+        self.assertAlmostEqual(result.top(1)[0].half_life/seconds("1 y"), 5.27, places=2)
 
     def test_change_the_half_life(self):
         lib, changed = mini_library(), mini_library()
@@ -449,6 +487,9 @@ class IrradiateTest(unittest.TestCase):
         self.assertEqual([name for name, _ in comparison.items()], ["mini", "x2"])
         with self.assertRaises(ValueError):
             comparison.plot("atoms")
+        with self.assertRaises(ValueError):             # the libraries go in `libraries`
+            nis.compare(nis.Material("Co59", mass="1 g"), {"mini": lib, "x2": changed}, library=lib,
+                        spectrum="thermal", flux=1e10, time="1 h")
         with self.assertRaises(ValueError):             # two libraries with the same title
             nis.compare(nis.Material("Co59", mass="1 g"), [lib, lib.copy()], spectrum="thermal", flux=1e10,
                         time="1 h")

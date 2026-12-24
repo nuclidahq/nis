@@ -22,7 +22,7 @@ import numpy as np
 from ._nispy import core, data as _cdata, zai as _zai
 from ._data import LIBRARIES, download
 from ._nisdata import libraries as _libraries
-from ._units import format_time, seconds
+from ._units import electronvolts, format_time, seconds
 
 # ---------------------------------------------------------------------------------------------------------------
 # names of nuclides and reactions
@@ -348,6 +348,13 @@ class Nuclide:
     def __init__(self, library: Library, zai: int):
         self.library, self.zai, self.name = library, zai, name_of(zai)
 
+    def __eq__(self, other) -> bool:
+        """the same nuclide in the same library"""
+        return isinstance(other, Nuclide) and other.library is self.library and other.zai == self.zai
+
+    def __hash__(self) -> int:
+        return hash((id(self.library), self.zai))
+
     def _decay(self):
         data = self.library._data("decay")
         return data[self.zai] if self.zai in data else None
@@ -507,6 +514,14 @@ class Reaction:
     def __init__(self, library: Library, zai: int, mt: int, state: int = None):
         self.library, self.zai, self.mt, self.state = library, zai, mt, state
 
+    def __eq__(self, other) -> bool:
+        """the same reaction (and state) of the same nuclide in the same library"""
+        return isinstance(other, Reaction) and other.library is self.library and \
+            (other.zai, other.mt, other.state) == (self.zai, self.mt, self.state)
+
+    def __hash__(self) -> int:
+        return hash((id(self.library), self.zai, self.mt, self.state))
+
     def _cross_sections(self, data=None) -> list:
         """all the cross sections of the reaction in the data (of the state, if one is given)"""
         data = data if data is not None else self.library._data("reactions")
@@ -637,8 +652,11 @@ class Reaction:
                     xs.values = values
         self.library.edit("reactions", change)
 
-    def at(self, energy: float) -> float:
-        """the cross section (b) at an energy (eV) that NIS uses: the total, or the part of the state"""
+    def at(self, energy) -> float:
+        """the cross section (b) at an energy (eV, or a text like "14 MeV") that NIS uses: the total, or the part of
+        the state"""
+        energy = electronvolts(energy)
+
         def value(xs):
             e = np.asarray(xs.energies)
             k = int(np.searchsorted(e, energy, side="right")) - 1

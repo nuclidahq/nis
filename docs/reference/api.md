@@ -46,7 +46,7 @@ Do the same calculation with each library.
 
 :param material: the material at the start.
 :param libraries: a dictionary of names and libraries, or a list of libraries (the names are their titles). Two or more.
-:param kwargs: the arguments of {py:func}`irradiate`, with no `library`.
+:param kwargs: the arguments of {py:func}`irradiate`, with no `library` (that is an error).
 :raises ValueError: if there are fewer than 2 libraries, or if two libraries in a list have the same title.
 ::::
 
@@ -59,10 +59,10 @@ Make a neutron spectrum. Only the shape is used: the flux of a step gives the si
 | `"fission"`, `"watt"` | the Watt spectrum of U-235 (a = 0.988 MeV, b = 2.249 /MeV): 600 groups |
 | `"dt"`, `"fusion"` | 14.1 MeV, one group |
 | `"dd"` | 2.45 MeV, one group |
-| `"14 MeV"`, `"500 keV"`, `"0.0253 eV"` | one group, ±0.5 % around the energy |
+| `"14 MeV"`, `"500 keV"`, `"0.0253 eV"`, or a number (eV) | one group, ±0.5 % around the energy |
 | `bounds`, with `values` | the group bounds (eV, one more than the values), and the value of each group |
 
-:raises ValueError: if the text is not a spectrum.
+:raises ValueError: if the text is not a spectrum, or if the bounds do not go up, or a value is below 0.
 ::::
 
 ## Materials and schedules
@@ -75,7 +75,9 @@ A material: the atoms of each nuclide. Give a composition and a mass, or the ato
 :param mass: the mass of the material.
 :param fractions: `"mass"` or `"atom"`: the kind of the fractions.
 :param atoms: the atoms of each nuclide, in place of a composition and a mass.
-:param name: the name in the results. The default is the composition.
+:param name: the name in the results. The default is the composition, as NIS writes it (`"fe"` gives `"Fe"`).
+:raises ValueError: if a value is not correct, if there are no atoms, or if an element has no natural isotopes
+  (then give a nuclide, for example `"Tc99"`).
 
 :::{py:attribute} atoms
 :type: dict[str, float]
@@ -121,6 +123,9 @@ The steps: `Step(dt, flux, spectrum, label)`.
 ::::{py:class} Result
 The results of a calculation: one {py:class}`Snapshot` for each time. `print(result)` gives a table.
 `len(result)`, `result[i]` (by index) and `for snapshot in result` work as for a list.
+
+A result keeps the decay data of its calculation: if you change the library after the calculation, the result does
+not change.
 
 :::{py:attribute} labels
 :type: list[str]
@@ -335,7 +340,8 @@ The file of a part, downloaded if necessary.
 ::::
 
 ::::{py:class} Nuclide
-The decay data of a nuclide in a library. Get it with {py:meth}`Library.nuclide`.
+The decay data of a nuclide in a library. Get it with {py:meth}`Library.nuclide`. Two `Nuclide` objects are equal if they are the same
+nuclide of the same library.
 
 :::{py:attribute} half_life
 :type: float
@@ -405,7 +411,8 @@ The links from one nuclide.
 ::::
 
 ::::{py:class} Reaction
-A neutron reaction of a nuclide in a library, as NIS uses it. The values are in barns, the energies in eV.
+A neutron reaction of a nuclide in a library, as NIS uses it. The values are in barns, the energies in eV. Two
+`Reaction` objects are equal if they are the same reaction (and state) of the same nuclide of the same library.
 
 :::{py:attribute} name
 :type: str
@@ -453,8 +460,8 @@ with one value for each group, to change the library.
 :raises ValueError: (when set) if the number of values is not the number of groups, or if a value is below 0.
 :::
 
-:::{py:method} at(energy: float) -> float
-The cross section (b) at one energy (eV).
+:::{py:method} at(energy) -> float
+The cross section (b) at one energy: a number in eV, or a text such as `"14 MeV"` or `"0.0253 eV"`.
 :::
 
 :::{py:method} average(spectrum) -> float

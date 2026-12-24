@@ -86,7 +86,7 @@ The spectrum gives the shape of the neutron energies. The flux gives the number 
 | `"dt"` (or `"fusion"`) | 14.1 MeV, from D-T fusion |
 | `"dd"` | 2.45 MeV, from D-D fusion |
 | `"14 MeV"`, `"2.5 MeV"`, `"500 keV"`, `"0.0253 eV"` | one energy: one group, ±0.5 % |
-| `(bounds, values)` | your spectrum: group bounds in eV (one more than the values) |
+| `(bounds, values)` | your spectrum: group bounds in eV (one more than the values, going up), values 0 or more |
 | a `core.Spectrum` | your spectrum |
 
 ```python

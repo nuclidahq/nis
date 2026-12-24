@@ -17,7 +17,7 @@ import numpy as np
 from ._abundances import ABUNDANCES, ISOTOPE_MASSES
 from ._library import _ELEMENTS, Library, name_of, zai_of
 from ._nispy import core, data as _cdata, zai as _zai
-from ._units import format_time, grams, seconds
+from ._units import electronvolts, format_time, grams, seconds
 
 AVOGADRO = 6.02214076e23
 EV = 1.602176634e-19    # J
@@ -41,8 +41,22 @@ def _element_or_nuclide(name: str):
     return {name_of(zai_of(key)): 1.0}
 
 
+# a long-lived nuclide of the elements that have no natural isotopes, for the messages
+_LONG_LIVED = {"Tc": 99, "Pm": 147, "Po": 210, "At": 211, "Rn": 222, "Fr": 223, "Ra": 226, "Ac": 227, "Pa": 231,
+               "Np": 237, "Pu": 239, "Am": 241, "Cm": 244, "Bk": 247, "Cf": 251, "Es": 252, "Fm": 257}
+
+
+def _display(part: str) -> str:
+    """the name of an element ("Fe") or a nuclide ("Fe56") as NIS writes it"""
+    key = part.strip()
+    symbol = key[:1].upper() + key[1:].lower()
+    return symbol if symbol in ABUNDANCES else name_of(zai_of(key))
+
+
 def _example_a(symbol: str) -> int:
     """the mass number of a nuclide of an element that NIS follows, for an example in a message"""
+    if symbol in _LONG_LIVED:
+        return _LONG_LIVED[symbol]
     z = _ELEMENTS[symbol]
     found = sorted(int(n) % 10000 // 10 for n in _cdata.ALL_ZAIS() if int(n) // 10000 == z and int(n) % 10 == 0)
     return found[len(found)//2] if found else 1
@@ -68,6 +82,8 @@ class Material:
             self.atoms = {name_of(zai_of(n)): float(a) for n, a in atoms.items()}
             if any(not math.isfinite(a) or a < 0 for a in self.atoms.values()):
                 raise ValueError("the atoms must be 0 or more")
+            if not self.atoms:
+                raise ValueError("a material needs atoms, e.g. Material(atoms={'Co59': 1e20})")
             self.mass = sum(a*_molar_mass(n) for n, a in self.atoms.items())/AVOGADRO
             self.name = name or ", ".join(self.atoms)
             return
@@ -91,7 +107,7 @@ class Material:
         for part, iso in isotopes.items():
             for nuclide, f in iso.items():
                 self.atoms[nuclide] = self.atoms.get(nuclide, 0.0) + moles[part]*f*AVOGADRO
-        self.name = name or (composition if isinstance(composition, str) else ", ".join(parts))
+        self.name = name or ", ".join(_display(part) for part in parts)
 
     def __repr__(self) -> str:
         n = len(self.atoms)
@@ -117,7 +133,6 @@ _NAMED = {
     "watt": lambda: _shape(lambda e: math.exp(-e/0.988e6)*math.sinh(math.sqrt(2.249e-6*e))),
 }
 _FUSION = {"dt": 14.1e6, "d-t": 14.1e6, "fusion": 14.1e6, "dd": 2.45e6, "d-d": 2.45e6}
-_ENERGY_UNITS = {"ev": 1.0, "kev": 1e3, "mev": 1e6}
 
 
 def spectrum(kind, values=None) -> core.Spectrum:
@@ -133,7 +148,14 @@ def spectrum(kind, values=None) -> core.Spectrum:
     if isinstance(kind, core.Spectrum):
         return kind
     if values is not None:
-        return core.Spectrum([float(b) for b in kind], [float(v) for v in values])
+        bounds, values = [float(b) for b in kind], [float(v) for v in values]
+        if len(bounds) != len(values) + 1:
+            raise ValueError(f"a spectrum has one more bound than values: {len(bounds)} bounds, {len(values)} values")
+        if any(b <= a for a, b in zip(bounds, bounds[1:])) or bounds[0] < 0:
+            raise ValueError("the bounds of a spectrum (eV) must go up, from 0 or more")
+        if any(not math.isfinite(v) or v < 0 for v in values) or sum(values) <= 0:
+            raise ValueError("the values of a spectrum must be 0 or more, with a sum above 0")
+        return core.Spectrum(bounds, values)
     if isinstance(kind, (tuple, list)) and len(kind) == 2:
         return spectrum(kind[0], kind[1])
     key = str(kind).strip().lower().replace(" ", "")
@@ -141,13 +163,10 @@ def spectrum(kind, values=None) -> core.Spectrum:
         return _NAMED[key]()
     energy = _FUSION.get(key)
     if energy is None:
-        for unit in sorted(_ENERGY_UNITS, key=len, reverse=True):
-            if key.endswith(unit):
-                try:
-                    energy = float(key[:-len(unit)])*_ENERGY_UNITS[unit]
-                except ValueError:
-                    pass
-                break
+        try:
+            energy = electronvolts(kind)
+        except ValueError:
+            energy = None
     if energy is None or energy <= 0:
         raise ValueError(f"cannot make a spectrum from {kind!r}: give e.g. '14 MeV', 'dt', 'thermal', 'fission' "
                          "or (bounds, values)")
@@ -271,14 +290,20 @@ class Snapshot:
     {nuclide: atoms}, sink: the atoms of the products that NIS does not follow, from the start.
     """
 
-    def __init__(self, label: str, time: float, atoms: dict, library: Library):
+    def __init__(self, label: str, time: float, atoms: dict, library: Library, energy=None):
         self.label, self.time, self.atoms, self.library = label, time, atoms, library
         self.cooling, self.sink = None, 0.0
         self._per = None
+        # the decay data of the calculation: a later change to the library does not change this result
+        self._energy = energy if energy is not None else library.energy_data()
+
+    def _half_life(self, name: str) -> float:
+        lam = self._energy.decay_constants[_index()[name]]
+        return math.log(2)/lam if lam > 0 else float("inf")
 
     def _values(self):
         if self._per is None:
-            energy = self.library.energy_data()
+            energy = self._energy
             vector = np.asarray(core.vector_from_inventory(self.atoms))
             lam = np.asarray(energy.decay_constants)
             n = vector[:len(lam)]
@@ -316,8 +341,8 @@ class Snapshot:
     def top(self, n: int = 10, by: str = "activity") -> Table:
         """the n nuclides with the most activity (or "heat", "atoms")"""
         values = self.by_nuclide(by)
-        total = sum(values.values()) or 1.0
-        rows = [Row(name, v, v/total, self.library.nuclide(name).half_life)
+        total = sum(values.values())
+        rows = [Row(name, v, v/total if total > 0 else 0.0, self._half_life(name))
                 for name, v in list(values.items())[:n]]
         return Table(rows, by, f"{self.label}: {by} {total:.4e} {_UNITS[by]}")
 
@@ -488,6 +513,7 @@ def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=()
 
     # the cooling time is from the end of the last irradiation, or from the start before any irradiation
     atoms, t, snapshots, end_of_irradiation, sink = dict(material.atoms), 0.0, [], 0.0, 0.0
+    energy = library.energy_data()
     for step, label in zip(steps, labels):
         model = core.BasicModel()
         model.nuclides = atoms
@@ -505,7 +531,7 @@ def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=()
         atoms, t = dict(results[-1].nuclides), t + step.dt
         # the products that NIS does not follow (the sink): a total, they do not go to the next step
         sink += atoms.pop("SINK", 0.0)
-        snapshot = Snapshot(label, t, atoms, library)
+        snapshot = Snapshot(label, t, atoms, library, energy)
         snapshot.sink = sink
         if step.flux > 0:
             end_of_irradiation = t
@@ -674,6 +700,9 @@ def compare(material, libraries, **kwargs) -> Comparison:
 
     libraries: {name: library name or nis.Library}, or a list of them (then the titles are the names).
     """
+    if "library" in kwargs:
+        raise ValueError("give the libraries in `libraries`, not library=: compare(material, {'a': lib1, 'b': lib2}, "
+                         "...)")
     if not isinstance(libraries, dict):
         libraries = [_library(lib) for lib in libraries]
         titles = [lib.title for lib in libraries]

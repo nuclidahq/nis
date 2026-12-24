@@ -22,6 +22,8 @@ _TIME = {
 
 _MASS = {"ug": 1e-6, "µg": 1e-6, "mg": 1e-3, "g": 1.0, "kg": 1e3, "t": 1e6, "tonne": 1e6}
 
+_ENERGY = {"mev": 1e6, "kev": 1e3, "ev": 1.0}
+
 _TEXT = re.compile(r"^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*([a-zA-Zµ]+)\s*$")
 
 
@@ -35,7 +37,7 @@ def _parse(value, units: dict, what: str, default_unit: str) -> float:
         # the units are not case sensitive ("1 H", "1 Y", "1 KG"), except µ
         if not match or match.group(2).lower() not in units:
             raise ValueError(f"cannot read the {what} {value!r}: give a number in {default_unit} or a text like "
-                             + ("'30 d'" if what == "time" else "'1 kg'")
+                             + {"time": "'30 d'", "mass": "'1 kg'", "energy": "'14 MeV'"}[what]
                              + f" (units: {', '.join(sorted(set(units)))})")
         number = float(match.group(1))*units[match.group(2).lower()]
     if not math.isfinite(number) or number < 0:
@@ -51,6 +53,11 @@ def seconds(value) -> float:
 def grams(value) -> float:
     """A mass in grams: a number (g) or a text like "1 kg", "500 g", "2 t"."""
     return _parse(value, _MASS, "mass", "g")
+
+
+def electronvolts(value) -> float:
+    """An energy in eV: a number (eV) or a text like "14 MeV", "2.5 keV", "0.0253 eV"."""
+    return _parse(value, _ENERGY, "energy", "eV")
 
 
 def format_time(t: float) -> str:

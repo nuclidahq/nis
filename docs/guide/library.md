@@ -200,7 +200,7 @@ ValueError: Fe56 has no (n,f) in JEFF-4.0. It has: Fe56(n,x), Fe56(n,2n), Fe56(n
 
 | Method or attribute | Gives |
 |---|---|
-| `at(energy)` | the cross section (b) at one energy (eV) |
+| `at(energy)` | the cross section (b) at one energy: eV, or a text such as `"14 MeV"` |
 | `average(spectrum)` | the mean cross section (b) in a spectrum: a name such as `"thermal"`, or a `core.Spectrum` |
 | `energies`, `values` | the data: the group bounds (eV), and the value of each group (b): one value fewer than the energies |
 | `states`, `products` | the final states (0 is the ground state, 1 the first isomer), and the product of each state: `"SINK"` if NIS does not follow it |
