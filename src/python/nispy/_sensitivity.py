@@ -1,7 +1,8 @@
 """
 Sensitivities by the adjoint method: how much one result changes with each input, from one forward and one backward
-(adjoint) calculation. The cost is about that of 10 irradiations, for all the cross sections, half-lives, start atoms,
-groups of the spectrum, the flux and the times together.
+(adjoint) calculation, for all the cross sections, half-lives, start atoms, groups of the spectrum, the flux and the
+times together. It takes about as long as 30 irradiations (each step is solved twice forward and once backward, with
+the daughters of all the reactions), but a finite difference needs 2 irradiations for each input.
 
     w = nis.Material("W", mass="1 kg")
     s = nis.sensitivity(w, by="heat", spectrum="14 MeV", flux=1e14, time="1 y", cooling="30 d")
@@ -21,6 +22,7 @@ from ._inventory import CM2_TO_M2, Schedule, Step, _describe_time, _library, _ma
     _positive_flux
 from ._names import mt_of, name_of, nuclide_names, nuclide_positions, reaction_name, zai_of
 from ._nispy import core
+from ._reactions import ANYTHING_MT, branch_key
 from ._results import EV, QUANTITY_UNITS, check_quantity
 from ._spectra import describe_spectrum, spectrum as make_spectrum
 
@@ -39,8 +41,25 @@ class SensitivityTable(list):
     def __repr__(self) -> str:
         lines = [self.title] if self.title else []
         lines.append(f"  {'':28s} {'% per %':>10s}")
-        lines += [f"  {row.name:28s} {row.sensitivity:+10.4f}" for row in self]
+        lines += [f"  {row.name:28s} {_format(row.sensitivity)}" for row in self]
         return "\n".join(lines)
+
+
+def _format(value: float) -> str:
+    """4 decimals, or 3 digits for a value that is not 0 but too small for 4 decimals (not -0.0000)"""
+    return f"{value:+10.4f}" if value == 0 or abs(value) >= 5e-5 else f"{value:+10.2e}"
+
+
+def _when(steps: list) -> str:
+    """the time of the result, as the results of irradiate give it: the time after the end of the irradiation"""
+    if not any(step.flux > 0 for step in steps):
+        return f"after {_describe_time(sum(step.duration for step in steps))}"
+    cooling = 0.0
+    for step in reversed(steps):
+        if step.flux > 0:
+            break
+        cooling += step.duration
+    return f"{_describe_time(cooling)} after the irradiation" if cooling > 0 else "at the end of the irradiation"
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -147,8 +166,7 @@ def sensitivity(material, by: str = "heat", nuclides=None, spectrum=None, flux: 
     what = describe_spectrum(chosen_spectrum) if chosen_spectrum is not None else "decay"
     of = "" if nuclides is None else " of " + ", ".join(
         name_of(zai_of(n)) for n in ([nuclides] if isinstance(nuclides, (str, int)) else nuclides))
-    title = f"{material.name}: {by}{of} after {_describe_time(sum(step.duration for step in steps))}, {what}, " \
-            f"{library.title}"
+    title = f"{material.name}: {by}{of} {_when(steps)}, {what}, {library.title}"
     return Sensitivity(gradient, material, library, steps, groups, reactions, by, weights, weights_are_rates, title)
 
 
@@ -195,7 +213,10 @@ class Sensitivity:
     # tables ------------------------------------------------------------------------------------------------------
 
     def reactions(self, n: int = 10) -> SensitivityTable:
-        """the n cross sections with the largest sensitivity: all the values of a cross section 1 % higher"""
+        """
+        the n cross sections with the largest sensitivity: all the values of a cross section 1 % higher, the same as
+        library.reaction(nuclide, reaction, state).scale(1.01). A row of (n,x) (MT=5) is all its products.
+        """
         rows = sorted(self._reaction_sensitivities().items(), key=lambda item: -abs(item[1]))
         return SensitivityTable([SensitivityRow(name, value) for name, value in rows[:n]],
                                 f"{self.title}: the cross sections")
@@ -227,19 +248,41 @@ class Sensitivity:
         total = float(np.sum(self._groups.y))
         return np.asarray(self._groups.x), np.asarray(self._gradient.d_spectrum)*total/self.value
 
-    def cross_section(self, nuclide, reaction, state: int = None) -> tuple:
+    def cross_section(self, nuclide, reaction, state: int = None, product=None) -> tuple:
         """
         (the energies in eV, the sensitivity to the value at each energy) of one cross section: the value at
         energies[h] is the value of the group from energies[h] to energies[h+1]. The last value has no group (0).
         state: the final state of a cross section that the data splits by state (None is the total).
+        product: for (n,x) (MT=5), the product of the cross section, e.g. "H3" or "Hf180m", or its ZAI.
         """
-        zai, mt, final_state = zai_of(nuclide), mt_of(reaction), TOTAL_STATE if state is None else state
-        for k, xs in enumerate(self._reactions):
-            if (xs.parent_zai, xs.mt_number, xs.final_state) == (zai, mt, final_state):
-                values = np.asarray(xs.values)
-                return np.asarray(xs.energies), np.asarray(self._gradient.d_xs_values[k])*values/self.value
-        raise ValueError(f"{self.library.title} has no {name_of(zai)}({reaction_name(mt)})"
-                         + (f" state {state}" if state is not None else ""))
+        zai, mt = zai_of(nuclide), mt_of(reaction)
+        name = f"{name_of(zai)}({reaction_name(mt)})"
+        found = [(k, xs) for k, xs in enumerate(self._reactions) if (xs.parent_zai, xs.mt_number) == (zai, mt)]
+        if mt == ANYTHING_MT:
+            if state is not None:
+                raise ValueError(f"{name} has one cross section for each product: give the state in the product, "
+                                 "e.g. product='Hf180m'")
+            if product is None:
+                if len(found) > 1:
+                    named = [name_of(branch_key(mt, xs)) for _, xs in found if xs.product_za > 1]
+                    products = ", ".join(named[:5])
+                    raise ValueError(f"{name} has {len(found)} cross sections, one for each product: give "
+                                     f"product=..., e.g. {products}")
+            else:
+                # a ZAI number also works for a product that NIS does not follow (it goes to the ground state)
+                product_zai = int(product) if isinstance(product, (int, np.integer)) else zai_of(product)
+                found = [(k, xs) for k, xs in found if branch_key(mt, xs) == product_zai]
+        else:
+            if product is not None:
+                raise ValueError("product is only for (n,x) (MT=5): give the state of the product with state=...")
+            final_state = TOTAL_STATE if state is None else state
+            found = [(k, xs) for k, xs in found if xs.final_state == final_state]
+        if not found:
+            what = f" state {state}" if state is not None else (f" to {product}" if product is not None else "")
+            raise ValueError(f"{self.library.title} has no {name}{what}")
+        k, xs = found[0]
+        values = np.asarray(xs.values)
+        return np.asarray(xs.energies), np.asarray(self._gradient.d_xs_values[k])*values/self.value
 
     # the sums --------------------------------------------------------------------------------------------------
 
@@ -249,7 +292,9 @@ class Sensitivity:
             for xs, d_values in zip(self._reactions, d_xs_values):
                 value = float(np.dot(d_values, xs.values))/self.value
                 if value != 0:
-                    state = "" if xs.final_state == TOTAL_STATE else f" state {xs.final_state}"
+                    # (n,x) has one cross section for each product: one row for all of them, as scale() changes them
+                    split = xs.final_state != TOTAL_STATE and xs.mt_number != ANYTHING_MT
+                    state = f" state {xs.final_state}" if split else ""
                     name = f"{name_of(xs.parent_zai)}({reaction_name(xs.mt_number)}){state}"
                     by_reaction[name] = by_reaction.get(name, 0.0) + value
             self._by_reaction = by_reaction

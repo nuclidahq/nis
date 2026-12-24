@@ -7,6 +7,7 @@ import math
 import unittest
 
 import numpy as np
+import scipy.sparse
 
 import nispy as nis
 
@@ -95,10 +96,32 @@ class GradientTest(unittest.TestCase):
         n0 = np.asarray(core.vector_from_inventory(m.nuclides))
         for seed in range(3):
             weights = np.random.default_rng(seed).random(len(n0))
-            weights[-1] = 0.0       # the sink is set to 0 between the steps
+            # the sink too: it is set to 0 between the steps, and the adjoint must do the same
             g = core.compute_model_gradient(m, core.decay_mat(decay_data()), reaction_data(), weights)
             self.assertAlmostEqual(np.dot(g.steps.d_n0, n0)/g.steps.value, 1.0, delta=1e-13)
             self.assertAlmostEqual(g.steps.value/J(m, weights), 1.0, delta=1e-12)
+
+    def test_the_sink_between_the_steps(self):
+        # The sink is set to 0 between the steps, so J = the atoms in the sink at the end counts only the decays of
+        # the last step: n0 exp(-lambda t1) (1 - exp(-lambda t2)). The adjoint must set it to 0 too.
+        size = len(core.vector_from_inventory({}))
+        co60, sink = core.vector_from_inventory({"Co60": 1.0}).argmax(), size - 1
+        lam, t1, t2 = 1e-8, 2e7, 3e7
+        decay_mat = scipy.sparse.csc_matrix(([-lam, lam], ([co60, co60], [co60, sink])), shape=(size, size))
+        m = core.BasicModel()
+        m.nuclides = {"Co60": 1e20}
+        m.steps = [core.TimeStep(t1), core.TimeStep(t2)]
+        m.dt = t1
+        weights = np.zeros(size)
+        weights[sink] = 1.0
+        for reachable_only in (False, True):
+            g = core.compute_steps_gradient(m, decay_mat, weights, reachable_only=reachable_only)
+            expected = math.exp(-lam*t1)*(1 - math.exp(-lam*t2))
+            self.assertAlmostEqual(g.value/(1e20*expected), 1.0, delta=1e-12)
+            self.assertAlmostEqual(g.d_n0[co60]/expected, 1.0, delta=1e-12)
+            self.assertEqual(g.d_n0[sink], 0.0)
+            # the decays to the sink in the first step are not in J
+            self.assertAlmostEqual(g.d_dt[0]/(-lam*1e20*expected), 1.0, delta=1e-10)
 
     def test_reachable_only(self):
         # only the nuclides that are needed are solved: the same results, and dJ/dn0 is the same for the start atoms

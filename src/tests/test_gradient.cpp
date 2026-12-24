@@ -228,7 +228,7 @@ TEST_CASE( "compute_model_gradient: the forward and the backward (adjoint) resul
     for(unsigned seed=1; seed<=3; ++seed){
         std::srand(seed);
         Eigen::VectorX<double> w = (Eigen::VectorX<double>::Random(n0.size()).array() + 1.0).matrix();
-        w(data::SINK_INDEX) = 0.0;
+        // the sink too: it is set to 0 between the steps, and the adjoint does the same
         const auto g = solver::compute_model_gradient(model, decay_matrix(), reaction_data(), w, &yields);
         REQUIRE_THAT( g.steps.d_n0.dot(n0), WithinRel(g.steps.value, 1e-13) );
     }

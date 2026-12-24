@@ -309,7 +309,7 @@ print(s.reactions(3))
 ```
 
 ```text
-W: activity after 2 y, 14 MeV, JEFF-4.0: the cross sections
+W: activity 1 y after the irradiation, 14 MeV, JEFF-4.0: the cross sections
                                   % per %
   W182(n,2n)                      +0.7496
   W186(n,2n)                      +0.2377

@@ -309,14 +309,14 @@ print(f"flux {s.flux:+.3f}, irradiation time {s.irradiation_time:+.3f}, cooling 
 ```
 
 ```text
-W: activity after 2 y, 14 MeV, JEFF-4.0: the cross sections
+W: activity 1 y after the irradiation, 14 MeV, JEFF-4.0: the cross sections
                                   % per %
   W182(n,2n)                      +0.7496
   W186(n,2n)                      +0.2377
   W180(n,2n)                      +0.0070
   Re185(n,2n)                     +0.0019
   W183(n,2n)                      +0.0017
-W: activity after 2 y, 14 MeV, JEFF-4.0: the half-lives
+W: activity 1 y after the irradiation, 14 MeV, JEFF-4.0: the half-lives
                                   % per %
   W181                            +1.3536
   W185                            +0.7697

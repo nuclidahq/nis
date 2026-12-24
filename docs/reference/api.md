@@ -52,8 +52,8 @@ Do the same calculation with each library.
 
 ::::{py:function} sensitivity(material: Material, by: str = "heat", nuclides=None, spectrum=None, flux: float = None, time=None, cooling=None, *, library="jeff4", schedule: Schedule = None) -> Sensitivity
 The sensitivity of one result to all the inputs, by the adjoint method. It does one forward and one backward
-calculation: the cost is that of a few irradiations, for all the cross sections, half-lives, start atoms, groups of
-the spectrum, the flux and the times together. The result is in % per %: +0.5 means that 1 % more of the input gives
+calculation for all the cross sections, half-lives, start atoms, groups of the spectrum, the flux and the times
+together. It takes about as long as 30 irradiations, but a finite difference needs 2 irradiations for each input. The result is in % per %: +0.5 means that 1 % more of the input gives
 0.5 % more of the result.
 
 :param material: the material at the start.
@@ -324,8 +324,9 @@ All the cooling steps 1 % longer. It is 0 if there is no cooling.
 :::
 
 :::{py:method} reactions(n: int = 10) -> SensitivityTable
-The n cross sections with the largest sensitivity: all the values of one cross section 1 % higher. A cross section
-that the data splits by final state has one row for each state, for example `"Co59(n,g) state 1"`.
+The n cross sections with the largest sensitivity: all the values of one cross section 1 % higher. This is the same
+change as `library.reaction(nuclide, reaction, state).scale(1.01)`. A cross section that the data splits by final
+state has one row for each state, for example `"Co59(n,g) state 1"`. A row of (n,x) (MT=5) is all its products.
 :::
 
 :::{py:method} half_lives(n: int = 10) -> SensitivityTable
@@ -342,12 +343,14 @@ all the rows is 1.
 is 1 % of the total flux higher. Use it to find the energies that make the result.
 :::
 
-:::{py:method} cross_section(nuclide, reaction, state: int = None) -> tuple
+:::{py:method} cross_section(nuclide, reaction, state: int = None, product=None) -> tuple
 `(energies, values)`: the sensitivity to the value of each group of one cross section, on the energies of the data.
 The sum of the values is the row of {py:meth}`reactions`. `state` is the final state of a cross section that the
-data splits by state.
+data splits by state. `product` is for (n,x) (MT=5), which has one cross section for each product: a name or a
+ZAI, for example `cross_section("W182", "n,x", product="H3")`.
 
-:raises ValueError: if the library does not have the cross section.
+:raises ValueError: if the library does not have the cross section, or if (n,x) has more than one product and
+  `product` is not given.
 :::
 ::::
 

@@ -201,9 +201,20 @@ namespace nis {
         namespace detail {
 
             // The steps of compute_steps_gradient, for the inventory n0 at the start and the matrices of the
-            // nuclides in the solve. clean is the cleaning of the inventory between two steps.
+            // nuclides in the solve. clean is the cleaning of the inventory between two steps, and clean_adjoint
+            // its adjoint: the sink to 0 (the negative rounding values to 0 are taken as the identity).
             template<typename T>
             using Clean = std::function<Eigen::VectorX<T>(const Eigen::VectorX<T>&)>;
+
+            // the adjoint of clean_between_steps: it sets the sink to 0, so the sink has no importance before
+            template<typename T>
+            Eigen::VectorX<T> clean_adjoint(const Eigen::VectorX<T>& nbar){
+                Eigen::VectorX<T> next = nbar;
+                for(Eigen::Index i=data::MAX_SIZE; i<next.size(); ++i){
+                    next(i) = T(0);
+                }
+                return next;
+            }
 
             template<typename T>
             StepsGradient<T> steps_gradient(const std::vector<core::TimeStep<T>>& steps,
@@ -212,7 +223,8 @@ namespace nis {
                                             T spectrum_total,
                                             const Eigen::VectorX<T>& n0,
                                             const Eigen::VectorX<T>& w,
-                                            const Clean<T>& clean){
+                                            const Clean<T>& clean,
+                                            const Clean<T>& adjoint_of_clean){
                 const bool has_reactions = reaction_mat.size() > 0;
                 const int n_steps = static_cast<int>(steps.size());
 
@@ -281,6 +293,10 @@ namespace nis {
                             g.d_flux[s] = g.d_scale[s] * T(1e-4) / spectrum_total;
                         }
                     }
+                    // the start of this step is the cleaned end of the step before
+                    if(s > 0){
+                        nbar = adjoint_of_clean(nbar);
+                    }
                 }
                 g.d_n0 = nbar;
                 return g;
@@ -314,8 +330,8 @@ namespace nis {
         //  - all the nuclides are in each solve, unless reachable_only (see below);
         //  - a cooling step uses decay_mat + 0 * reaction_mat, so that dJ/dflux is given for it too
         //    (it tells if a flux in that step would make more or less of J);
-        //  - the cleaning between the steps (negative rounding values to 0) is taken as the identity
-        //    in the adjoint.
+        //  - the cleaning between the steps sets the sink to 0, and the adjoint does the same; it also sets the
+        //    negative rounding values to 0, and that part is taken as the identity in the adjoint.
         //
         // dJ/dflux is 0 for a step with no flux (the spectrum as it is given), and for a cooling step when
         // spectrum_total is 0; use d_scale for them. A step of length 0 is allowed (dJ/ddt is then w . mat^T n).
@@ -343,8 +359,12 @@ namespace nis {
                 throw std::invalid_argument("CRAM48 gradient: the weights must have the size of the inventory.\n");
             }
             const detail::Clean<T> clean = [](const Eigen::VectorX<T>& n){ return io::helpers::clean_between_steps<T>(n); };
+            const detail::Clean<T> adjoint_of_clean = [](const Eigen::VectorX<T>& nbar){
+                return detail::clean_adjoint<T>(nbar);
+            };
             if(!reachable_only){
-                return detail::steps_gradient<T>(steps, decay_mat, reaction_mat, spectrum_total, n0, w, clean);
+                return detail::steps_gradient<T>(steps, decay_mat, reaction_mat, spectrum_total, n0, w, clean,
+                                                 adjoint_of_clean);
             }
 
             // 1. The nuclides that get atoms: those that the start reaches through the entries that are not 0, in any
@@ -377,9 +397,13 @@ namespace nis {
             const detail::Clean<T> reduced_clean = [&](const Eigen::VectorX<T>& n){
                 return Eigen::VectorX<T>(select_t*io::helpers::clean_between_steps<T>(select*n));
             };
+            const detail::Clean<T> reduced_adjoint_of_clean = [&](const Eigen::VectorX<T>& nbar){
+                return Eigen::VectorX<T>(select_t*detail::clean_adjoint<T>(select*nbar));
+            };
             StepsGradient<T> g = detail::steps_gradient<T>(steps, reduce(decay_mat),
                                                            has_reactions ? reduce(reaction_mat) : Eigen::SparseMatrix<T>(),
-                                                           spectrum_total, select_t*n0, select_t*w, reduced_clean);
+                                                           spectrum_total, select_t*n0, select_t*w, reduced_clean,
+                                                           reduced_adjoint_of_clean);
             for(auto& nt: g.nt){
                 nt = select*nt;
             }

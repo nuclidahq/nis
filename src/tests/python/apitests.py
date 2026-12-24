@@ -587,6 +587,47 @@ class SensitivityTest(unittest.TestCase):
         self.assertIn("% per %", repr(self.activity.reactions(3)))
         self.assertIn("Bq", repr(self.activity))
 
+    def test_schedule(self):
+        """more steps: the value is that of irradiate, and all the fluxes 1 % higher against a finite difference"""
+        def schedule(factor=1.0):
+            return nis.Schedule().irradiate("10 d", flux=1e14*factor).cool("5 d").irradiate("5 d", flux=5e13*factor) \
+                .cool("10 d")
+
+        def activity(library, factor=1.0):
+            return nis.irradiate(self.MATERIAL, spectrum="14 MeV", schedule=schedule(factor),
+                                 library=library).activity[-1]
+        s = nis.sensitivity(self.MATERIAL, by="activity", spectrum="14 MeV", schedule=schedule(),
+                            library=mini_library())
+        self.assertAlmostEqual(s.value/activity(mini_library()), 1.0, places=10)
+        fd = (activity(mini_library(), 1.01) - activity(mini_library(), 0.99))/(0.02*s.value)
+        self.assertAlmostEqual(s.flux, fd, places=4)
+        self.assertIn("10 d after the irradiation", s.title)
+
+    def test_spectrum(self):
+        """dJ/d(flux of one group) times the total flux, in %, against a finite difference"""
+        bounds, values = [1e-5, 1.0, 1e5, 2e7], [1.0, 2.0, 3.0]
+
+        def activity(group, change):
+            changed = list(values)
+            changed[group] += change
+            return nis.irradiate(self.MATERIAL, spectrum=nis.spectrum(bounds, changed), flux=1e14, time="30 d",
+                                 cooling=["10 d"], library=mini_library()).activity[-1]
+        s = nis.sensitivity(self.MATERIAL, by="activity", spectrum=nis.spectrum(bounds, values), flux=1e14,
+                            time="30 d", cooling="10 d", library=mini_library())
+        got_bounds, sensitivities = s.spectrum()
+        np.testing.assert_allclose(got_bounds, bounds)
+        step = 1e-4*sum(values)
+        for group in range(len(values)):
+            fd = (activity(group, step) - activity(group, -step))/(2*step)*sum(values)/s.value
+            self.assertAlmostEqual(sensitivities[group], fd, places=4)
+
+    def test_small_values(self):
+        """a value that is not 0 but too small for 4 decimals is not printed as -0.0000"""
+        table = nis.SensitivityTable([nis._sensitivity.SensitivityRow("Co60(n,g)", -2.3e-6),
+                                      nis._sensitivity.SensitivityRow("Co59(n,g)", 0.0)])
+        self.assertIn("-2.30e-06", repr(table))
+        self.assertNotIn("-0.0000", repr(table))
+
     def test_bad_input(self):
         lib = mini_library()
         with self.assertRaises(ValueError):            # the atoms of which nuclides?
@@ -597,6 +638,8 @@ class SensitivityTest(unittest.TestCase):
             nis.sensitivity(self.MATERIAL, by="atoms", nuclides="Al27", library=lib, **self.INPUTS)
         with self.assertRaises(ValueError):
             self.activity.cross_section("Co59", "n,alpha", state=7)
+        with self.assertRaises(ValueError):            # a product is only for (n,x)
+            self.activity.cross_section("Co59", "n,g", product="Co60")
 
 
 class Jeff4Test(unittest.TestCase):
@@ -610,6 +653,22 @@ class Jeff4Test(unittest.TestCase):
         self.assertAlmostEqual(result.heat[0]/10.755, 1.0, places=3)
         self.assertEqual(result.top(1, at="end of irradiation")[0].nuclide, "W185")
         self.assertEqual(result.at("1 y").top(1)[0].nuclide, "W181")
+
+    def test_sensitivity_of_anything_reaction(self):
+        """(n,x) has one cross section for each product: one row in reactions(), and cross_section needs a product"""
+        # the (n,x) data of JEFF-4.0 starts at 20 MeV
+        s = nis.sensitivity(nis.Material("In115", mass="1 g"), by="activity", spectrum="30 MeV", flux=1e14,
+                            time="1 d", cooling="1 h")
+        row = dict(s.reactions(1000))["In115(n,x)"]
+        # the ZAI of each product (a neutron, ZAI 10, has no name)
+        products = [nis._reactions.branch_key(5, xs) for xs in s.library.core_data("reactions").find(491150, 5)
+                    if xs.product_za > 1]
+        self.assertGreater(len(products), 1)
+        self.assertNotEqual(row, 0.0)
+        with self.assertRaises(ValueError):
+            s.cross_section("In115", "n,x")
+        total = sum(float(np.sum(s.cross_section("In115", "n,x", product=product)[1])) for product in products)
+        self.assertAlmostEqual(total, row, places=12)
 
     def test_anything_reaction(self):
         """MT=5 (n,x) has more than one product: states are final states, the products are all of them"""
