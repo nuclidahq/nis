@@ -88,6 +88,34 @@ class GradientTest(unittest.TestCase):
         self.assertEqual(len(g.d_xs_values), len(reaction_data()))
         self.assertEqual(len(g.steps.nt), len(STEPS))
 
+    def test_forward_is_backward(self):
+        # the inventory is linear in the start atoms, so the forward result w . n(end) and the backward (adjoint)
+        # result dJ/dn0 . n0 are the same number, for any weights: the dot-product test of an adjoint
+        m = model(SPECTRUM, STEPS + [core.TimeStep(1e7, 1e17)])
+        n0 = np.asarray(core.vector_from_inventory(m.nuclides))
+        for seed in range(3):
+            weights = np.random.default_rng(seed).random(len(n0))
+            weights[-1] = 0.0       # the sink is set to 0 between the steps
+            g = core.compute_model_gradient(m, core.decay_mat(decay_data()), reaction_data(), weights)
+            self.assertAlmostEqual(np.dot(g.steps.d_n0, n0)/g.steps.value, 1.0, delta=1e-13)
+            self.assertAlmostEqual(g.steps.value/J(m, weights), 1.0, delta=1e-12)
+
+    def test_reachable_only(self):
+        # only the nuclides that are needed are solved: the same results, and dJ/dn0 is the same for the start atoms
+        m = model(SPECTRUM, STEPS)
+        decay_mat = core.decay_mat(decay_data())
+        full = core.compute_model_gradient(m, decay_mat, reaction_data(), self.weights)
+        reduced = core.compute_model_gradient(m, decay_mat, reaction_data(), self.weights, reachable_only=True)
+        self.assertAlmostEqual(reduced.steps.value/full.steps.value, 1.0, delta=1e-13)
+        np.testing.assert_allclose(reduced.steps.d_dt, full.steps.d_dt, rtol=1e-10)
+        np.testing.assert_allclose(reduced.steps.d_flux, full.steps.d_flux, rtol=1e-10)
+        np.testing.assert_allclose(reduced.d_spectrum, full.d_spectrum, rtol=1e-10)
+        for a, b in zip(reduced.d_xs_values, full.d_xs_values):
+            np.testing.assert_allclose(a, b, rtol=1e-10, atol=1e-12*abs(full.steps.value))
+        start = np.flatnonzero(np.asarray(core.vector_from_inventory(m.nuclides)))
+        np.testing.assert_allclose(np.asarray(reduced.steps.d_n0)[start], np.asarray(full.steps.d_n0)[start],
+                                   rtol=1e-10)
+
     def test_fields_are_converted_once(self):
         # a full library has about 90000 cross sections: a new conversion at each read makes a loop take hours
         m = model(SPECTRUM, STEPS)

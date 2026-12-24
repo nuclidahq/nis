@@ -3,6 +3,7 @@
 // finite difference of compute_steps with the reaction matrix made again. No nuclear data is needed.
 
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -14,6 +15,7 @@
 #include <Eigen/Sparse>
 
 #include "nis/cram.hpp"
+#include "nis/io/helpers.hpp"
 #include "nis/gradient.hpp"
 #include "nis/nuclides.hpp"
 #include "nis/solver.hpp"
@@ -215,6 +217,54 @@ TEST_CASE( "compute_model_gradient: the result is the same as compute_steps" ) {
     REQUIRE_THAT( g.steps.value, WithinRel(J(model, reaction_data()), 1e-12) );
     REQUIRE( g.d_spectrum.size() == SPECTRUM.size() );
     REQUIRE( g.d_xs_values.size() == reaction_data().size() );
+}
+
+TEST_CASE( "compute_model_gradient: the forward and the backward (adjoint) results are the same" ) {
+    // the inventory is linear in the start atoms, so w . n(end) = dJ/dn0 . n0 for any weights w:
+    // the dot-product test of an adjoint (the sink is set to 0 between the steps, so it has no weight)
+    const auto yields = fission_yields();
+    const auto model = make_model(SPECTRUM, STEPS);
+    const Eigen::VectorX<double> n0 = io::helpers::vector_from_inventory<double>(model.nuclides);
+    for(unsigned seed=1; seed<=3; ++seed){
+        std::srand(seed);
+        Eigen::VectorX<double> w = (Eigen::VectorX<double>::Random(n0.size()).array() + 1.0).matrix();
+        w(data::SINK_INDEX) = 0.0;
+        const auto g = solver::compute_model_gradient(model, decay_matrix(), reaction_data(), w, &yields);
+        REQUIRE_THAT( g.steps.d_n0.dot(n0), WithinRel(g.steps.value, 1e-13) );
+    }
+}
+
+TEST_CASE( "compute_model_gradient: reachable_only gives the same results" ) {
+    const auto yields = fission_yields();
+    const auto model = make_model(SPECTRUM, STEPS);
+    const auto full = solver::compute_model_gradient(model, decay_matrix(), reaction_data(), weights(), &yields);
+    const auto reduced = solver::compute_model_gradient(model, decay_matrix(), reaction_data(), weights(), &yields,
+                                                        std::nullopt, true);
+    REQUIRE_THAT( reduced.steps.value, WithinRel(full.steps.value, 1e-13) );
+    for(std::size_t s=0; s<STEPS.size(); ++s){
+        REQUIRE_THAT( reduced.steps.d_dt[s], WithinRel(full.steps.d_dt[s], 1e-10) );
+        REQUIRE_THAT( reduced.steps.d_flux[s], WithinRel(full.steps.d_flux[s], 1e-10) );
+        REQUIRE( (reduced.steps.nt[s] - full.steps.nt[s]).norm() <= 1e-12*full.steps.nt[s].norm() );
+    }
+    for(std::size_t g=0; g<full.d_spectrum.size(); ++g){
+        REQUIRE_THAT( reduced.d_spectrum[g], WithinRel(full.d_spectrum[g], 1e-10) );
+    }
+    for(std::size_t i=0; i<full.d_xs_values.size(); ++i){
+        for(std::size_t h=0; h<full.d_xs_values[i].size(); ++h){
+            REQUIRE_THAT( reduced.d_xs_values[i][h], WithinAbs(full.d_xs_values[i][h], 1e-10*std::abs(full.steps.value)) );
+        }
+    }
+    // the same entries of the matrices: a reaction with no rate still has a gradient
+    REQUIRE( reduced.steps.d_reaction_mat.nonZeros() == full.steps.d_reaction_mat.nonZeros() );
+    REQUIRE( reduced.steps.d_decay_mat.nonZeros() == full.steps.d_decay_mat.nonZeros() );
+    REQUIRE( Eigen::MatrixXd(reduced.steps.d_reaction_mat - full.steps.d_reaction_mat).norm()
+             <= 1e-10*Eigen::MatrixXd(full.steps.d_reaction_mat).norm() );
+    // dJ/dn0 is the same for the nuclides at the start, and 0 for a nuclide that is not reached
+    for(const auto& [name, atoms]: model.nuclides){
+        const int i = index(zai::get_from_name(name));
+        REQUIRE_THAT( reduced.steps.d_n0(i), WithinRel(full.steps.d_n0(i), 1e-10) );
+    }
+    REQUIRE( reduced.steps.d_n0(index(791970)) == 0.0 );       // Au197: nothing makes it here
 }
 
 TEST_CASE( "compute_model_gradient: dJ/d(spectrum) agrees with a finite difference" ) {

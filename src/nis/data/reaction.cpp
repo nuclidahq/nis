@@ -345,6 +345,21 @@ namespace nis {
             const auto D = [&](int row, int col){
                 return d_reaction_mat.coeff(row, col);
             };
+            // Each term of the gradient of a cross section is in the row of its parent in d_reaction_mat. So a parent
+            // with a row of 0 (for example a nuclide that the start does not reach) has a gradient of exactly 0, and its
+            // cross sections are skipped: for a material with no actinides, that skips the fission yields.
+            std::vector<char> row_has_gradient(static_cast<std::size_t>(d_reaction_mat.rows()), 0);
+            for(int col=0; col<d_reaction_mat.outerSize(); ++col){
+                for(Eigen::SparseMatrix<double>::InnerIterator it(d_reaction_mat, col); it; ++it){
+                    if(it.value() != 0.0){
+                        row_has_gradient[static_cast<std::size_t>(it.row())] = 1;
+                    }
+                }
+            }
+            const auto has_gradient = [&](int parent_zai){
+                const auto it = ZAI_MAP.find(parent_zai);
+                return (it != ZAI_MAP.end()) && row_has_gradient[static_cast<std::size_t>(it->second)];
+            };
             // dJ/d(rate) of add_reaction_rate: the parent loses the rate, each product (and secondary) gets it
             const auto path_gradient = [&](int parent_zai, int mt_number, int final_state){
                 if(ZAI_MAP.count(parent_zai) == 0){
@@ -401,7 +416,8 @@ namespace nis {
             };
             std::map<std::pair<int, int>, Rates> rates;
             for(const auto& xs: reaction_data){
-                if((xs.mt_number == INELASTIC_MT) || (xs.mt_number == ANYTHING_MT) || !is_reaction_mt(xs.mt_number) || uses_yields(xs)){
+                if((xs.mt_number == INELASTIC_MT) || (xs.mt_number == ANYTHING_MT) || !is_reaction_mt(xs.mt_number) || uses_yields(xs)
+                   || !has_gradient(xs.parent_zai)){
                     continue;
                 }
                 _check_cross_section(xs.energies, xs.values);
@@ -547,7 +563,7 @@ namespace nis {
                         }
                     }
                 }
-                if(!used){
+                if(!used || !has_gradient(xs.parent_zai)){
                     continue;
                 }
                 _check_cross_section(xs.energies, xs.values);

@@ -29,6 +29,7 @@
 // path, not a change of the data.
 
 #include <complex>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -197,10 +198,120 @@ namespace nis {
             std::vector<T> d_flux;
         };
 
+        namespace detail {
+
+            // The steps of compute_steps_gradient, for the inventory n0 at the start and the matrices of the
+            // nuclides in the solve. clean is the cleaning of the inventory between two steps.
+            template<typename T>
+            using Clean = std::function<Eigen::VectorX<T>(const Eigen::VectorX<T>&)>;
+
+            template<typename T>
+            StepsGradient<T> steps_gradient(const std::vector<core::TimeStep<T>>& steps,
+                                            const Eigen::SparseMatrix<T>& decay_mat,
+                                            const Eigen::SparseMatrix<T>& reaction_mat,
+                                            T spectrum_total,
+                                            const Eigen::VectorX<T>& n0,
+                                            const Eigen::VectorX<T>& w,
+                                            const Clean<T>& clean){
+                const bool has_reactions = reaction_mat.size() > 0;
+                const int n_steps = static_cast<int>(steps.size());
+
+                // the matrix of a step, its pattern is the union of the patterns of the two matrices
+                std::vector<T> scales(n_steps);
+                for(int s=0; s<n_steps; ++s){
+                    const auto& step = steps[s];
+                    // a cooling step has scale 0, but the matrix keeps the pattern of reaction_mat
+                    scales[s] = (step.flux.has_value() && step.flux.value() <= T(0)) ? T(0) : flux_scale(step, spectrum_total);
+                }
+                auto step_matrix = [&](int s){
+                    if(!has_reactions){
+                        return Eigen::SparseMatrix<T>(decay_mat);
+                    }
+                    return Eigen::SparseMatrix<T>(decay_mat + reaction_mat*scales[s]);
+                };
+                // the pattern of all the steps, with the explicit zeros of a cooling step
+                const Eigen::SparseMatrix<T> pattern = has_reactions
+                    ? core::cram48::detail::pattern_of<T>(core::cram48::detail::pattern_of<T>(decay_mat)
+                                                      + core::cram48::detail::pattern_of<T>(reaction_mat))
+                    : core::cram48::detail::pattern_of<T>(decay_mat);
+
+                StepsGradient<T> g;
+                // forward: keep the inventory at the start of each step
+                std::vector<Eigen::VectorX<T>> starts;
+                Eigen::VectorX<T> n = n0;
+                for(int s=0; s<n_steps; ++s){
+                    starts.push_back(n);
+                    core::cram48::detail::Tape tape;
+                    const Eigen::VectorX<T> nt = core::cram48::detail::forward<T>(step_matrix(s), n, steps[s].dt, tape);
+                    g.nt.push_back(nt);
+                    n = clean(nt);
+                }
+                g.value = w.dot(g.nt.back());
+
+                // reverse
+                g.d_dt.assign(n_steps, T(0));
+                g.d_scale.assign(n_steps, T(0));
+                g.d_flux.assign(n_steps, T(0));
+                g.d_decay_mat = core::cram48::detail::pattern_of<T>(decay_mat) * T(0);
+                g.d_reaction_mat = has_reactions ? Eigen::SparseMatrix<T>(core::cram48::detail::pattern_of<T>(reaction_mat) * T(0))
+                                             : Eigen::SparseMatrix<T>(reaction_mat);
+                const Eigen::SparseMatrix<T> decay_pattern = core::cram48::detail::pattern_of<T>(decay_mat);
+                const Eigen::SparseMatrix<T> reaction_pattern = has_reactions ? core::cram48::detail::pattern_of<T>(reaction_mat)
+                                                                          : Eigen::SparseMatrix<T>();
+                Eigen::VectorX<T> nbar = w;
+                for(int s=n_steps-1; s>=0; --s){
+                    const Eigen::SparseMatrix<T> mat_s = step_matrix(s);
+                    core::cram48::detail::Tape tape;
+                    core::cram48::detail::forward<T>(mat_s, starts[s], steps[s].dt, tape);
+                    Eigen::SparseMatrix<T> d_mat_s;
+                    const Eigen::VectorX<T> nbar_end = nbar;
+                    nbar = core::cram48::detail::reverse<T>(tape, nbar, steps[s].dt, pattern, d_mat_s);
+
+                    g.d_dt[s] = core::cram48::detail::d_dt_from_d_mat<T>(mat_s, d_mat_s, steps[s].dt, starts[s], nbar_end);
+                    // mat_s = decay_mat + scale reaction_mat, in the union pattern. The cwiseProduct
+                    // with a pattern of 1 takes the entries of d_mat_s in the pattern of that matrix.
+                    g.d_decay_mat += d_mat_s.cwiseProduct(decay_pattern);
+                    if(has_reactions){
+                        const Eigen::SparseMatrix<T> d_reaction_s = d_mat_s.cwiseProduct(reaction_pattern);
+                        g.d_reaction_mat += d_reaction_s * scales[s];
+                        g.d_scale[s] = reaction_mat.cwiseProduct(d_reaction_s).sum();
+                        // a step with a flux above 0 and no spectrum total throws in flux_scale (forward). A cooling
+                        // step with no spectrum total has no flux scale, so its dJ/dflux is left 0 (use d_scale).
+                        if(steps[s].flux.has_value() && (spectrum_total > T(0))){
+                            g.d_flux[s] = g.d_scale[s] * T(1e-4) / spectrum_total;
+                        }
+                    }
+                }
+                g.d_n0 = nbar;
+                return g;
+            }
+
+            // the matrix (size x indices.size()) that takes the nuclides of indices out of all the nuclides
+            template<typename T>
+            Eigen::SparseMatrix<T> selection(Eigen::Index size, const std::vector<int>& indices){
+                std::vector<Eigen::Triplet<T>> ones;
+                ones.reserve(indices.size());
+                for(std::size_t k=0; k<indices.size(); ++k){
+                    ones.emplace_back(indices[k], static_cast<int>(k), T(1));
+                }
+                Eigen::SparseMatrix<T> s(size, static_cast<Eigen::Index>(indices.size()));
+                s.setFromTriplets(ones.begin(), ones.end());
+                return s;
+            }
+
+            // a matrix of the nuclides in the solve, back to all the nuclides, in the pattern of full
+            template<typename T>
+            Eigen::SparseMatrix<T> expand(const Eigen::SparseMatrix<T>& reduced, const Eigen::SparseMatrix<T>& select,
+                                          const Eigen::SparseMatrix<T>& full){
+                return Eigen::SparseMatrix<T>(core::cram48::detail::pattern_of<T>(full)*T(0)
+                                              + select*reduced*Eigen::SparseMatrix<T>(select.transpose()));
+            }
+        }
+
         // The same steps as compute_steps, with the gradient of J = w . n(end).
         //
         // Differences to compute_steps, which change the result only by the rounding error:
-        //  - all the nuclides are in each solve (no reduction to the reachable nuclides);
+        //  - all the nuclides are in each solve, unless reachable_only (see below);
         //  - a cooling step uses decay_mat + 0 * reaction_mat, so that dJ/dflux is given for it too
         //    (it tells if a flux in that step would make more or less of J);
         //  - the cleaning between the steps (negative rounding values to 0) is taken as the identity
@@ -209,86 +320,74 @@ namespace nis {
         // dJ/dflux is 0 for a step with no flux (the spectrum as it is given), and for a cooling step when
         // spectrum_total is 0; use d_scale for them. A step of length 0 is allowed (dJ/ddt is then w . mat^T n).
         // Each step is solved again in the adjoint, so the memory is that of one step.
+        //
+        // reachable_only solves only the nuclides that are needed: those that get atoms from the start, their
+        // daughters in all the entries of the matrices (a reaction with no rate too), and the nuclides that these
+        // reach. This is much faster for a full library. All the results are the same (a parent with no atoms has a
+        // gradient of exactly 0 for all its entries), except dJ/dn0 of a nuclide that is left out: it is then 0, not
+        // the effect of atoms of it at the start.
         template<typename T=double>
         StepsGradient<T> compute_steps_gradient(const core::BasicModel<T>& model,
                                                 const Eigen::SparseMatrix<T>& decay_mat,
                                                 const Eigen::SparseMatrix<T>& reaction_mat,
                                                 T spectrum_total,
-                                                const Eigen::VectorX<T>& w){
+                                                const Eigen::VectorX<T>& w,
+                                                bool reachable_only = false){
             const bool has_reactions = reaction_mat.size() > 0;
             if(has_reactions && ((reaction_mat.rows() != decay_mat.rows()) || (reaction_mat.cols() != decay_mat.cols()))){
                 throw std::invalid_argument("The reaction and decay matrices must have the same size.\n");
             }
             const std::vector<core::TimeStep<T>> steps = time_steps(model);
-            const int n_steps = static_cast<int>(steps.size());
-
-            // the matrix of a step, its pattern is the union of the patterns of the two matrices
-            std::vector<T> scales(n_steps);
-            for(int s=0; s<n_steps; ++s){
-                const auto& step = steps[s];
-                // a cooling step has scale 0, but the matrix keeps the pattern of reaction_mat
-                scales[s] = (step.flux.has_value() && step.flux.value() <= T(0)) ? T(0) : flux_scale(step, spectrum_total);
-            }
-            auto step_matrix = [&](int s){
-                if(!has_reactions){
-                    return Eigen::SparseMatrix<T>(decay_mat);
-                }
-                return Eigen::SparseMatrix<T>(decay_mat + reaction_mat*scales[s]);
-            };
-            // the pattern of all the steps, with the explicit zeros of a cooling step
-            const Eigen::SparseMatrix<T> pattern = has_reactions
-                ? core::cram48::detail::pattern_of<T>(core::cram48::detail::pattern_of<T>(decay_mat)
-                                                      + core::cram48::detail::pattern_of<T>(reaction_mat))
-                : core::cram48::detail::pattern_of<T>(decay_mat);
-
-            StepsGradient<T> g;
-            // forward: keep the inventory at the start of each step
-            std::vector<Eigen::VectorX<T>> starts;
-            Eigen::VectorX<T> n = io::helpers::vector_from_inventory<T>(model.nuclides);
-            if(w.size() != n.size()){
+            const Eigen::VectorX<T> n0 = io::helpers::vector_from_inventory<T>(model.nuclides);
+            if(w.size() != n0.size()){
                 throw std::invalid_argument("CRAM48 gradient: the weights must have the size of the inventory.\n");
             }
-            for(int s=0; s<n_steps; ++s){
-                starts.push_back(n);
-                core::cram48::detail::Tape tape;
-                const Eigen::VectorX<T> nt = core::cram48::detail::forward<T>(step_matrix(s), n, steps[s].dt, tape);
-                g.nt.push_back(nt);
-                n = io::helpers::clean_between_steps<T>(nt);
+            const detail::Clean<T> clean = [](const Eigen::VectorX<T>& n){ return io::helpers::clean_between_steps<T>(n); };
+            if(!reachable_only){
+                return detail::steps_gradient<T>(steps, decay_mat, reaction_mat, spectrum_total, n0, w, clean);
             }
-            g.value = w.dot(g.nt.back());
 
-            // reverse
-            g.d_dt.assign(n_steps, T(0));
-            g.d_scale.assign(n_steps, T(0));
-            g.d_flux.assign(n_steps, T(0));
-            g.d_decay_mat = core::cram48::detail::pattern_of<T>(decay_mat) * T(0);
-            g.d_reaction_mat = has_reactions ? Eigen::SparseMatrix<T>(core::cram48::detail::pattern_of<T>(reaction_mat) * T(0))
-                                             : Eigen::SparseMatrix<T>(reaction_mat);
-            Eigen::VectorX<T> nbar = w;
-            for(int s=n_steps-1; s>=0; --s){
-                const Eigen::SparseMatrix<T> mat_s = step_matrix(s);
-                core::cram48::detail::Tape tape;
-                core::cram48::detail::forward<T>(mat_s, starts[s], steps[s].dt, tape);
-                Eigen::SparseMatrix<T> d_mat_s;
-                const Eigen::VectorX<T> nbar_end = nbar;
-                nbar = core::cram48::detail::reverse<T>(tape, nbar, steps[s].dt, pattern, d_mat_s);
-
-                g.d_dt[s] = core::cram48::detail::d_dt_from_d_mat<T>(mat_s, d_mat_s, steps[s].dt, starts[s], nbar_end);
-                // mat_s = decay_mat + scale reaction_mat, in the union pattern. The cwiseProduct
-                // with a pattern of 1 takes the entries of d_mat_s in the pattern of that matrix.
-                g.d_decay_mat += d_mat_s.cwiseProduct(core::cram48::detail::pattern_of<T>(decay_mat));
-                if(has_reactions){
-                    const Eigen::SparseMatrix<T> d_reaction_s = d_mat_s.cwiseProduct(core::cram48::detail::pattern_of<T>(reaction_mat));
-                    g.d_reaction_mat += d_reaction_s * scales[s];
-                    g.d_scale[s] = reaction_mat.cwiseProduct(d_reaction_s).sum();
-                    // a step with a flux above 0 and no spectrum total throws in flux_scale (forward). A cooling
-                    // step with no spectrum total has no flux scale, so its dJ/dflux is left 0 (use d_scale).
-                    if(steps[s].flux.has_value() && (spectrum_total > T(0))){
-                        g.d_flux[s] = g.d_scale[s] * T(1e-4) / spectrum_total;
-                    }
+            // 1. The nuclides that get atoms: those that the start reaches through the entries that are not 0, in any
+            //    step (a cooling step has fewer). A reaction with no rate moves no atoms.
+            const Eigen::SparseMatrix<T> rates = has_reactions
+                ? Eigen::SparseMatrix<T>(decay_mat.cwiseAbs() + reaction_mat.cwiseAbs())
+                : Eigen::SparseMatrix<T>(decay_mat.cwiseAbs());
+            const std::vector<int> with_atoms = reachable_indices<T>(rates, n0);
+            // 2. dJ/d(entry parent -> daughter) is the atoms of the parent times the adjoint of the daughter, also for an
+            //    entry of 0 (a reaction with no rate). So the solve also needs the daughters of these parents in all the
+            //    entries, and the nuclides that they reach (their adjoint comes from these).
+            const Eigen::SparseMatrix<T, Eigen::RowMajor> by_parent = has_reactions
+                ? Eigen::SparseMatrix<T>(core::cram48::detail::pattern_of<T>(decay_mat)
+                                         + core::cram48::detail::pattern_of<T>(reaction_mat))
+                : core::cram48::detail::pattern_of<T>(decay_mat);
+            Eigen::VectorX<T> needed = Eigen::VectorX<T>::Zero(n0.size());
+            for(const int parent: with_atoms){
+                needed(parent) = T(1);
+                for(typename Eigen::SparseMatrix<T, Eigen::RowMajor>::InnerIterator it(by_parent, parent); it; ++it){
+                    needed(it.col()) = T(1);
                 }
             }
-            g.d_n0 = nbar;
+            const Eigen::SparseMatrix<T> select = detail::selection<T>(n0.size(), reachable_indices<T>(rates, needed));
+            const Eigen::SparseMatrix<T> select_t = select.transpose();
+            // the reduced matrices keep the explicit zeros of the patterns (the reactions with no rate get a gradient)
+            const auto reduce = [&](const Eigen::SparseMatrix<T>& mat){
+                return Eigen::SparseMatrix<T>(select_t*mat*select
+                                              + select_t*core::cram48::detail::pattern_of<T>(mat)*select*T(0));
+            };
+            const detail::Clean<T> reduced_clean = [&](const Eigen::VectorX<T>& n){
+                return Eigen::VectorX<T>(select_t*io::helpers::clean_between_steps<T>(select*n));
+            };
+            StepsGradient<T> g = detail::steps_gradient<T>(steps, reduce(decay_mat),
+                                                           has_reactions ? reduce(reaction_mat) : Eigen::SparseMatrix<T>(),
+                                                           spectrum_total, select_t*n0, select_t*w, reduced_clean);
+            for(auto& nt: g.nt){
+                nt = select*nt;
+            }
+            g.d_n0 = select*g.d_n0;
+            g.d_decay_mat = detail::expand<T>(g.d_decay_mat, select, decay_mat);
+            if(has_reactions){
+                g.d_reaction_mat = detail::expand<T>(g.d_reaction_mat, select, reaction_mat);
+            }
             return g;
         }
 

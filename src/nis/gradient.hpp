@@ -41,15 +41,17 @@ namespace nis {
         // The same model as compute_steps, with the reaction matrix made from reaction_data and model.spectrum.
         // No model.spectrum is decay only (the reaction gradients are then empty).
         // No spectrum_total uses the total of model.spectrum, the same as compute_steps in python.
+        // reachable_only: only the nuclides that the start can reach are solved (see compute_steps_gradient).
         inline ModelGradient compute_model_gradient(const core::BasicModel<double>& model,
                                                     const Eigen::SparseMatrix<double>& decay_mat,
                                                     const data::ReactionData& reaction_data,
                                                     const Eigen::VectorX<double>& w,
                                                     const data::FissionYieldData* fission_yields = nullptr,
-                                                    std::optional<double> spectrum_total = std::nullopt){
+                                                    std::optional<double> spectrum_total = std::nullopt,
+                                                    bool reachable_only = false){
             ModelGradient g;
             if(model.spectrum == nullptr){
-                g.steps = compute_steps_gradient<double>(model, decay_mat, Eigen::SparseMatrix<double>(), 0.0, w);
+                g.steps = compute_steps_gradient<double>(model, decay_mat, Eigen::SparseMatrix<double>(), 0.0, w, reachable_only);
                 return g;
             }
             const core::Spectrum<double>& spectrum = *model.spectrum;
@@ -67,7 +69,7 @@ namespace nis {
             const Eigen::SparseMatrix<double> reaction_mat =
                 data::construct_reaction_matrix(reaction_data, spectrum, fission_yields)
                 + data::reaction_matrix_pattern(reaction_data, fission_yields);
-            g.steps = compute_steps_gradient<double>(model, decay_mat, reaction_mat, total, w);
+            g.steps = compute_steps_gradient<double>(model, decay_mat, reaction_mat, total, w, reachable_only);
 
             const data::ReactionGradient rg = data::reaction_matrix_gradient(reaction_data, spectrum,
                                                                              g.steps.d_reaction_mat, fission_yields);

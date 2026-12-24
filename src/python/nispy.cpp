@@ -524,7 +524,8 @@ PYBIND11_MODULE(_nispy, m) {
                                             const Eigen::SparseMatrix<double>& decay_mat,
                                             const Eigen::VectorX<double>& weights,
                                             std::optional<Eigen::SparseMatrix<double>> reaction_mat,
-                                            std::optional<double> spectrum_total){
+                                            std::optional<double> spectrum_total,
+                                            bool reachable_only){
                    double total = 0.0;
                    if(spectrum_total.has_value()){
                        total = spectrum_total.value();
@@ -537,15 +538,17 @@ PYBIND11_MODULE(_nispy, m) {
                    const Eigen::SparseMatrix<double> no_reactions;
                    return solver::compute_steps_gradient<double>(model, decay_mat,
                                                                  reaction_mat.has_value() ? reaction_mat.value() : no_reactions,
-                                                                 total, weights);
+                                                                 total, weights, reachable_only);
                },
                py::arg("model"), py::arg("decay_mat"), py::arg("weights"), py::arg("reaction_mat") = py::none(),
-               py::arg("spectrum_total") = py::none(),
+               py::arg("spectrum_total") = py::none(), py::arg("reachable_only") = false,
                R"pbdoc(
                    The same steps as compute_steps (with CRAM48), with the gradient of J = weights . n(end of the last step).
                    weights is a vector of the size of the inventory, e.g. vector_from_inventory({"Au197": 1.0}).
                    The flux, the matrix entries and the step lengths are fixed here; for the spectrum and the
                    cross sections use compute_model_gradient.
+                   reachable_only solves only the nuclides that the start can reach (much faster for a full library):
+                   all the results are the same, but dJ/dn0 is 0 for a nuclide that is not reached.
                )pbdoc");
 
     py::class_<data::ReactionGradient>(m_core, "ReactionGradient",
@@ -567,12 +570,15 @@ PYBIND11_MODULE(_nispy, m) {
     m_core.def("compute_model_gradient", &solver::compute_model_gradient,
                py::arg("model"), py::arg("decay_mat"), py::arg("reaction_data"), py::arg("weights"),
                py::arg("fission_yields") = nullptr, py::arg("spectrum_total") = py::none(),
+               py::arg("reachable_only") = false,
                R"pbdoc(
                    The steps of the model with the reaction matrix made from reaction_data and model.spectrum, and the
                    gradient of J = weights . n(end) with respect to all the inputs: the inventory at the start, the
                    length and flux of each step, the matrix entries, each group of the spectrum and each cross section value.
                    No model.spectrum is decay only. No spectrum_total uses the total of model.spectrum (then the spectrum
                    of a step with a flux is normalised to it, so only its shape matters).
+                   reachable_only solves only the nuclides that the start can reach (much faster for a full library):
+                   all the results are the same, but dJ/dn0 is 0 for a nuclide that is not reached.
                )pbdoc");
 
     py::module m_data = m.def_submodule("data");
