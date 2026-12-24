@@ -290,6 +290,53 @@ activity.
 
 :::{note}
 Each copy with a changed cross section reads the cross sections again, in about 3 seconds. For a large study, use
-the core functions: change the `ReactionData` in place, and make only the reaction matrix again. See
-[Change the nuclear data](change-data.md).
+{py:func}`nis.sensitivity <nispy.sensitivity>` (below), or the core functions: change the `ReactionData` in place, and make only the
+reaction matrix again. See [Change the nuclear data](change-data.md).
+:::
+
+### All the sensitivities at once
+
+The loop above does one calculation for each change. {py:func}`nis.sensitivity <nispy.sensitivity>` gives the sensitivity to all the
+inputs together, from one forward and one backward (adjoint) calculation. The values are in % per %: +0.75 means
+that 1 % more of the input gives 0.75 % more of the result.
+
+```python
+tungsten = nis.Material("W", mass="1 kg")
+s = nis.sensitivity(tungsten, by="activity", spectrum="14 MeV", flux=1e14, time="1 y", cooling="1 y")
+print(s.reactions(5))
+print(s.half_lives(3))
+print(f"flux {s.flux:+.3f}, irradiation time {s.irradiation_time:+.3f}, cooling time {s.cooling_time:+.3f}")
+```
+
+```text
+W: activity after 2 y, 14 MeV, JEFF-4.0: the cross sections
+                                  % per %
+  W182(n,2n)                      +0.7496
+  W186(n,2n)                      +0.2377
+  W180(n,2n)                      +0.0070
+  Re185(n,2n)                     +0.0019
+  W183(n,2n)                      +0.0017
+W: activity after 2 y, 14 MeV, JEFF-4.0: the half-lives
+                                  % per %
+  W181                            +1.3536
+  W185                            +0.7697
+  Ta179                           -0.0026
+flux +0.997, irradiation time +0.256, cooling time -2.383
+```
+
+The values agree with the loop: 10 % more of W-182 (n,2n) gave 7.49 % more activity, and the sensitivity is 0.75 %
+per %. A longer half-life of W-181 gives more activity after 1 year, because less of it has decayed.
+
+The sensitivities are for small changes. For a large change, do the calculation again with a changed copy.
+
+Other results:
+
+- `by="heat"` for the decay heat, and `by="atoms", nuclides="Co60"` for the atoms of some nuclides.
+- `s.atoms()` gives the sensitivity to the atoms of each nuclide of the material. Their sum is 1.
+- `s.spectrum()` gives the sensitivity to the flux in each group of the spectrum.
+- `s.cross_section("W182", "n,2n")` gives the sensitivity to each group of one cross section.
+
+:::{note}
+`nis.sensitivity` takes about 4 seconds for natural tungsten with all of JEFF-4.0, after the data is read. It solves
+only the nuclides that the material can reach, as `irradiate` does.
 :::

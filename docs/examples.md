@@ -22,7 +22,7 @@ import nispy as nis
 | [Ground state or isomer](#ground-state-or-isomer) | `branching` |
 | [A natural decay chain](#a-natural-decay-chain) | `decay_chain` |
 | [Which reaction is important?](#which-reaction-is-important) | `copy`, `remove`, `compare` |
-| [Sensitivity to the cross sections](#sensitivity-to-the-cross-sections) | `scale` in a loop |
+| [Sensitivity to the cross sections](#sensitivity-to-the-cross-sections) | `scale` in a loop, `sensitivity` |
 | [Two decay libraries](#two-decay-libraries) | a library from two sources, `compare` |
 | [To a spreadsheet](#to-a-spreadsheet) | `to_pandas`, CSV |
 
@@ -299,6 +299,21 @@ for nuclide, reaction in [("W182", "n,2n"), ("W186", "n,2n"), ("W180", "n,2n")]:
 W182(n,2n) +10 %: activity after 1 y +7.49 %
 W186(n,2n) +10 %: activity after 1 y +2.38 %
 W180(n,2n) +10 %: activity after 1 y +0.07 %
+```
+
+Or get the sensitivity to all the cross sections at once, in % per % (one forward and one backward calculation):
+
+```python
+s = nis.sensitivity(tungsten, by="activity", spectrum="14 MeV", flux=1e14, time="1 y", cooling="1 y")
+print(s.reactions(3))
+```
+
+```text
+W: activity after 2 y, 14 MeV, JEFF-4.0: the cross sections
+                                  % per %
+  W182(n,2n)                      +0.7496
+  W186(n,2n)                      +0.2377
+  W180(n,2n)                      +0.0070
 ```
 
 ## Two decay libraries

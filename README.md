@@ -83,6 +83,9 @@ or seconds.
   .cool("1 d").irradiate("1 w", flux=5e13).cool("1 y"))`.
 - The results: `result.activity` and `result.heat` (NumPy arrays), `result.at("1 d").by_nuclide("heat")`,
   `result.to_pandas()`, `result.plot()`.
+- Sensitivities: `s = nis.sensitivity(tungsten, by="heat", spectrum="14 MeV", flux=1e14, time="1 y", cooling="30 d")`
+  gives the sensitivity of the heat to all the cross sections, half-lives, start atoms, the flux and the times
+  together (one forward and one backward calculation): `s.reactions(10)`, `s.half_lives(10)`, `s.flux`.
 
 ## The nuclear data in Python
 
@@ -621,6 +624,9 @@ The flux of a step scales the reaction matrix by `flux_scale(step, spectrum_tota
 
 ### Gradients (adjoint method)
 
+For the simple API, `nis.sensitivity` does this for you and gives the values in % per % (see the
+[sensitivity guide](docs/guide/what-if.md)). The core functions below are for other results and for optimisation.
+
 `compute_model_gradient` solves the same steps, and gives the gradient of one result `J = weights . n(end)`
 with respect to all the inputs. It uses one forward and one adjoint solve for each step, so the cost does not
 depend on the number of inputs. The inputs are the atoms at the start, the length and the flux of each step,
@@ -642,6 +648,8 @@ g.d_xs_values[i]       # dJ/d(values) of reaction_data[i], in 1/barn
 - The gradient is of the CRAM48 result itself, so it agrees with a finite difference to the rounding error.
 - A step with a flux normalises the spectrum, so only its shape matters: `g.d_spectrum` includes that.
 - `compute_steps_gradient` (with a reaction matrix) and `solver_cram48_gradient` (one solve) are the lower levels.
+- `reachable_only=True` solves only the nuclides that the start can reach (and their daughters): the same results,
+  much faster for a full library. Only `d_n0` of a nuclide that is left out is then 0.
 - C++: [src/nis/cram_adjoint.hpp](src/nis/cram_adjoint.hpp) and [src/nis/gradient.hpp](src/nis/gradient.hpp).
 
 Example: [examples/python/gold.py](examples/python/gold.py) finds the neutron spectrum that makes the most stable
