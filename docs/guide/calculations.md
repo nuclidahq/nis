@@ -32,7 +32,8 @@ The first run downloads the JEFF-4.0 data (see [Nuclear data](nuclear-data.md)).
 
 ## Times, masses and names
 
-Give a time or a mass as a number or as text with a unit.
+Give a time or a mass as a number or as text with a unit. The units are not case sensitive (`"1 H"` is `"1 h"`). A
+number as a text, such as `"3600"`, is in seconds or grams.
 
 | Quantity | Number | Text |
 |---|---|---|
@@ -163,14 +164,17 @@ Co59 (1 g), Schedule(irradiate 8 h, cool 16 h, irradiate 8 h, cool 16 h, irradia
   time                   from start  activity (Bq)     heat (W)  main nuclide (activity)
   irradiate 8 h                 8 h     4.0531e+08   1.6846e-04  Co60 (100 %)
   cool 16 h                     1 d     4.0398e+08   1.6831e-04  Co60 (100 %)
-  irradiate 8 h             1.333 d     8.1091e+08   3.3690e-04  Co60 (100 %)
-  cool 16 h                     2 d     8.0782e+08   3.3656e-04  Co60 (100 %)
-  irradiate 8 h             2.333 d     1.2164e+09   5.0527e-04  Co60 (100 %)
+  irradiate 8 h (2)         1.333 d     8.1091e+08   3.3690e-04  Co60 (100 %)
+  cool 16 h (2)                 2 d     8.0782e+08   3.3656e-04  Co60 (100 %)
+  irradiate 8 h (3)         2.333 d     1.2164e+09   5.0527e-04  Co60 (100 %)
   cool 1 w                  9.333 d     1.2087e+09   5.0359e-04  Co60 (100 %)
 ```
 
 - The `spectrum` of `irradiate` is used for the steps with no spectrum.
 - Do not give `flux`, `time` or `cooling` with a schedule: the schedule has its own steps. It is an error.
+- The time of a step is its length: `.cool("1 d").cool("1 d")` is 2 days of cooling. In `irradiate(cooling=...)`
+  and in `decay()`, the times are from a fixed time (the end of the irradiation, or the start).
+- Each result has its own label. A label that is there already gets `(2)`, then `(3)`: `"irradiate 8 h (2)"`.
 - Give a label to a step to find it in the results: `.cool("1 y", label="storage")`.
 - A step can have a different spectrum: `.irradiate("1 h", flux=1e12, spectrum="fission")`.
 
@@ -204,20 +208,27 @@ result.at(86400)              # the same: a time in seconds
 ```
 
 `at()` looks for the label, then for the cooling time, then for the time from the start. A number in `at()` is always
-seconds, never an index.
+seconds, never an index. If two results have the same time, `at()` gives an error: give the label.
 
 | A snapshot has | Gives |
 |---|---|
 | `activity`, `heat` | the total, in Bq and W |
 | `atoms` | a dictionary: the atoms of each nuclide |
-| `by_nuclide(by)` | a dictionary, largest first: `by` is `"activity"`, `"heat"` or `"atoms"` |
+| `by_nuclide(by)` | a dictionary, largest first: `by` is `"activity"`, `"heat"` or `"atoms"`. Only the nuclides above 0 |
+| `of(nuclide, by)` | the value of one nuclide: 0 if there is none |
 | `top(n, by)` | a table of the `n` largest nuclides |
 | `label`, `time`, `cooling` | the label, the time from the start (s), and the cooling time (s): from the end of the irradiation, or from the start if there was no irradiation. `None` during an irradiation |
 | `sink` | the atoms that went to the sink (see [Basic concepts](concepts.md)) |
 
 ```python
 end = result[0]
-print(f"{end.by_nuclide('atoms')['W185']:.4e} atoms of W185")
+print(f"{end.of('W185', 'atoms'):.4e} atoms of W185")
+```
+
+For one nuclide at each time, use `result.of()`. It gives a NumPy array:
+
+```python
+print(result.of("W185"))        # Bq at each time
 ```
 
 ### The main nuclides

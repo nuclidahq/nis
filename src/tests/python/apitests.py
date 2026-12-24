@@ -41,6 +41,13 @@ class UnitsTest(unittest.TestCase):
         for bad in ("-1 s", "1 parsec", "h", float("nan")):
             with self.assertRaises(ValueError):
                 seconds(bad)
+        # the units are not case sensitive, and a number as a text is in seconds
+        self.assertEqual(seconds("1 H"), 3600.0)
+        self.assertEqual(seconds("1 Y"), seconds("1 y"))
+        self.assertEqual(seconds("3600"), 3600.0)
+        self.assertEqual(grams("1 KG"), 1000.0)
+        with self.assertRaises(ValueError):
+            seconds(True)
 
     def test_masses(self):
         self.assertEqual(grams("1 kg"), 1000.0)
@@ -92,6 +99,11 @@ class MaterialTest(unittest.TestCase):
             nis.Material("Xx", mass="1 g")
         with self.assertRaises(ValueError):
             nis.Material({"W": -1}, mass="1 g")
+        with self.assertRaises(ValueError):
+            nis.Material(atoms={"Co60": -1e20})
+        with self.assertRaises(ValueError) as error:
+            nis.Material("Tc", mass="1 g")              # no natural isotopes
+        self.assertIn("no natural isotopes", str(error.exception))
 
 
 class SpectrumTest(unittest.TestCase):
@@ -165,6 +177,7 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(len(chain.links), 1)
         self.assertIn("Ni60", chain)
         self.assertIn("└── β- 100 % -> Ni60", repr(chain))
+        self.assertEqual(mini_library().nuclide("Co60").decay_chain(max_depth=0).nuclides, ["Co60"])
 
     def test_reactions(self):
         lib = mini_library()
@@ -215,6 +228,11 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(reaction.at(3e7), 0.0)
         with self.assertRaises(ValueError):
             lib.add_reaction("Al27", 37, [1.0, 2e7], [1.0])
+        # the state is None for the total, as in reaction()
+        lib.add_reaction("Co59", 37, [1.0, 2e7], [1.0], state=None)
+        self.assertEqual(lib.reaction("Co59", "n,4n").at(1e6), 1.0)
+        with self.assertRaises(ValueError):
+            lib.add_reaction("Co59", 41, [1.0, 2e7], [1.0], state=-1)
 
     def test_a_change_stays_in_its_library(self):
         lib = mini_library()
@@ -242,6 +260,11 @@ class LibraryTest(unittest.TestCase):
         b = nis.irradiate(co60, library=changed, schedule=nis.Schedule().cool("1 s"))
         self.assertAlmostEqual(b.activity[0]/a.activity[0], lib.nuclide("Co60").half_life/seconds("1 y"),
                                places=3)
+        for bad in (0, "0 s", float("inf")):
+            with self.assertRaises(ValueError):
+                changed.nuclide("Co60").half_life = bad
+        with self.assertWarns(UserWarning):             # a stable nuclide has no decay modes: to the sink
+            changed.nuclide("Co59").half_life = "1 y"
 
     def test_remove_and_set_values(self):
         lib = mini_library()
@@ -343,6 +366,45 @@ class IrradiateTest(unittest.TestCase):
                                   library=lib).description
         self.assertIn("2 groups 1e-05-2e+07 eV", described)
 
+    def test_one_time(self):
+        lib = mini_library()
+        cobalt = nis.Material("Co59", mass="1 g")
+        one = nis.irradiate(cobalt, spectrum="thermal", flux=1e12, time="1 d", cooling="1 d", library=lib)
+        self.assertEqual(one.labels, ["end of irradiation", "1 d"])
+        self.assertEqual(nis.decay(nis.Material(atoms={"Co60": 1e20}), "10 y", library=lib).labels, ["10 y"])
+        self.assertEqual(nis.decay(nis.Material(atoms={"Co60": 1e20}), 3600, library=lib).labels, ["1 h"])
+        for bad in (dict(time=0), dict(time="1 d", flux="a lot"), dict(time="1 d", flux=float("nan"))):
+            args = dict(spectrum="thermal", flux=1e12, library=lib)
+            args.update(bad)
+            with self.assertRaises(ValueError):
+                nis.irradiate(cobalt, **args)
+        with self.assertRaises(ValueError):
+            nis.Schedule().cool(0)
+
+    def test_the_labels_are_unique(self):
+        lib = mini_library()
+        cobalt = nis.Material("Co59", mass="1 g")
+        shifts = nis.Schedule().irradiate("1 d", flux=1e12).cool("1 d").irradiate("1 d", flux=1e12).cool("1 d")
+        result = nis.irradiate(cobalt, spectrum="thermal", schedule=shifts, library=lib)
+        self.assertEqual(result.labels, ["irradiate 1 d", "cool 1 d", "irradiate 1 d (2)", "cool 1 d (2)"])
+        self.assertIs(result.at("cool 1 d (2)"), result[3])
+        with self.assertRaises(KeyError):
+            result.at("1 d")                            # two results have a cooling time of 1 d
+        self.assertIs(result.at("4 d"), result[3])      # the time from the start
+
+    def test_one_nuclide(self):
+        lib = mini_library()
+        cobalt = nis.Material("Co59", mass="1 g")
+        result = nis.irradiate(cobalt, spectrum="thermal", flux=1e12, time="1 d", cooling=["1 y"], library=lib)
+        co60 = result.of("Co60")
+        self.assertEqual(len(co60), 2)
+        self.assertEqual(co60[0], result[0].by_nuclide()["Co60"])
+        self.assertEqual(result[0].of("Ni60"), 0.0)       # none at the end of irradiation: 0, not a KeyError
+        self.assertGreater(result.of("Ni60", by="atoms")[1], 0.0)
+        self.assertEqual(result.of("Co59", by="atoms")[0], result[0].atoms["Co59"])
+        with self.assertRaises(ValueError):
+            result.of("Co60", by="mass")
+
     def test_decay(self):
         lib = mini_library()
         co60 = nis.Material(atoms={"Co60": 1e20})
@@ -380,6 +442,16 @@ class IrradiateTest(unittest.TestCase):
         self.assertAlmostEqual(row.values["x2"]/row.values["mini"], 2.0, places=4)
         self.assertAlmostEqual(row.ratios["x2"], 2.0, places=4)
         self.assertIsInstance(table, nis.ComparisonTable)
+        self.assertEqual(len(comparison), 2)
+        self.assertEqual(list(comparison), ["mini", "x2"])
+        self.assertEqual(comparison.names, ["mini", "x2"])
+        self.assertIn("x2", comparison)
+        self.assertEqual([name for name, _ in comparison.items()], ["mini", "x2"])
+        with self.assertRaises(ValueError):
+            comparison.plot("atoms")
+        with self.assertRaises(ValueError):             # two libraries with the same title
+            nis.compare(nis.Material("Co59", mass="1 g"), [lib, lib.copy()], spectrum="thermal", flux=1e10,
+                        time="1 h")
 
 
 @unittest.skipUnless(has_jeff4(), "needs the JEFF-4.0 data: nis.data.download('jeff4')")
@@ -419,3 +491,5 @@ class Jeff4Test(unittest.TestCase):
         self.assertGreater(with_yields.by_nuclide("atoms").get("Cs137", 0.0), 0.0)
         self.assertNotIn("Cs137", without.atoms)
         self.assertGreater(without.sink, 0.0)
+        modes = nis.Library("jeff4").nuclide("Cf252").modes
+        self.assertIn(("SF", "SINK"), [(b.mode, b.daughter) for b in modes])

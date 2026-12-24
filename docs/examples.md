@@ -55,7 +55,7 @@ A gold foil is a usual way to measure a neutron flux. Irradiate 100 mg of gold i
 foil = nis.Material("Au", mass="100 mg")
 result = nis.irradiate(foil, spectrum="thermal", flux=1e10, time="2.7 d", cooling=["1 h", "1 d", "1 w"])
 print(result)
-print(f"Au198 at the end of irradiation: {result[0].by_nuclide()['Au198']:.4e} Bq")
+print(f"Au198 at the end of irradiation: {result[0].of('Au198'):.4e} Bq")
 ```
 
 ```text
@@ -106,8 +106,8 @@ Li-6 (n,t) makes tritium. Irradiate 10 g of enriched lithium (90 % Li-6 atoms):
 lithium = nis.Material({"Li6": 0.9, "Li7": 0.1}, mass="10 g", fractions="atom")
 result = nis.irradiate(lithium, spectrum="thermal", flux=1e13, time="30 d")
 end = result[0]
-print(f"{end.by_nuclide('atoms')['H3']:.4e} atoms of H3")
-print(f"{end.by_nuclide('activity')['H3']:.4e} Bq of H3")
+print(f"{end.of('H3', 'atoms'):.4e} atoms of H3")
+print(f"{end.of('H3'):.4e} Bq of H3")
 ```
 
 ```text
@@ -163,9 +163,9 @@ Co59 (1 g), Schedule(irradiate 8 h, cool 16 h, irradiate 8 h, cool 16 h, irradia
   time                   from start  activity (Bq)     heat (W)  main nuclide (activity)
   irradiate 8 h                 8 h     4.0531e+08   1.6846e-04  Co60 (100 %)
   cool 16 h                     1 d     4.0398e+08   1.6831e-04  Co60 (100 %)
-  irradiate 8 h             1.333 d     8.1091e+08   3.3690e-04  Co60 (100 %)
-  cool 16 h                     2 d     8.0782e+08   3.3656e-04  Co60 (100 %)
-  irradiate 8 h             2.333 d     1.2164e+09   5.0527e-04  Co60 (100 %)
+  irradiate 8 h (2)         1.333 d     8.1091e+08   3.3690e-04  Co60 (100 %)
+  cool 16 h (2)                 2 d     8.0782e+08   3.3656e-04  Co60 (100 %)
+  irradiate 8 h (3)         2.333 d     1.2164e+09   5.0527e-04  Co60 (100 %)
   cool 1 w                  9.333 d     1.2087e+09   5.0359e-04  Co60 (100 %)
 ```
 

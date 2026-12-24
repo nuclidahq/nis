@@ -15,7 +15,7 @@ from collections import namedtuple
 import numpy as np
 
 from ._abundances import ABUNDANCES, ISOTOPE_MASSES
-from ._library import Library, name_of, zai_of
+from ._library import _ELEMENTS, Library, name_of, zai_of
 from ._nispy import core, data as _cdata, zai as _zai
 from ._units import format_time, grams, seconds
 
@@ -36,7 +36,16 @@ def _element_or_nuclide(name: str):
     symbol = key[:1].upper() + key[1:].lower()
     if symbol in ABUNDANCES:
         return dict(ABUNDANCES[symbol])
+    if symbol in _ELEMENTS:
+        raise ValueError(f"{symbol} has no natural isotopes: give a nuclide, e.g. {symbol}{_example_a(symbol)}")
     return {name_of(zai_of(key)): 1.0}
+
+
+def _example_a(symbol: str) -> int:
+    """the mass number of a nuclide of an element that NIS follows, for an example in a message"""
+    z = _ELEMENTS[symbol]
+    found = sorted(int(n) % 10000 // 10 for n in _cdata.ALL_ZAIS() if int(n) // 10000 == z and int(n) % 10 == 0)
+    return found[len(found)//2] if found else 1
 
 
 class Material:
@@ -57,6 +66,8 @@ class Material:
             if composition is not None or mass is not None:
                 raise ValueError("give atoms, or a composition and a mass, not both")
             self.atoms = {name_of(zai_of(n)): float(a) for n, a in atoms.items()}
+            if any(not math.isfinite(a) or a < 0 for a in self.atoms.values()):
+                raise ValueError("the atoms must be 0 or more")
             self.mass = sum(a*_molar_mass(n) for n, a in self.atoms.items())/AVOGADRO
             self.name = name or ", ".join(self.atoms)
             return
@@ -156,6 +167,28 @@ def _spectrum_text(s) -> str:
     return f"{groups} group{'' if groups == 1 else 's'} {s.x[0]:.3g}-{s.x[-1]:.3g} eV"
 
 
+def _flux(flux) -> float:
+    try:
+        value = float(flux)
+    except (TypeError, ValueError):
+        raise ValueError(f"cannot read the flux {flux!r}: give a number in n/cm²/s, e.g. 1e14") from None
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError("the flux must be above 0 (use cool() for no flux)")
+    return value
+
+
+def _step_time(time) -> float:
+    value = seconds(time)
+    if value <= 0:
+        raise ValueError(f"the time of a step must be above 0, not {time!r}")
+    return value
+
+
+def _times(times) -> list:
+    """a list of times: one time ("1 d", 3600) is a list of one"""
+    return [times] if isinstance(times, (str, int, float)) else list(times)
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # schedules
 
@@ -173,13 +206,14 @@ class Schedule:
         self.steps = []
 
     def irradiate(self, time, flux: float, spectrum=None, label: str = None) -> "Schedule":
-        if flux <= 0:
-            raise ValueError("an irradiation needs a flux above 0 (use cool() for no flux)")
-        self.steps.append(Step(seconds(time), float(flux), spectrum, label or f"irradiate {_time_text(time)}"))
+        """an irradiation for a length of time (a step of "1 d" is 1 day long), with a flux in n/cm²/s"""
+        flux = _flux(flux)
+        self.steps.append(Step(_step_time(time), flux, spectrum, label or f"irradiate {_time_text(time)}"))
         return self
 
     def cool(self, time, label: str = None) -> "Schedule":
-        self.steps.append(Step(seconds(time), 0.0, None, label or f"cool {_time_text(time)}"))
+        """no flux for a length of time: cool("1 d") then cool("1 d") gives 2 days of cooling"""
+        self.steps.append(Step(_step_time(time), 0.0, None, label or f"cool {_time_text(time)}"))
         return self
 
     def __repr__(self) -> str:
@@ -197,6 +231,16 @@ def _names() -> list:
     if _NAMES is None:
         _NAMES = [name_of(z) for z in _cdata.ALL_ZAIS()]
     return _NAMES
+
+
+_INDEX = None
+
+
+def _index() -> dict:
+    global _INDEX
+    if _INDEX is None:
+        _INDEX = {name: k for k, name in enumerate(_names())}
+    return _INDEX
 
 
 Row = namedtuple("Row", "nuclide value fraction half_life")
@@ -252,6 +296,14 @@ class Snapshot:
     def heat(self) -> float:
         """the total decay heat in W"""
         return float(self._values()["heat"].sum())
+
+    def of(self, nuclide, by: str = "activity") -> float:
+        """the activity (Bq), heat (W) or atoms of one nuclide: 0 if there is none"""
+        if by not in _UNITS:
+            raise ValueError(f"by is one of {', '.join(_UNITS)}")
+        k = _index().get(name_of(zai_of(nuclide)))
+        values = self._values()[by]
+        return float(values[k]) if k is not None and k < len(values) else 0.0
 
     def by_nuclide(self, by: str = "activity") -> dict:
         """{nuclide: value} for "activity" (Bq), "heat" (W) or "atoms", only the nuclides above 0, largest first"""
@@ -327,15 +379,22 @@ class Result:
         except ValueError:
             raise KeyError(f"no result {when!r}, the results are: {', '.join(self.labels)}") from None
         for key in ("cooling", "time"):
-            for s in self.snapshots:
-                value = getattr(s, key)
-                if value is not None and math.isclose(value, t, rel_tol=1e-9, abs_tol=1e-9):
-                    return s
+            found = [s for s in self.snapshots if getattr(s, key) is not None
+                     and math.isclose(getattr(s, key), t, rel_tol=1e-9, abs_tol=1e-9)]
+            if len(found) > 1:
+                raise KeyError(f"more than one result at {when!r} ({', '.join(s.label for s in found)}): "
+                               "give the label, or use result[i]")
+            if found:
+                return found[0]
         raise KeyError(f"no result at {when!r}, the results are: {', '.join(self.labels)} "
                        "(for an index, use result[i])")
 
     def _at(self, when) -> Snapshot:
         return self.snapshots[-1] if when is None else self.at(when)
+
+    def of(self, nuclide, by: str = "activity") -> np.ndarray:
+        """the activity (Bq), heat (W) or atoms of one nuclide at each time: result.of("Co60")"""
+        return np.array([s.of(nuclide, by) for s in self.snapshots])
 
     def top(self, n: int = 10, by: str = "activity", at=None) -> Table:
         """the n main nuclides at one time (see at()), the last time if at is None"""
@@ -400,12 +459,12 @@ def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=()
 
     flux:     the total neutron flux in n/cm²/s (only the shape of the spectrum matters).
     time:     the irradiation time, e.g. "1 y" or a number of seconds.
-    cooling:  the times after the end of the irradiation for the results, e.g. ["1 h", "1 d"].
+    cooling:  the times after the end of the irradiation for the results, e.g. ["1 h", "1 d"], or one time.
     library:  a library name ("jeff4") or a nis.Library, e.g. one with changed data.
     schedule: a nis.Schedule in place of time and cooling, for more steps (then spectrum is the default spectrum
               of its steps, and flux is not used).
     """
-    material, library = _material(material), _library(library)
+    material, library, cooling = _material(material), _library(library), _times(cooling)
     if schedule is not None and (flux is not None or time is not None or len(cooling) > 0):
         raise ValueError("give a schedule, or flux, time and cooling: not both (a schedule has its own steps)")
     if schedule is None:
@@ -415,9 +474,8 @@ def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=()
         if any(b <= a for a, b in zip(times, times[1:])) or (times and times[0] <= 0):
             raise ValueError("the cooling times are the times after the end of the irradiation: above 0, "
                              "each one longer than the one before")
-        if flux <= 0:
-            raise ValueError("the flux must be above 0")
-        steps = [Step(seconds(time), float(flux), None, "end of irradiation")]
+        flux = _flux(flux)
+        steps = [Step(_step_time(time), flux, None, "end of irradiation")]
         steps += [Step(b - a, 0.0, None, _time_text(c)) for a, b, c in zip([0.0] + times, times, cooling)]
         description = (f"{material.name} ({material.mass:.4g} g), {_spectrum_text(spectrum)} at {flux:g} n/cm²/s "
                        f"for {_time_text(time)}, {library.title}")
@@ -426,10 +484,11 @@ def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=()
         description = f"{material.name} ({material.mass:.4g} g), {schedule}, {library.title}"
     if not steps:
         raise ValueError("the schedule has no steps")
+    labels = _unique([step.label for step in steps])
 
     # the cooling time is from the end of the last irradiation, or from the start before any irradiation
     atoms, t, snapshots, end_of_irradiation, sink = dict(material.atoms), 0.0, [], 0.0, 0.0
-    for step in steps:
+    for step, label in zip(steps, labels):
         model = core.BasicModel()
         model.nuclides = atoms
         if step.flux > 0:
@@ -446,7 +505,7 @@ def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=()
         atoms, t = dict(results[-1].nuclides), t + step.dt
         # the products that NIS does not follow (the sink): a total, they do not go to the next step
         sink += atoms.pop("SINK", 0.0)
-        snapshot = Snapshot(step.label, t, atoms, library)
+        snapshot = Snapshot(label, t, atoms, library)
         snapshot.sink = sink
         if step.flux > 0:
             end_of_irradiation = t
@@ -457,13 +516,22 @@ def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=()
     return result
 
 
+def _unique(labels: list) -> list:
+    """the labels, with (2), (3), ... after a label that is there already: each result has its own label"""
+    seen, unique = {}, []
+    for label in labels:
+        seen[label] = seen.get(label, 0) + 1
+        unique.append(label if seen[label] == 1 else f"{label} ({seen[label]})")
+    return unique
+
+
 def decay(material, times, *, library="jeff4") -> Result:
     """
-    Let a material decay, with no neutrons: the results at each time from the start.
+    Let a material decay, with no neutrons: the results at each time from the start (a list, or one time).
 
         nis.decay(nis.Material("Co60", mass="1 g"), ["1 y", "5 y", "10 y"])
     """
-    material, library = _material(material), _library(library)
+    material, library, times = _material(material), _library(library), _times(times)
     values = [seconds(x) for x in times]
     if not values or values[0] <= 0 or any(b <= a for a, b in zip(values, values[1:])):
         raise ValueError("the times are from the start: above 0, each one longer than the one before")
@@ -488,6 +556,25 @@ class Comparison:
     def __getitem__(self, name) -> Result:
         return self.results[name]
 
+    def __len__(self) -> int:
+        return len(self.results)
+
+    def __iter__(self):
+        """the names of the libraries, as for a dict"""
+        return iter(self.results)
+
+    def __contains__(self, name) -> bool:
+        return name in self.results
+
+    @property
+    def names(self) -> list:
+        """the names of the libraries: the first one is the base of the ratios"""
+        return list(self.results)
+
+    def items(self):
+        """(name, Result) for each library"""
+        return self.results.items()
+
     def top(self, n: int = 10, by: str = "activity", at=None) -> "ComparisonTable":
         """the main nuclides (of all the libraries) at one time, with the value of each library and the ratios"""
         tables = {name: r._at(at).by_nuclide(by) for name, r in self.results.items()}
@@ -508,6 +595,8 @@ class Comparison:
 
     def plot(self, by: str = "activity", axes=None):
         """the activity (or "heat") of each library, and the ratio to the first one below (needs matplotlib)"""
+        if by not in ("activity", "heat"):
+            raise ValueError("by is activity or heat")
         import matplotlib.pyplot as plt
         if axes is None:
             fig, axes = plt.subplots(2, 1, figsize=(7, 5.5), sharex=True, gridspec_kw={"height_ratios": [2, 1]})
@@ -586,7 +675,13 @@ def compare(material, libraries, **kwargs) -> Comparison:
     libraries: {name: library name or nis.Library}, or a list of them (then the titles are the names).
     """
     if not isinstance(libraries, dict):
-        libraries = {lib.title if isinstance(lib, Library) else Library(lib).title: lib for lib in libraries}
+        libraries = [_library(lib) for lib in libraries]
+        titles = [lib.title for lib in libraries]
+        for title in titles:
+            if titles.count(title) > 1:
+                raise ValueError(f"two libraries have the title {title!r}: give a dict {{name: library}}, or a "
+                                 "title, e.g. lib.copy('changed')")
+        libraries = dict(zip(titles, libraries))
     if len(libraries) < 2:
         raise ValueError("compare needs 2 libraries or more")
     return Comparison({name: irradiate(material, library=lib, **kwargs) for name, lib in libraries.items()})

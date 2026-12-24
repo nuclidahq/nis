@@ -121,7 +121,8 @@ If the reaction is in the data, `add_reaction()` gives an error. Use `values` or
 
 ## Change a half-life
 
-Set `half_life` to seconds, or to a text with a unit. The decay constant changes with it.
+Set `half_life` to seconds, or to a text with a unit, above 0. The decay constant changes with it. A nuclide with
+no decay modes (for example a stable nuclide) then decays to the sink, and NIS gives a warning.
 
 ```python
 lib = nis.Library("jeff4")

@@ -8,7 +8,8 @@ The classes and functions at the top of the package. See [Calculations in a few 
 
 In the signatures:
 
-- a *time* is seconds, or a text with a unit: `"30 s"`, `"5 min"`, `"8 h"`, `"2.7 d"`, `"1 w"`, `"10 y"`.
+- a *time* is seconds, or a text with a unit: `"30 s"`, `"5 min"`, `"8 h"`, `"2.7 d"`, `"1 w"`, `"10 y"`. The units
+  are not case sensitive (`"1 H"` is `"1 h"`), and a number as a text (`"3600"`) is seconds.
 - a *mass* is grams, or a text with a unit: `"1 ug"`, `"100 mg"`, `"10 g"`, `"1 kg"`, `"1 t"`.
 - a *nuclide* is a name such as `"Co60"`, `"co-60"` or `"Ag110m"`.
 - a *spectrum* is a name such as `"thermal"`, `"fission"`, `"dt"`, `"14 MeV"`, a tuple `(bounds, values)`, or a
@@ -23,12 +24,12 @@ Irradiate a material, then let it cool. Give `spectrum`, `flux` and `time` for o
 :param material: the material at the start.
 :param spectrum: the neutron spectrum. With a `schedule`, it is used for the steps that have no spectrum.
 :param flux: the neutron flux in n/cm²/s.
-:param time: the irradiation time.
-:param cooling: the cooling times, from the end of the irradiation.
+:param time: the irradiation time, above 0.
+:param cooling: the cooling times, from the end of the irradiation: a list, or one time.
 :param library: the nuclear data.
 :param schedule: the steps, in place of `flux`, `time` and `cooling`.
-:raises ValueError: if a value is missing or not correct, or if `flux`, `time` or `cooling` are given with a
-  `schedule`.
+:raises ValueError: if a value is missing or not correct (a flux or a time of 0 or less), or if `flux`, `time`
+  or `cooling` are given with a `schedule`.
 :raises TypeError: if `material` is not a {py:class}`Material`.
 ::::
 
@@ -36,7 +37,7 @@ Irradiate a material, then let it cool. Give `spectrum`, `flux` and `time` for o
 Let a material decay, with no irradiation. It needs only the decay data.
 
 :param material: the material at the start.
-:param times: the times, from the start.
+:param times: the times, from the start: a list, or one time.
 :param library: the nuclear data.
 ::::
 
@@ -46,6 +47,7 @@ Do the same calculation with each library.
 :param material: the material at the start.
 :param libraries: a dictionary of names and libraries, or a list of libraries (the names are their titles). Two or more.
 :param kwargs: the arguments of {py:func}`irradiate`, with no `library`.
+:raises ValueError: if there are fewer than 2 libraries, or if two libraries in a list have the same title.
 ::::
 
 ::::{py:function} spectrum(kind, values=None) -> nispy.core.Spectrum
@@ -96,13 +98,16 @@ The mass in grams.
 The steps of an irradiation, in order. Each method adds a step and returns the schedule, so you can chain them.
 
 :::{py:method} irradiate(time, flux: float, spectrum=None, label: str = None) -> Schedule
-Add an irradiation step. The flux is in n/cm²/s. With no spectrum, the step uses the spectrum of
-{py:func}`~nispy.irradiate`.
+Add an irradiation step: `time` is the length of the step. The flux is in n/cm²/s. With no spectrum, the step uses
+the spectrum of {py:func}`~nispy.irradiate`. The default label is `"irradiate 1 d"`.
 :::
 
 :::{py:method} cool(time, label: str = None) -> Schedule
-Add a cooling step: no neutrons.
+Add a cooling step, with no neutrons: `time` is the length of the step, so `cool("1 d").cool("1 d")` is 2 days of
+cooling. The default label is `"cool 1 d"`.
 :::
+
+Each result has its own label. If a label is there already, the next one gets `(2)`, then `(3)`: `"cool 1 d (2)"`.
 
 :::{py:attribute} steps
 :type: list
@@ -146,6 +151,10 @@ One snapshot: by its label (`"end of irradiation"`, `"1 d"`), or by a time (`"24
 the cooling time, else the time from the start. A number is seconds, not an index: use `result[i]` for an index.
 
 :raises KeyError: if there is no such snapshot.
+:::
+
+:::{py:method} of(nuclide, by: str = "activity") -> numpy.ndarray
+The value of one nuclide at each time: `result.of("Co60")`. 0 where there is none.
 :::
 
 :::{py:method} top(n: int = 10, by: str = "activity", at=None) -> Table
@@ -207,7 +216,12 @@ The total decay heat (W).
 :::
 
 :::{py:method} by_nuclide(by: str = "activity") -> dict[str, float]
-The value of each nuclide, largest first. `by` is `"activity"` (Bq), `"heat"` (W) or `"atoms"`.
+The value of each nuclide, largest first. `by` is `"activity"` (Bq), `"heat"` (W) or `"atoms"`. Only the nuclides
+above 0 are in it.
+:::
+
+:::{py:method} of(nuclide, by: str = "activity") -> float
+The value of one nuclide: 0 if there is none.
 :::
 
 :::{py:method} top(n: int = 10, by: str = "activity") -> Table
@@ -230,7 +244,14 @@ The results of {py:func}`compare`. `print(comparison)` gives the activity and th
 with the ratio to the first library.
 
 :::{py:method} __getitem__(name) -> Result
-The result of one library.
+The result of one library. `len(comparison)`, `name in comparison`, `for name in comparison` and
+`comparison.items()` work as for a dictionary.
+:::
+
+:::{py:attribute} names
+:type: list[str]
+
+The names of the libraries. The first one is the base of the ratios.
 :::
 
 :::{py:method} top(n: int = 10, by: str = "activity", at=None) -> ComparisonTable
@@ -238,7 +259,8 @@ The main nuclides at one time (the last time if `at` is `None`), with the value 
 :::
 
 :::{py:method} plot(by: str = "activity", axes=None)
-Plot the values of each library, and the ratio to the first. It needs `matplotlib`. Returns the two axes.
+Plot the values of each library, and the ratio to the first. `by` is `"activity"` or `"heat"`. It needs
+`matplotlib`. Returns the two axes.
 :::
 ::::
 
@@ -280,7 +302,7 @@ state of each product.
 :raises ValueError: if the nuclide does not have the reaction. The message gives the reactions that it has.
 :::
 
-:::{py:method} add_reaction(nuclide, reaction, energies, values, state: int = -1) -> Reaction
+:::{py:method} add_reaction(nuclide, reaction, energies, values, state: int = None) -> Reaction
 Add a reaction that is not in the data. `energies` are the group bounds (eV), one more than the `values` (b).
 
 :raises ValueError: if the reaction is in the data.
@@ -319,6 +341,11 @@ The decay data of a nuclide in a library. Get it with {py:meth}`Library.nuclide`
 :type: float
 
 The half-life (s): `inf` if stable. Set it (a time) to change the library.
+
+:raises ValueError: (when set) if the time is 0 or not finite.
+
+A nuclide with no decay modes, such as a stable nuclide, decays to the sink if you give it a half-life. NIS gives a
+warning.
 :::
 
 :::{py:attribute} decay_constant
@@ -340,7 +367,8 @@ The decay constant (1/s).
 :::{py:attribute} modes
 :type: list
 
-The decay branches: `DecayBranch(mode, daughter, branching)`. The daughter of spontaneous fission is `None`.
+The decay branches: `DecayBranch(mode, daughter, branching)`. The daughter of spontaneous fission is `"SINK"`, the
+same as the products of a {py:class}`Reaction`.
 :::
 
 :::{py:attribute} energies
@@ -349,7 +377,7 @@ The decay branches: `DecayBranch(mode, daughter, branching)`. The daughter of sp
 The mean decay energies (eV): `"light"`, `"electromagnetic"` and `"heavy"`.
 :::
 
-:::{py:method} decay_chain(min_branching: float = 0.0) -> DecayChain
+:::{py:method} decay_chain(min_branching: float = 0.0, max_depth: int = 50) -> DecayChain
 :::
 
 :::{py:method} reactions() -> list[Reaction]

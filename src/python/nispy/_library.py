@@ -13,6 +13,7 @@ The nuclear data as a library: nuclides, decay chains and reactions, and changes
 from __future__ import annotations
 
 import re
+import warnings
 from collections import namedtuple
 from pathlib import Path
 
@@ -312,12 +313,16 @@ class Library:
                              f"its states are {states}")
         return found
 
-    def add_reaction(self, nuclide, reaction, energies, values, state: int = -1) -> "Reaction":
+    def add_reaction(self, nuclide, reaction, energies, values, state: int = None) -> "Reaction":
         """
         Add a cross section: energies in eV, the group bounds (one more than the values), values in barns: the
-        value of each group. state is the final state of the product (-1: the product of the reaction, not split).
+        value of each group. state is the final state of the product (None: the total of the reaction, as in
+        reaction()).
         """
         zai, mt = zai_of(nuclide), mt_of(reaction)
+        if state is not None and (int(state) != state or state < 0):
+            raise ValueError("the state is 0 (the ground state), 1 (the first isomer), ..., or None for the total")
+        state = -1 if state is None else int(state)     # the core: -1 is the total
         energies, values = [float(e) for e in energies], _check_values(values)
         if len(energies) != len(values) + 1 or any(b <= a for a, b in zip(energies, energies[1:])):
             raise ValueError("give the group bounds (increasing, one more than the values) and the values")
@@ -367,6 +372,11 @@ class Nuclide:
         zai, t = self.zai, seconds(value)
         if not self.in_data:
             raise ValueError(f"{self.name} is not in the decay data of {self.library.title}")
+        if t <= 0 or t == float("inf"):
+            raise ValueError("the half-life must be above 0 and finite (a stable nuclide has no half-life)")
+        if self.stable or not self._decay().modes:
+            warnings.warn(f"{self.name} has no decay modes in {self.library.title}: with a half-life it decays to "
+                          "the sink (the products are not followed)", stacklevel=2)
 
         def change(data):
             data[zai].half_life = t
@@ -379,13 +389,13 @@ class Nuclide:
 
     @property
     def modes(self) -> list:
-        """the decay modes: DecayBranch(mode, daughter, branching), the daughter is None for fission or unknown"""
+        """the decay modes: DecayBranch(mode, daughter, branching), the daughter is "SINK" for fission or unknown"""
         if self.stable:
             return []
         branches = []
         for mode in self._decay().modes:
             daughter, _ = core.decay_products(self.zai, mode.rtyp, mode.final_state)
-            branches.append(DecayBranch(mode_name(mode.rtyp), name_of(daughter) if daughter in tracked() else None,
+            branches.append(DecayBranch(mode_name(mode.rtyp), name_of(daughter) if daughter in tracked() else SINK,
                                         mode.branching_ratio))
         return branches
 
@@ -397,8 +407,8 @@ class Nuclide:
             return {"light": 0.0, "electromagnetic": 0.0, "heavy": 0.0}
         return {"light": d.light_particle, "electromagnetic": d.electromagnetic, "heavy": d.heavy_particle}
 
-    def decay_chain(self, min_branching: float = 0.0) -> "DecayChain":
-        return self.library.decay_chain(self.zai, min_branching)
+    def decay_chain(self, min_branching: float = 0.0, max_depth: int = 50) -> "DecayChain":
+        return self.library.decay_chain(self.zai, min_branching, max_depth)
 
     def reactions(self) -> list:
         return self.library.reactions(self.zai)
@@ -406,7 +416,7 @@ class Nuclide:
     def __repr__(self) -> str:
         if self.stable:
             return f"{self.name}: stable" + ("" if self.in_data else " (not in the decay data)")
-        modes = ", ".join(f"{b.mode} {100*b.branching:.4g} % -> {b.daughter or '-'}" for b in self.modes) \
+        modes = ", ".join(f"{b.mode} {100*b.branching:.4g} % -> {b.daughter}" for b in self.modes) \
             or "no decay modes (to the sink)"
         return f"{self.name}: half-life {format_time(self.half_life)}, {modes}"
 
@@ -428,7 +438,7 @@ class DecayChain:
             following = []
             for name in todo:
                 for branch in library.nuclide(name).modes:
-                    if branch.branching < min_branching or branch.daughter is None:
+                    if branch.branching < min_branching or branch.daughter == SINK:
                         continue
                     self.links.append(DecayLink(name, branch.daughter, branch.mode, branch.branching))
                     if branch.daughter not in self.nuclides:

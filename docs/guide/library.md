@@ -76,7 +76,7 @@ print(lib.nuclide("Fe56"))
 ```
 
 ```text
-Am242m: half-life 141 y, IT 99.54 % -> Am242, α 0.463 % -> Np238, SF 1.6e-08 % -> -
+Am242m: half-life 141 y, IT 99.54 % -> Am242, α 0.463 % -> Np238, SF 1.6e-08 % -> SINK
 Fe56: stable
 ```
 
@@ -104,7 +104,7 @@ print(co60.energies)
 ```
 
 The decay modes are `β-`, `β+/EC`, `IT`, `α`, `n`, `p`, `SF` and `γ`. A spontaneous fission branch has the daughter
-`None` (`-` in the text), because it makes many nuclides.
+`"SINK"`, because it makes many nuclides. The decay chain does not follow it.
 
 ## Decay chains
 

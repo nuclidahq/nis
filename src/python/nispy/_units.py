@@ -1,4 +1,7 @@
-"""Times and masses as numbers or as text: 3600, "1 h", "30 d", "1.5 y"; 1000, "1 kg", "500 g"."""
+"""
+Times and masses as numbers or as text: 3600, "3600", "1 h", "30 d", "1.5 y"; 1000, "1 kg", "500 g".
+The units are not case sensitive: "1 H" is "1 h".
+"""
 
 from __future__ import annotations
 
@@ -23,15 +26,18 @@ _TEXT = re.compile(r"^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*([a-zA-ZÂ
 
 
 def _parse(value, units: dict, what: str, default_unit: str) -> float:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        number = float(value)
-    else:
+    if isinstance(value, bool):
+        raise ValueError(f"cannot read the {what} {value!r}")
+    try:
+        number = float(value)           # a number, or a number as a text ("3600"): in the default unit
+    except (TypeError, ValueError):
         match = _TEXT.match(str(value))
-        if not match or match.group(2) not in units:
+        # the units are not case sensitive ("1 H", "1 Y", "1 KG"), except Âµ
+        if not match or match.group(2).lower() not in units:
             raise ValueError(f"cannot read the {what} {value!r}: give a number in {default_unit} or a text like "
                              + ("'30 d'" if what == "time" else "'1 kg'")
                              + f" (units: {', '.join(sorted(set(units)))})")
-        number = float(match.group(1))*units[match.group(2)]
+        number = float(match.group(1))*units[match.group(2).lower()]
     if not math.isfinite(number) or number < 0:
         raise ValueError(f"the {what} {value!r} must be 0 or more")
     return number
