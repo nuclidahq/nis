@@ -1,6 +1,7 @@
 #ifndef NIS_HPP
 #define NIS_HPP
 
+#include "nis/abundances.hpp"
 #include "nis/cram.hpp"
 #include "nis/decayheat.hpp"
 #include "nis/histogram.hpp"

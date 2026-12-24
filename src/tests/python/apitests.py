@@ -11,7 +11,7 @@ import unittest
 import numpy as np
 
 import nispy as nis
-from nispy._abundances import ABUNDANCES, ISOTOPE_MASSES
+from nispy._materials import isotope_masses, natural_abundances
 from nispy._units import electronvolts, format_time, grams, seconds
 
 from .testdata import ROOT, has_data
@@ -69,28 +69,28 @@ class UnitsTest(unittest.TestCase):
 class MaterialTest(unittest.TestCase):
 
     def test_the_abundances_sum_to_one(self):
-        for element, isotopes in ABUNDANCES.items():
+        for element, isotopes in natural_abundances().items():
             self.assertAlmostEqual(sum(isotopes.values()), 1.0, delta=1e-5, msg=element)     # 6 digits
             for nuclide in isotopes:
-                self.assertIn(nuclide, ISOTOPE_MASSES)
+                self.assertIn(nuclide, isotope_masses())
 
     def test_natural_tungsten(self):
         w = nis.Material("W", mass="1 kg")
-        molar = sum(f*ISOTOPE_MASSES[n] for n, f in ABUNDANCES["W"].items())
+        molar = sum(f*isotope_masses()[n] for n, f in natural_abundances()["W"].items())
         self.assertAlmostEqual(molar, 183.84, places=2)
         self.assertAlmostEqual(sum(w.atoms.values()), 1000/molar*AVOGADRO, delta=1e15)
-        self.assertAlmostEqual(w.atoms["W184"]/sum(w.atoms.values()), ABUNDANCES["W"]["W184"])
+        self.assertAlmostEqual(w.atoms["W184"]/sum(w.atoms.values()), natural_abundances()["W"]["W184"])
         self.assertAlmostEqual(w.mass, 1000.0)
 
     def test_mass_fractions(self):
         m = nis.Material({"Co59": 1, "Al27": 3}, mass="4 g")
-        self.assertAlmostEqual(m.atoms["Co59"]*ISOTOPE_MASSES["Co59"]/AVOGADRO, 1.0)
-        self.assertAlmostEqual(m.atoms["Al27"]*ISOTOPE_MASSES["Al27"]/AVOGADRO, 3.0)
+        self.assertAlmostEqual(m.atoms["Co59"]*isotope_masses()["Co59"]/AVOGADRO, 1.0)
+        self.assertAlmostEqual(m.atoms["Al27"]*isotope_masses()["Al27"]/AVOGADRO, 3.0)
 
     def test_atom_fractions(self):
         m = nis.Material({"Li6": 0.9, "Li7": 0.1}, mass="10 g", fractions="atom")
         self.assertAlmostEqual(m.atoms["Li6"]/m.atoms["Li7"], 9.0)
-        mass = sum(n*ISOTOPE_MASSES[k] for k, n in m.atoms.items())/AVOGADRO
+        mass = sum(n*isotope_masses()[k] for k, n in m.atoms.items())/AVOGADRO
         self.assertAlmostEqual(mass, 10.0)
 
     def test_atoms(self):

@@ -9,9 +9,10 @@ Materials: the atoms of each nuclide, from a composition and a mass, or as they 
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 
-from ._abundances import ABUNDANCES, ISOTOPE_MASSES
 from ._names import ELEMENTS, mass_number, name_of, nuclide_names, zai_of
+from ._nispy import data as _core_data
 from ._units import grams
 
 AVOGADRO = 6.02214076e23
@@ -21,9 +22,23 @@ _LONG_LIVED = {"Tc": 99, "Pm": 147, "Po": 210, "At": 211, "Rn": 222, "Fr": 223, 
                "Np": 237, "Pu": 239, "Am": 241, "Cm": 244, "Bk": 247, "Cf": 251, "Es": 252, "Fm": 257}
 
 
+@lru_cache(maxsize=None)
+def natural_abundances() -> dict:
+    """{element: {nuclide: atom fraction}}: the natural isotopes of the elements (NIST, from the core)"""
+    symbols = _core_data.Z_ELEMENT_MAP()
+    return {symbols[z]: {name_of(zai): fraction for zai, fraction in isotopes.items()}
+            for z, isotopes in _core_data.NATURAL_ABUNDANCES().items()}
+
+
+@lru_cache(maxsize=None)
+def isotope_masses() -> dict:
+    """{nuclide: mass in g/mol} of the natural isotopes (NIST, from the core)"""
+    return {name_of(zai): mass for zai, mass in _core_data.ISOTOPE_MASSES().items()}
+
+
 def molar_mass(nuclide: str) -> float:
     """g/mol: the mass of the isotope (NIST), or its mass number"""
-    return ISOTOPE_MASSES.get(nuclide, float(mass_number(zai_of(nuclide))))
+    return isotope_masses().get(nuclide, float(mass_number(zai_of(nuclide))))
 
 
 def _element_symbol(part: str) -> str:
@@ -34,8 +49,8 @@ def _element_symbol(part: str) -> str:
 def _isotope_fractions(part: str) -> dict:
     """{nuclide: atom fraction} of an element ("W": its natural isotopes) or of one nuclide ("W184")"""
     symbol = _element_symbol(part)
-    if symbol in ABUNDANCES:
-        return dict(ABUNDANCES[symbol])
+    if symbol in natural_abundances():
+        return dict(natural_abundances()[symbol])
     if symbol in ELEMENTS:
         raise ValueError(f"{symbol} has no natural isotopes: give a nuclide, e.g. {symbol}{_example_mass(symbol)}")
     return {name_of(zai_of(part)): 1.0}
@@ -44,7 +59,7 @@ def _isotope_fractions(part: str) -> dict:
 def _display_name(part: str) -> str:
     """an element ("Fe") or a nuclide ("Fe56") as NIS writes it"""
     symbol = _element_symbol(part)
-    return symbol if symbol in ABUNDANCES else name_of(zai_of(part))
+    return symbol if symbol in natural_abundances() else name_of(zai_of(part))
 
 
 def _example_mass(symbol: str) -> int:
