@@ -129,18 +129,18 @@ print(result.top(5, by="heat", at="1 h"))
 ```text
 U235 (1 g), thermal at 1e+12 n/cm²/s for 1 d, JEFF-4.0
   time                    activity (Bq)     heat (W)  main nuclide (activity)
-  end of irradiation         6.1536e+12   2.4776e+00  I134 (2 %)
-  1 min                      3.6983e+12   1.1951e+00  I134 (3 %)
-  1 h                        1.3910e+12   3.4200e-01  I134 (5 %)
-  1 d                        2.4685e+11   3.4923e-02  Xe135 (10 %)
-  1 y                        2.6837e+08   2.7729e-05  Pr144 (27 %)
-1 h: heat 3.4200e-01 W
+  end of irradiation         6.1524e+12   2.4771e+00  I134 (2 %)
+  1 min                      3.6976e+12   1.1949e+00  I134 (3 %)
+  1 h                        1.3908e+12   3.4193e-01  I134 (5 %)
+  1 d                        2.4681e+11   3.4916e-02  Xe135 (10 %)
+  1 y                        2.6832e+08   2.7724e-05  Pr144 (27 %)
+1 h: heat 3.4193e-01 W
   nuclide               W       %  half-life
-  I134         3.7890e-02   11.08  52.5 min
-  La142        2.6166e-02    7.65  1.518 h
-  Cs138        2.2576e-02    6.60  33.41 min
-  I135         2.0451e-02    5.98  6.58 h
-  Y92          2.0070e-02    5.87  3.54 h
+  I134         3.7883e-02   11.08  52.5 min
+  La142        2.6161e-02    7.65  1.518 h
+  Cs138        2.2572e-02    6.60  33.41 min
+  I135         2.0448e-02    5.98  6.58 h
+  Y92          2.0066e-02    5.87  3.54 h
 ```
 
 There are hundreds of fission products, so the main nuclide has only a small part of the activity.

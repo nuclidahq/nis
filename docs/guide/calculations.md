@@ -59,7 +59,9 @@ nis.Material({"H": 2, "O": 1}, mass="1 kg", fractions="atom", name="water")     
 nis.Material(atoms={"Co59": 1e22})              # the atoms, as they are
 ```
 
-- An element gets the natural abundances of its isotopes (NIST).
+- An element gets the natural abundances of its isotopes: CIAAW 2024, or NIST for the elements where CIAAW gives
+  only a range (H, Li, B, C, N, O, Mg, Si, S, Cl, Ar, Br, Tl, Pb). Natural Ta180 is Ta180m. The isotope masses are
+  from AME2020.
 - `irradiate` and `decay` need a `Material`. A dictionary is not a material: use `nis.Material(atoms={...})`.
 - The fractions are normalised to a sum of 1. Thus `{"H": 2, "O": 1}` is correct.
 - You can mix elements and nuclides: `{"Li6": 0.9, "Li7": 0.1}`, or `{"Fe": 0.99, "B10": 0.01}`.
@@ -72,7 +74,7 @@ print(water, {n: f"{a:.3e}" for n, a in water.atoms.items()})
 ```
 
 ```text
-Material(water, 1000 g, 5 nuclides) {'H1': '6.685e+25', 'H2': '9.694e+21', 'O16': '3.335e+25', 'O17': '1.282e+22', 'O18': '6.836e+22'}
+Material(water, 1000 g, 5 nuclides) {'H1': '6.685e+25', 'H2': '7.688e+21', 'O16': '3.335e+25', 'O17': '1.270e+22', 'O18': '6.853e+22'}
 ```
 
 ## Spectra
@@ -295,13 +297,13 @@ print(result.top(5, by="heat", at="1 h"))
 ```
 
 ```text
-1 h: heat 3.4200e-01 W
+1 h: heat 3.4193e-01 W
   nuclide               W       %  half-life
-  I134         3.7890e-02   11.08  52.5 min
-  La142        2.6166e-02    7.65  1.518 h
-  Cs138        2.2576e-02    6.60  33.41 min
-  I135         2.0451e-02    5.98  6.58 h
-  Y92          2.0070e-02    5.87  3.54 h
+  I134         3.7883e-02   11.08  52.5 min
+  La142        2.6161e-02    7.65  1.518 h
+  Cs138        2.2572e-02    6.60  33.41 min
+  I135         2.0448e-02    5.98  6.58 h
+  Y92          2.0066e-02    5.87  3.54 h
 ```
 
 Spontaneous fission uses the spontaneous fission yields (`"sfy"`), if the library has them:

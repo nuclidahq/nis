@@ -24,7 +24,7 @@ _LONG_LIVED = {"Tc": 99, "Pm": 147, "Po": 210, "At": 211, "Rn": 222, "Fr": 223, 
 
 @lru_cache(maxsize=None)
 def natural_abundances() -> dict:
-    """{element: {nuclide: atom fraction}}: the natural isotopes of the elements (NIST, from the core)"""
+    """{element: {nuclide: atom fraction}}: the natural isotopes of the elements (from the core)"""
     symbols = _core_data.Z_ELEMENT_MAP()
     return {symbols[z]: {name_of(zai): fraction for zai, fraction in isotopes.items()}
             for z, isotopes in _core_data.NATURAL_ABUNDANCES().items()}
@@ -32,17 +32,17 @@ def natural_abundances() -> dict:
 
 @lru_cache(maxsize=None)
 def isotope_masses() -> dict:
-    """{nuclide: mass in g/mol} of the natural isotopes (NIST, from the core)"""
+    """{nuclide: mass in g/mol} of the natural isotopes (from the core)"""
     return {name_of(zai): mass for zai, mass in _core_data.ISOTOPE_MASSES().items()}
 
 
 def molar_mass(nuclide: str) -> float:
-    """g/mol: the mass of the isotope (NIST), or its mass number"""
+    """g/mol: the mass of the isotope (AME2020), or its mass number"""
     return isotope_masses().get(nuclide, float(mass_number(zai_of(nuclide))))
 
 
-def _element_symbol(part: str) -> str:
-    key = part.strip()
+def _element_symbol(part) -> str:
+    key = str(part).strip()
     return key[:1].upper() + key[1:].lower()
 
 
@@ -80,7 +80,8 @@ class Material:
         Material({"Li6": 0.9, "Li7": 0.1}, mass="10 g", fractions="atom")
         Material(atoms={"Co59": 1e20})                              # the atoms, as they are
 
-    An element has its natural isotopes (NIST). The fractions are normalised to a sum of 1.
+    An element has its natural isotopes (CIAAW 2024, NIST for the elements with a range). The fractions are
+    normalised to a sum of 1.
     """
 
     def __init__(self, composition=None, mass=None, *, fractions: str = "mass", atoms: dict = None,

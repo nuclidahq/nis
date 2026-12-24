@@ -50,6 +50,8 @@ def _positive_duration(time) -> float:
 
 def _increasing_times(times, what: str):
     """(the times as given, in seconds) for one time or a list: above 0, each one longer than the one before"""
+    if times is None:
+        times = []
     times = [times] if isinstance(times, (str, int, float)) else list(times)
     values = [seconds(time) for time in times]
     if (values and values[0] <= 0) or any(later <= earlier for earlier, later in zip(values, values[1:])):

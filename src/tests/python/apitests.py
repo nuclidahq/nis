@@ -74,6 +74,24 @@ class MaterialTest(unittest.TestCase):
             for nuclide in isotopes:
                 self.assertIn(nuclide, isotope_masses())
 
+    def test_natural_tantalum_has_the_isomer(self):
+        # natural Ta180 is Ta180m (half-life above 1e15 y), not the ground state (8 h)
+        ta = nis.Material("Ta", mass="1 g")
+        self.assertEqual(sorted(ta.atoms), ["Ta180m", "Ta181"])
+
+    def test_no_cooling(self):
+        result = nis.irradiate(nis.Material(atoms={"Co59": 1e20}), "thermal", 1e10, "1 d", cooling=None)
+        self.assertEqual(result.labels, ["end of irradiation"])
+
+    def test_natural_lithium_and_uranium(self):
+        # lithium: the NIST value, not the center of the CIAAW range (0.0485); uranium: CIAAW
+        self.assertAlmostEqual(natural_abundances()["Li"]["Li6"], 0.0759)
+        self.assertAlmostEqual(natural_abundances()["U"]["U235"], 0.007204)
+        self.assertEqual(sorted(nis.Material("U", mass="1 g").atoms), ["U234", "U235", "U238"])
+
+    def test_a_zai_in_a_composition(self):
+        self.assertEqual(list(nis.Material({270590: 1}, mass="1 g").atoms), ["Co59"])
+
     def test_natural_tungsten(self):
         w = nis.Material("W", mass="1 kg")
         molar = sum(f*isotope_masses()[n] for n, f in natural_abundances()["W"].items())

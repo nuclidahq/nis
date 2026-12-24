@@ -53,7 +53,7 @@ Irradiate 1 kg of natural tungsten with 14 MeV neutrons for 1 year, then let it 
 ```python
 import nispy as nis
 
-tungsten = nis.Material("W", mass="1 kg")          # natural tungsten (the isotopes from NIST)
+tungsten = nis.Material("W", mass="1 kg")          # natural tungsten (CIAAW isotopic composition)
 result = nis.irradiate(tungsten, spectrum="14 MeV", flux=1e14, time="1 y",
                        cooling=["1 h", "1 d", "30 d", "1 y"])
 print(result)
