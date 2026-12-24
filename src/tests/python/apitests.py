@@ -151,7 +151,7 @@ class SpectrumTest(unittest.TestCase):
 class NamesTest(unittest.TestCase):
 
     def test_nuclide_names(self):
-        from nispy._library import mt_of, zai_of
+        from nispy._names import mt_of, zai_of
         self.assertEqual(zai_of("Co60"), 270600)
         self.assertEqual(zai_of("co-60"), 270600)
         self.assertEqual(zai_of("U 238"), 922380)

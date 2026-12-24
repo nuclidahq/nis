@@ -114,7 +114,7 @@ Each result has its own label. If a label is there already, the next one gets `(
 :::{py:attribute} steps
 :type: list
 
-The steps: `Step(dt, flux, spectrum, label)`.
+The steps: `Step(duration, flux, spectrum, label)`, with the duration in s and the flux in n/cm²/s.
 :::
 ::::
 
@@ -320,6 +320,11 @@ A copy with the same changes. A change of the copy does not change this library.
 :::{py:method} edit(part: str, change) -> Library
 Change the core data of a part with a function `change(data)`. `part` is `"decay"`, `"reactions"`, `"yields"` or
 `"sf_yields"`.
+:::
+
+:::{py:method} core_data(part: str)
+The core data of a part, to read: `core.DecayData`, `core.ReactionData` or `core.FissionYieldData`. Do not change it:
+use `edit()`, so that only this library changes.
 :::
 
 :::{py:method} decay_mat()
