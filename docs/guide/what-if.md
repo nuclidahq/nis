@@ -338,5 +338,5 @@ Other results:
 
 :::{note}
 `nis.sensitivity` takes about 4 seconds for natural tungsten with all of JEFF-4.0, after the data is read. It solves
-only the nuclides that the material can reach, as `irradiate` does.
+only the nuclides that are needed: those that the material can reach, and their daughters.
 :::

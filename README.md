@@ -648,8 +648,9 @@ g.d_xs_values[i]       # dJ/d(values) of reaction_data[i], in 1/barn
 - The gradient is of the CRAM48 result itself, so it agrees with a finite difference to the rounding error.
 - A step with a flux normalises the spectrum, so only its shape matters: `g.d_spectrum` includes that.
 - `compute_steps_gradient` (with a reaction matrix) and `solver_cram48_gradient` (one solve) are the lower levels.
-- `reachable_only=True` solves only the nuclides that the start can reach (and their daughters): the same results,
-  much faster for a full library. Only `d_n0` of a nuclide that is left out is then 0.
+- `reachable_only=True` solves only the nuclides that are needed: those that the start can reach, and their
+  daughters in all the matrix entries. The results are the same, and it is much faster for a full library. Only
+  `d_n0` of a nuclide that is left out is then 0.
 - C++: [src/nis/cram_adjoint.hpp](src/nis/cram_adjoint.hpp) and [src/nis/gradient.hpp](src/nis/gradient.hpp).
 
 Example: [examples/python/gold.py](examples/python/gold.py) finds the neutron spectrum that makes the most stable

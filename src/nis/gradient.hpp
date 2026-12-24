@@ -41,7 +41,7 @@ namespace nis {
         // The same model as compute_steps, with the reaction matrix made from reaction_data and model.spectrum.
         // No model.spectrum is decay only (the reaction gradients are then empty).
         // No spectrum_total uses the total of model.spectrum, the same as compute_steps in python.
-        // reachable_only: only the nuclides that the start can reach are solved (see compute_steps_gradient).
+        // reachable_only: only the nuclides that are needed are solved (see compute_steps_gradient).
         inline ModelGradient compute_model_gradient(const core::BasicModel<double>& model,
                                                     const Eigen::SparseMatrix<double>& decay_mat,
                                                     const data::ReactionData& reaction_data,

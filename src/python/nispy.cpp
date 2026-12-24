@@ -547,8 +547,9 @@ PYBIND11_MODULE(_nispy, m) {
                    weights is a vector of the size of the inventory, e.g. vector_from_inventory({"Au197": 1.0}).
                    The flux, the matrix entries and the step lengths are fixed here; for the spectrum and the
                    cross sections use compute_model_gradient.
-                   reachable_only solves only the nuclides that the start can reach (much faster for a full library):
-                   all the results are the same, but dJ/dn0 is 0 for a nuclide that is not reached.
+                   reachable_only solves only the nuclides that are needed: those that the start can reach, and the
+                   daughters of these in all the matrix entries (much faster for a full library). All the results are
+                   the same, but dJ/dn0 is 0 for a nuclide that is left out.
                )pbdoc");
 
     py::class_<data::ReactionGradient>(m_core, "ReactionGradient",
@@ -577,8 +578,9 @@ PYBIND11_MODULE(_nispy, m) {
                    length and flux of each step, the matrix entries, each group of the spectrum and each cross section value.
                    No model.spectrum is decay only. No spectrum_total uses the total of model.spectrum (then the spectrum
                    of a step with a flux is normalised to it, so only its shape matters).
-                   reachable_only solves only the nuclides that the start can reach (much faster for a full library):
-                   all the results are the same, but dJ/dn0 is 0 for a nuclide that is not reached.
+                   reachable_only solves only the nuclides that are needed: those that the start can reach, and the
+                   daughters of these in all the matrix entries (much faster for a full library). All the results are
+                   the same, but dJ/dn0 is 0 for a nuclide that is left out.
                )pbdoc");
 
     py::module m_data = m.def_submodule("data");
