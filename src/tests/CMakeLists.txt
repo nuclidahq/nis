@@ -8,6 +8,7 @@ set(CPP_UNIT_TESTS_SOURCES
   test_spectrum.cpp
   test_steps.cpp
   test_util.cpp
+  test_abundances.cpp
   test_zai.cpp
   data/test_decay_data.cpp
   data/test_reaction_data.cpp

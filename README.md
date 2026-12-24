@@ -48,9 +48,87 @@ sections are processed with [rustjoy](https://github.com/nuclidahq/rustjoy), the
 If you use the data, cite the original library, for example JEFF-4.0 of the OECD NEA. How the files are made, and
 what was changed, is in the text of the release ([processing/data_release.md](processing/data_release.md)).
 
-## Example: a decay chain
+## Example: irradiate a material
 
-Start with 1000 Bq of Rn-222 and calculate its daughters for 4 hours:
+Irradiate 1 kg of natural tungsten with 14 MeV neutrons for 1 year, then let it cool:
+
+```python
+import nispy as nis
+
+tungsten = nis.Material("W", mass="1 kg")          # natural tungsten (CIAAW isotopic composition)
+result = nis.irradiate(tungsten, spectrum="14 MeV", flux=1e14, time="1 y",
+                       cooling=["1 h", "1 d", "30 d", "1 y"])
+print(result)
+result.top(5, at="1 y")                            # the nuclides with the most activity after 1 year
+```
+
+```
+W (1000 g), 14 MeV at 1e+14 n/cm²/s for 1 y, JEFF-4.0
+  time                      activity (Bq)     heat (W)  main nuclide (activity)
+  end of irradiation           4.7696e+14   1.0733e+01  W185 (38 %)
+  1 h                          3.4596e+14   5.3831e+00  W185 (53 %)
+  1 d                          3.4255e+14   5.2605e+00  W185 (53 %)
+  30 d                         2.7494e+14   4.1009e+00  W185 (50 %)
+  1 y                          2.6416e+13   3.1271e-01  W181 (75 %)
+```
+
+The first run downloads the JEFF-4.0 data. The flux is in n/cm²/s, and the times are text (`"30 min"`, `"1 y"`)
+or seconds.
+
+- A material: `nis.Material("W", mass="1 kg")`, `nis.Material({"Fe": 0.7, "Cr": 0.18, "Ni": 0.12}, mass="1 kg")`
+  (mass fractions; `fractions="atom"` for atom fractions), or the atoms: `nis.Material(atoms={"Co59": 1e20})`.
+- A spectrum: `"14 MeV"` (or any energy), `"dt"`, `"dd"`, `"thermal"`, `"fission"`, or
+  `nis.spectrum(bounds, values)` with the group bounds in eV.
+- More steps: `nis.irradiate(material, spectrum="dt", schedule=nis.Schedule().irradiate("1 y", flux=1e14)
+  .cool("1 d").irradiate("1 w", flux=5e13).cool("1 y"))`.
+- The results: `result.activity` and `result.heat` (NumPy arrays), `result.at("1 d").by_nuclide("heat")`,
+  `result.to_pandas()`, `result.plot()`.
+
+## The nuclear data in Python
+
+```python
+lib = nis.Library("jeff4")
+lib.nuclide("Co60")                     # Co60: half-life 5.271 y, β- 100 % -> Ni60
+lib.decay_chain("U238", min_branching=0.01)
+lib.reactions("Fe56")                   # all the neutron reactions of Fe56
+lib.reaction("Fe56", "n,p").average("14 MeV")    # the cross section in barns, averaged over a spectrum
+```
+
+```
+U238 (4.468e+09 y)
+└── α 100 % -> Th234 (24.1 d)
+    └── β- 100 % -> Pa234m (1.159 min)
+        └── β- 99.85 % -> U234 (2.457e+05 y)
+            └── α 100 % -> Th230 (7.54e+04 y)
+                └── ...
+```
+
+A library can take each part from a different library or file:
+`nis.Library(decay="endfbviii0", reactions="jeff4")`, `nis.Library(decay="my.dec", reactions="my.reac")`.
+
+### Change the data, and compare
+
+A change is made in a copy of the library, so the other calculations keep the original data:
+
+```python
+higher = lib.copy("W182(n,2n) +10 %")
+higher.reaction("W182", "n,2n").scale(1.1)          # or .values = [...], or .remove()
+higher.nuclide("W181").half_life = "130 d"
+higher.add_reaction("W184", "n,t", bounds, values)   # a new reaction: bounds in eV, values in b
+
+comparison = nis.compare(tungsten, {"JEFF-4.0": lib, "changed": higher}, spectrum="14 MeV", flux=1e14,
+                         time="1 y", cooling=["1 d", "1 y"])
+print(comparison)                                    # the activity and the heat, with the ratios
+comparison.top(5, at="1 y")                          # the nuclides, with the ratios
+```
+
+The same with other libraries: `nis.compare(material, ["jeff4", nis.Library(decay="endfbviii0",
+reactions="jeff4")], ...)`. The full script: [examples/python/tungsten_14mev.py](examples/python/tungsten_14mev.py).
+
+## Example: a decay chain with the core functions
+
+The core functions (`nis.core`) give more control. Start with 1000 Bq of Rn-222 and calculate its daughters
+for 4 hours:
 
 ```python
 import nispy as nis
@@ -85,9 +163,15 @@ The script: [examples/python/fission_burst.py](examples/python/fission_burst.py)
 
 ## More
 
+- The documentation has [short examples](docs/examples.md) and a guide to the simple API:
+  [calculations](docs/guide/calculations.md), [nuclear data](docs/guide/library.md) and
+  [changes and comparisons](docs/guide/what-if.md).
+- [examples/python/tungsten_14mev.py](examples/python/tungsten_14mev.py) and
+  [examples/python/api_plots.py](examples/python/api_plots.py): the simple API, with plots.
 - [examples/python/tritium_decay.py](examples/python/tritium_decay.py): decay data made by hand, no data files.
 - [Neutron activation](#example) and [fission yields](#fission-yields) with the `nis` program.
-- [Change the nuclear data](#change-the-nuclear-data-python-api) in Python, and solve irradiation and cooling steps.
+- [Change the nuclear data with the core functions](#change-the-nuclear-data-python-api), and solve irradiation and
+  cooling steps.
 - [Benchmarks](#benchmarks) against measurements.
 
 # For developers

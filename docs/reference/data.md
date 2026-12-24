@@ -52,3 +52,15 @@ The index of [the sink](../guide/concepts.md#the-sink), the last one.
 :::{py:function} Z_ELEMENT_MAP() -> dict[int, str]
 The symbol of each element by its charge number: `Z_ELEMENT_MAP()[26]` is `"Fe"`.
 :::
+
+:::{py:function} NATURAL_ABUNDANCES() -> dict[int, dict[int, float]]
+The natural isotopic composition of the elements, by charge number: `{Z: {ZAI: atom fraction}}`. The fractions
+of an element sum to 1. `NATURAL_ABUNDANCES()[74][741840]` is `0.3064`, the fraction of W184 in natural tungsten.
+{py:class}`nispy.Material` uses it for an element. The source is CIAAW, *Isotopic compositions of the elements 2024*,
+or NIST (*Atomic Weights and Isotopic Compositions*) for the elements where CIAAW gives only a range. Natural Ta180
+is the isomer Ta180m (ZAI 731801).
+:::
+
+:::{py:function} ISOTOPE_MASSES() -> dict[int, float]
+The mass of each natural isotope in g/mol (AME2020), by ZAI: `ISOTOPE_MASSES()[741840]` is `183.9509332`.
+:::

@@ -32,7 +32,12 @@ endif()
 
 # The package nispy: the compiled module _nispy, the Python files of src/python/nispy, and in nispy/_nisdata
 # the download code of processing/nisdata (one copy of the code, in processing/nisdata)
-set(NISPY_FILES ${CMAKE_CURRENT_SOURCE_DIR}/nispy/__init__.py ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_data.py)
+set(NISPY_FILES ${CMAKE_CURRENT_SOURCE_DIR}/nispy/__init__.py ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_data.py
+    ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_units.py
+    ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_names.py ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_spectra.py
+    ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_materials.py ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_reactions.py
+    ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_library.py ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_results.py
+    ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_inventory.py)
 set(NISDATA_DIR ${CMAKE_SOURCE_DIR}/processing/nisdata)
 set(NISPY_NISDATA_FILES ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_nisdata/__init__.py
     ${NISDATA_DIR}/endf.py ${NISDATA_DIR}/fetch.py ${NISDATA_DIR}/libraries.py)

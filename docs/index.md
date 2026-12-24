@@ -17,20 +17,37 @@ You can use NIS in Python, with the package `nispy`, or from the command line, w
 pip install nispy
 ```
 
+Irradiate 1 kg of natural tungsten with 14 MeV neutrons for one year, then let it cool:
+
 ```python
 import nispy as nis
 
-core = nis.core
-files = nis.data.download("jeff4", parts=["decay"])
-decay_data = core.decay_data_from_file(files["decay"])
-
-model = core.BasicModel()
-model.nuclides = {"Co60": 1e20}                       # atoms at the start
-model.steps = [core.TimeStep(5 * 365.25 * 86400)]     # 5 years of decay
-
-results = core.compute_steps(model, core.decay_mat(decay_data))
-print(results[-1].nuclides["Co60"])                   # atoms after 5 years
+tungsten = nis.Material("W", mass="1 kg")
+result = nis.irradiate(tungsten, spectrum="14 MeV", flux=1e14, time="1 y", cooling=["1 d", "1 y"])
+print(result)
 ```
+
+```text
+W (1000 g), 14 MeV at 1e+14 n/cm²/s for 1 y, JEFF-4.0
+  time                    activity (Bq)     heat (W)  main nuclide (activity)
+  end of irradiation         4.7696e+14   1.0733e+01  W185 (38 %)
+  1 d                        3.4255e+14   5.2605e+00  W185 (53 %)
+  1 y                        2.6416e+13   3.1271e-01  W181 (75 %)
+```
+
+Look at the nuclear data, change it, and compare:
+
+```python
+lib = nis.Library("jeff4")
+print(lib.reaction("W182", "n,2n"))                 # the values that NIS uses
+print(lib.decay_chain("W181"))
+
+higher = lib.copy("W182(n,2n) +10 %")
+higher.reaction("W182", "n,2n").scale(1.1)
+print(nis.compare(tungsten, [lib, higher], spectrum="14 MeV", flux=1e14, time="1 y", cooling=["1 y"]))
+```
+
+The NIS data release gives the nuclear data: NIS downloads it the first time that you need it.
 
 ## Where to go
 
@@ -38,10 +55,14 @@ print(results[-1].nuclides["Co60"])                   # atoms after 5 years
 |---|---|
 | install NIS | [Install](install.md) |
 | do a first calculation | [Quick start](quickstart.md) |
+| see short examples | [Examples](examples.md) |
+| irradiate a material, or let it decay, in a few lines | [Calculations in a few lines](guide/calculations.md) |
+| see a half-life, a decay chain or a cross section | [Nuclear data in Python](guide/library.md) |
+| change a cross section and compare the results | [Change the data, and compare](guide/what-if.md) |
 | know the names, the units and the sink | [Basic concepts](guide/concepts.md) |
-| irradiate a material with neutrons | [Irradiation and cooling](guide/irradiation.md) |
+| use the core functions: matrices, models and steps | [Irradiation and cooling](guide/irradiation.md) |
 | calculate fission products | [Fission](guide/fission.md) |
-| change a half-life or a cross section | [Change the nuclear data](guide/change-data.md) |
+| change the core data | [Change the nuclear data](guide/change-data.md) |
 | run NIS with no Python | [The nis program](guide/command-line.md) |
 | find a function | [Python API](reference/index.md) |
 | know how NIS calculates, and its limits | [Method and limits](method.md) |
@@ -52,12 +73,16 @@ print(results[-1].nuclides["Co60"])                   # atoms after 5 years
 
 install
 quickstart
+examples
 ```
 
 ```{toctree}
 :hidden:
 :caption: User guide
 
+guide/calculations
+guide/library
+guide/what-if
 guide/concepts
 guide/nuclear-data
 guide/irradiation

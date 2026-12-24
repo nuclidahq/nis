@@ -480,6 +480,11 @@ PYBIND11_MODULE(_nispy, m) {
     // would be nice to make these all read only attributes, if possible
     m_data.def("ALL_ZAIS",  []() { return data::ALL_ZAIS; });
     m_data.def("Z_ELEMENT_MAP",  []() { return data::Z_ELEMENT_MAP; });
+    m_data.def("NATURAL_ABUNDANCES",  []() { return data::NATURAL_ABUNDANCES; },
+               "{Z: {ZAI: atom fraction}}: the natural isotopic composition of the elements "
+               "(CIAAW 2024, NIST for ranges)");
+    m_data.def("ISOTOPE_MASSES",  []() { return data::ISOTOPE_MASSES; },
+               "{ZAI: mass in g/mol} of the natural isotopes (AME2020)");
     m_data.attr("ZAI_SIZE") = py::int_(data::ZAI_SIZE);
     m_data.attr("SINK_INDEX") = py::int_(data::SINK_INDEX);
 
