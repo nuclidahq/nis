@@ -646,8 +646,8 @@ g.d_xs_values[i]       # dJ/d(values) of reaction_data[i], in 1/barn
 
 Example: [examples/python/gold.py](examples/python/gold.py) finds the neutron spectrum that makes the most stable
 gold (Au197) from 1 kg of natural mercury, with an optimiser and `g.d_spectrum`. Then it gives the sensitivity
-of the gold to each cross section. It needs JEFF-4.0 decay data and the Hg, Au and Pt cross sections (the commands
-are in the file). With 1e18 n/m²/s for 30 days and 30 days of cooling, the result is:
+of the gold to each cross section. It downloads the JEFF-4.0 data (`nis.data.download`) and uses the cross sections of the
+Hg, Au and Pt isotopes. With 1e18 n/m²/s for 30 days and 30 days of cooling, the result is:
 
 | Spectrum | Au197 (mg) |
 | --- | --- |
@@ -656,7 +656,7 @@ are in the file). With 1e18 n/m²/s for 30 days and 30 days of cooling, the resu
 | D-T 14 MeV | 63 |
 | Optimised (79 % at 14–20 MeV, 21 % at 3e-5–1e-4 eV) | 1380 |
 
-The optimiser needs 44 model runs (19 s). The optimised spectrum uses both routes: Hg196 (n,γ) with slow neutrons and
+The optimiser needs 44 model runs (14 s). The optimised spectrum uses both routes: Hg196 (n,γ) with slow neutrons and
 Hg198 (n,2n) with fast neutrons, and it keeps Au197 (n,γ) low.
 
 For a full example that needs no data files, see [examples/python/tritium_decay.py](examples/python/tritium_decay.py).

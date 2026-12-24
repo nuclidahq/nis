@@ -18,13 +18,11 @@ The script:
     3. finds the best spectrum (L-BFGS-B on the softmax weights of the groups, so the fractions sum to 1),
     4. gives the sensitivity of the gold made to each cross section of the data (from the same gradient).
 
-The data: JEFF-4.0 decay data and the JEFF-4.0 cross sections of the Hg, Au and Pt isotopes:
-    python3 processing/process.py decay jeff4
-    python3 processing/process.py reactions jeff4 --output data/gold.reac \\
-        --only Hg196 Hg197 Hg197m Hg198 Hg199 Hg200 Hg201 Hg202 Hg204 Au196 Au197 Au198 Au199 Pt196 Pt197 Pt198
-
-(data/jeff4.reac, the full library, also works.) Then:
+The data: the JEFF-4.0 decay data and cross sections, from nis.data.download (once, about 110 MB). Only the
+cross sections of the Hg, Au and Pt isotopes are used, so that each model run is fast. Then:
     uv run python examples/python/gold.py --plot results/gold.png
+
+--decay-data and --reaction-data give other files (all their cross sections are used).
 """
 
 import argparse
@@ -34,7 +32,7 @@ import time
 import numpy as np
 from scipy import integrate, optimize
 
-import pynis as nis
+import nispy as nis
 
 core = nis.core
 
@@ -47,6 +45,9 @@ NATURAL_HG = {
     "Hg201": 0.1318, "Hg202": 0.2986, "Hg204": 0.0687,
 }
 HG_MOLAR_MASS = 200.592  # g/mol
+# the nuclides whose cross sections are used (the paths from Hg to Au, and the losses of Au)
+GOLD_NUCLIDES = ["Hg196", "Hg197", "Hg197m", "Hg198", "Hg199", "Hg200", "Hg201", "Hg202", "Hg204",
+                 "Au196", "Au197", "Au198", "Au199", "Pt196", "Pt197", "Pt198"]
 AU197_MOLAR_MASS = 196.966570  # g/mol
 
 # the groups of the spectrum to design: 2 per decade from 1e-5 eV to 1e7 eV, then 10, 14 and 20 MeV
@@ -190,8 +191,9 @@ def sensitivities(problem, spectrum, top=10):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--decay-data", default="data/jeff4.dec")
-    parser.add_argument("--reaction-data", default="data/gold.reac")
+    parser.add_argument("--decay-data", default=None, help="default: the JEFF-4.0 decay data (nis.data.download)")
+    parser.add_argument("--reaction-data", default=None,
+                        help="default: the JEFF-4.0 cross sections of the Hg, Au and Pt isotopes (nis.data.download)")
     parser.add_argument("--mass", type=float, default=1000.0, help="g of natural mercury")
     parser.add_argument("--flux", type=float, default=1e18, help="total flux in n/m^2/s (1e18 is 1e14 n/cm^2/s)")
     parser.add_argument("--irradiation", type=float, default=30.0, help="days")
@@ -200,9 +202,19 @@ def main():
     args = parser.parse_args()
 
     start = time.time()
-    decay_mat = core.decay_mat_from_file(args.decay_data)
-    reaction_data = core.reaction_data_from_file(args.reaction_data)
-    print(f"Data: {args.decay_data}, {args.reaction_data} ({len(reaction_data)} cross sections), "
+    if args.decay_data is None or args.reaction_data is None:
+        files = nis.data.download("jeff4", parts=["decay", "reactions"])
+    decay_data_file = args.decay_data or files["decay"]
+    decay_mat = core.decay_mat_from_file(decay_data_file)
+    if args.reaction_data is None:
+        keep = {nis.zai.get_from_name(name) for name in GOLD_NUCLIDES}
+        reaction_data = core.ReactionData()
+        reaction_data.extend([xs for xs in core.reaction_data_from_file(files["reactions"]) if xs.parent_zai in keep])
+        reaction_file = "JEFF-4.0, the Hg, Au and Pt isotopes"
+    else:
+        reaction_data = core.reaction_data_from_file(args.reaction_data)
+        reaction_file = args.reaction_data
+    print(f"Data: {decay_data_file}, {reaction_file} ({len(reaction_data)} cross sections), "
           f"read in {time.time() - start:.1f} s")
     print(f"{args.mass:g} g of natural Hg, {args.flux:g} n/m^2/s for {args.irradiation:g} days, "
           f"then {args.cooling:g} days of cooling\n")
