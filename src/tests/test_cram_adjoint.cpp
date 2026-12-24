@@ -16,6 +16,7 @@
 
 #include "nis/cram.hpp"
 #include "nis/cram_adjoint.hpp"
+#include "nis/steps_gradient.hpp"
 #include "nis/nuclides.hpp"
 #include "nis/solver.hpp"
 #include "nis/zai.hpp"

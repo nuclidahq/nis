@@ -651,7 +651,9 @@ g.d_xs_values[i]       # dJ/d(values) of reaction_data[i], in 1/barn
 - `reachable_only=True` solves only the nuclides that are needed: those that the start can reach, and their
   daughters in all the matrix entries. The results are the same, and it is much faster for a full library. Only
   `d_n0` of a nuclide that is left out is then 0.
-- C++: [src/nis/cram_adjoint.hpp](src/nis/cram_adjoint.hpp) and [src/nis/gradient.hpp](src/nis/gradient.hpp).
+- C++: [src/nis/cram_adjoint.hpp](src/nis/cram_adjoint.hpp) (one solve), [src/nis/steps_gradient.hpp](src/nis/steps_gradient.hpp)
+  (the steps), [src/nis/gradient.hpp](src/nis/gradient.hpp) (the model) and
+  [src/nis/data/reaction_gradient.cpp](src/nis/data/reaction_gradient.cpp) (the reaction matrix).
 
 Example: [examples/python/gold.py](examples/python/gold.py) finds the neutron spectrum that makes the most stable
 gold (Au197) from 1 kg of natural mercury, with an optimiser and `g.d_spectrum`. Then it gives the sensitivity

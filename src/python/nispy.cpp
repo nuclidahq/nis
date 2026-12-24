@@ -455,15 +455,7 @@ PYBIND11_MODULE(_nispy, m) {
                                    std::optional<solver::failure_callback<double>> on_failure){
                    _warn_unknown_nuclides(model);
                    // no spectrum total given: the total of model.spectrum, the reaction matrix is made from it
-                   double total = 0.0;
-                   if(spectrum_total.has_value()){
-                       total = spectrum_total.value();
-                   }
-                   else if(model.spectrum != nullptr){
-                       for(const auto v: model.spectrum->y()){
-                           total += v;
-                       }
-                   }
+                   const double total = solver::spectrum_total_of(model, spectrum_total);
                    // an empty matrix is no reactions
                    const Eigen::SparseMatrix<double> no_reactions;
                    return solver::compute_steps<double>(model, decay_mat,
@@ -492,7 +484,7 @@ PYBIND11_MODULE(_nispy, m) {
                    is raised as it is, and a result with nan or inf is used as it is.
                )pbdoc");
 
-    // gradients by the adjoint method: J = weights . n(end), see nis/cram_adjoint.hpp and nis/gradient.hpp
+    // gradients by the adjoint method: J = weights . n(end), see nis/cram_adjoint.hpp, nis/steps_gradient.hpp and nis/gradient.hpp
     using CramGradientPyType = core::cram48::Gradient<double>;
     py::class_<CramGradientPyType>(m_core, "Cram48Gradient",
                                    "The CRAM48 result nt, J = weights . nt, and dJ/dn0, dJ/dmat (in the pattern of mat) and dJ/ddt.", py::dynamic_attr())
@@ -526,19 +518,11 @@ PYBIND11_MODULE(_nispy, m) {
                                             std::optional<Eigen::SparseMatrix<double>> reaction_mat,
                                             std::optional<double> spectrum_total,
                                             bool reachable_only){
-                   double total = 0.0;
-                   if(spectrum_total.has_value()){
-                       total = spectrum_total.value();
-                   }
-                   else if(model.spectrum != nullptr){
-                       for(const auto v: model.spectrum->y()){
-                           total += v;
-                       }
-                   }
                    const Eigen::SparseMatrix<double> no_reactions;
                    return solver::compute_steps_gradient<double>(model, decay_mat,
                                                                  reaction_mat.has_value() ? reaction_mat.value() : no_reactions,
-                                                                 total, weights, reachable_only);
+                                                                 solver::spectrum_total_of(model, spectrum_total),
+                                                                 weights, reachable_only);
                },
                py::arg("model"), py::arg("decay_mat"), py::arg("weights"), py::arg("reaction_mat") = py::none(),
                py::arg("spectrum_total") = py::none(), py::arg("reachable_only") = false,

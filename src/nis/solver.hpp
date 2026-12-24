@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <functional>
+#include <numeric>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -193,6 +194,19 @@ namespace nis {
                 throw std::invalid_argument("A step has a flux, so the input needs a spectrum with a total above 0.\n");
             }
             return step.flux.value() * T(1e-4) / spectrum_total;
+        }
+
+        // the spectrum total of a model: the given value, else the total of model.spectrum (0 with no spectrum)
+        template<typename T>
+        T spectrum_total_of(const core::BasicModel<T>& model, std::optional<T> spectrum_total = std::nullopt){
+            if(spectrum_total.has_value()){
+                return spectrum_total.value();
+            }
+            if(model.spectrum == nullptr){
+                return T(0);
+            }
+            const auto& values = model.spectrum->y();
+            return std::accumulate(values.begin(), values.end(), T(0));
         }
 
         // Solves each step of the model, each from the result of the step before.

@@ -160,7 +160,7 @@ namespace nis {
 
         // The gradient of a result J through the reaction matrix (the chain rule): from dJ/dR, the gradient of
         // J with respect to the entries of R = construct_reaction_matrix(reaction_data, in_spectrum, fission_yields),
-        // gives dJ/d(the spectrum values) and dJ/d(the cross section values). See nis/gradient.hpp for J.
+        // gives dJ/d(the spectrum values) and dJ/d(the cross section values). See nis/gradient.hpp for J, and reaction_gradient.cpp.
         struct ReactionGradient {
             // dJ/d(in_spectrum.y()[g]), the flux of each group of the spectrum
             std::vector<double> d_spectrum;

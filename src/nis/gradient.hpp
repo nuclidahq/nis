@@ -7,20 +7,20 @@
 //
 // The result is J = w . n(end of the last step), for weights w that you choose. For example w = e_i is the
 // atoms of nuclide i, and w = the decay heat of one atom of each nuclide (decay constant times energy) is the
-// decay heat. One forward and one adjoint solve for each step give all the gradients (nis/cram_adjoint.hpp),
+// decay heat. One forward and one adjoint solve for each step give all the gradients (nis/steps_gradient.hpp),
 // then the chain rule through the reaction matrix gives the spectrum and cross section gradients
 // (data::reaction_matrix_gradient).
 
 #include <optional>
-#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <Eigen/Core>
 #include <Eigen/Sparse>
 
-#include "nis/cram_adjoint.hpp"
 #include "nis/model.hpp"
 #include "nis/solver.hpp"
+#include "nis/steps_gradient.hpp"
 #include "nis/data/fission_yields.hpp"
 #include "nis/data/reaction.hpp"
 
@@ -37,6 +37,31 @@ namespace nis {
             // for each cross section of reaction_data, dJ/d(values[h]) in 1/barn
             std::vector<std::vector<double>> d_xs_values;
         };
+
+        namespace detail {
+
+            // the reaction matrix with all the entries that the data can have, so that a reaction with no rate in
+            // this spectrum still gets a gradient
+            inline Eigen::SparseMatrix<double> reaction_matrix_with_all_entries(const data::ReactionData& reaction_data,
+                                                                                const core::Spectrum<double>& spectrum,
+                                                                                const data::FissionYieldData* fission_yields){
+                return data::construct_reaction_matrix(reaction_data, spectrum, fission_yields)
+                       + data::reaction_matrix_pattern(reaction_data, fission_yields);
+            }
+
+            // dJ/d(total of the spectrum), when the spectrum of each step with a flux is normalised to the total:
+            // scale = flux 1e-4 / total, so d(scale)/d(total) = -scale/total
+            inline double spectrum_total_gradient(const std::vector<core::TimeStep<double>>& steps,
+                                                  const std::vector<double>& d_scale, double total){
+                double d_total = 0.0;
+                for(std::size_t s=0; s<steps.size(); ++s){
+                    if(steps[s].flux.has_value() && (steps[s].flux.value() > 0.0)){
+                        d_total -= d_scale[s]*flux_scale(steps[s], total)/total;
+                    }
+                }
+                return d_total;
+            }
+        }
 
         // The same model as compute_steps, with the reaction matrix made from reaction_data and model.spectrum.
         // No model.spectrum is decay only (the reaction gradients are then empty).
@@ -55,40 +80,18 @@ namespace nis {
                 return g;
             }
             const core::Spectrum<double>& spectrum = *model.spectrum;
-            double total = 0.0;
-            for(const auto v: spectrum.y()){
-                total += v;
-            }
-            const bool normalise = !spectrum_total.has_value();
-            if(spectrum_total.has_value()){
-                total = spectrum_total.value();
-            }
-
-            // the reaction matrix with all the entries that the data can have, so that a reaction with no rate
-            // in this spectrum still gets a gradient
+            const double total = spectrum_total_of(model, spectrum_total);
             const Eigen::SparseMatrix<double> reaction_mat =
-                data::construct_reaction_matrix(reaction_data, spectrum, fission_yields)
-                + data::reaction_matrix_pattern(reaction_data, fission_yields);
+                detail::reaction_matrix_with_all_entries(reaction_data, spectrum, fission_yields);
             g.steps = compute_steps_gradient<double>(model, decay_mat, reaction_mat, total, w, reachable_only);
 
-            const data::ReactionGradient rg = data::reaction_matrix_gradient(reaction_data, spectrum,
-                                                                             g.steps.d_reaction_mat, fission_yields);
-            g.d_spectrum = rg.d_spectrum;
-            g.d_xs_values = rg.d_xs_values;
-
-            // scale = flux 1e-4 / total for a step with a flux, and total = sum of the spectrum,
-            // so d(scale)/d(y_g) = -scale/total
-            if(normalise){
-                const auto steps = time_steps(model);
-                double d_total = 0.0;
-                for(std::size_t s=0; s<steps.size(); ++s){
-                    if(steps[s].flux.has_value() && (steps[s].flux.value() > 0.0)){
-                        d_total -= g.steps.d_scale[s]*flux_scale(steps[s], total)/total;
-                    }
-                }
-                for(auto& d: g.d_spectrum){
-                    d += d_total;
-                }
+            data::ReactionGradient chain = data::reaction_matrix_gradient(reaction_data, spectrum,
+                                                                          g.steps.d_reaction_mat, fission_yields);
+            g.d_spectrum = std::move(chain.d_spectrum);
+            g.d_xs_values = std::move(chain.d_xs_values);
+            if(!spectrum_total.has_value()){
+                const double d_total = detail::spectrum_total_gradient(time_steps(model), g.steps.d_scale, total);
+                Eigen::Map<Eigen::VectorXd>(g.d_spectrum.data(), static_cast<Eigen::Index>(g.d_spectrum.size())).array() += d_total;
             }
             return g;
         }

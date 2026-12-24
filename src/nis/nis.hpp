@@ -12,6 +12,7 @@
 #include "nis/physics.hpp"
 #include "nis/spectrum.hpp"
 #include "nis/solver.hpp"
+#include "nis/steps_gradient.hpp"
 #include "nis/util.hpp"
 #include "nis/validate.hpp"
 #include "nis/zai.hpp"
