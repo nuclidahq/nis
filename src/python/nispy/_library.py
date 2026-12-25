@@ -129,6 +129,10 @@ class Library:
                 self._paths[part] = path
         return self._paths[part]
 
+    def _change_count(self) -> int:
+        """the number of changes made by edit(): a result made before a change can see that the data is not the same"""
+        return len(self._changes)
+
     def _changed_parts(self) -> set:
         return {part for part, _ in self._changes}
 
@@ -220,6 +224,16 @@ class Library:
                 return core.reaction_mat(self.core_data("reactions"), spectrum, self.core_data("yields"))
             return core.reaction_mat(self.core_data("reactions"), spectrum)
         return self._cached_matrix("reaction_mat", parts, spectrum_key, make)
+
+    def reaction_pattern(self):
+        """all the entries that the reaction matrix can have (with the value 0), for the gradients"""
+        parts = ("reactions", "yields") if self.has_yields else ("reactions",)
+
+        def make():
+            if self.has_yields:
+                return core.reaction_mat_pattern(self.core_data("reactions"), self.core_data("yields"))
+            return core.reaction_mat_pattern(self.core_data("reactions"))
+        return self._cached_matrix("reaction_pattern", parts, None, make)
 
     # nuclides, chains and reactions --------------------------------------------------------------------------
 

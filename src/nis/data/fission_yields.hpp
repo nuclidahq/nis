@@ -1,6 +1,7 @@
 #ifndef DATA_FISSION_YIELDS_HPP
 #define DATA_FISSION_YIELDS_HPP
 
+#include <cmath>
 #include <map>
 #include <vector>
 
@@ -25,6 +26,11 @@ namespace nis {
         // The weight of each yield energy for a fission at this energy: linear interpolation in energy
         // between the 2 energies around it, and the nearest set outside the energies.
         std::vector<double> energy_weights(const std::vector<double>& energies, double energy);
+
+        // the middle of the group from low to high (eV) in lethargy, or in energy for a group from 0
+        inline double group_mid_energy(double low, double high){
+            return (low > 0.0) ? std::sqrt(low*high) : 0.5*high;
+        }
 
         // the yields for a fission at this energy
         std::map<int, double> yields_at_energy(const FissionYields& yields, double energy);

@@ -50,6 +50,27 @@ Do the same calculation with each library.
 :raises ValueError: if there are fewer than 2 libraries, or if two libraries in a list have the same title.
 ::::
 
+::::{py:function} sensitivity(material: Material, by: str = "heat", nuclides=None, spectrum=None, flux: float = None, time=None, cooling=None, *, library="jeff4", schedule: Schedule = None) -> Sensitivity
+The sensitivity of one result to all the inputs, by the adjoint method. It does one forward and one backward
+calculation for all the cross sections, half-lives, start atoms, groups of the spectrum, the flux and the times
+together. It takes about as long as 30 irradiations, but a finite difference needs 2 irradiations for each input. The result is in % per %: +0.5 means that 1 % more of the input gives
+0.5 % more of the result.
+
+:param material: the material at the start.
+:param by: the result: `"activity"` (Bq), `"heat"` (W) or `"atoms"`.
+:param nuclides: only these nuclides in the result, for example `"Co60"` or `["Co60", "Co58"]`. `None` is all the
+  nuclides. Necessary for `by="atoms"`.
+:param cooling: one time after the end of the irradiation: the time of the result. `None` is the end of the
+  irradiation.
+:param schedule: the steps, in place of `flux`, `time` and `cooling`. All the irradiation steps must have the same
+  spectrum. The result is at the end of the schedule.
+:raises ValueError: if the result is 0, if `by="atoms"` has no `nuclides`, if `cooling` has more than one time, or
+  if the steps have different spectra.
+
+The other parameters are those of {py:func}`irradiate`. The sensitivities are for small changes (the first order).
+For a large change, do the calculation again with a changed {py:class}`Library`.
+::::
+
 ::::{py:function} spectrum(kind, values=None) -> nispy.core.Spectrum
 Make a neutron spectrum. Only the shape is used: the flux of a step gives the size.
 
@@ -267,6 +288,75 @@ The main nuclides at one time (the last time if `at` is `None`), with the value 
 Plot the values of each library, and the ratio to the first. `by` is `"activity"` or `"heat"`. It needs
 `matplotlib`. Returns the two axes.
 :::
+::::
+
+::::{py:class} Sensitivity
+The result of {py:func}`sensitivity`. All the values are in % per %. `print(sensitivity)` gives the main values.
+
+:::{py:attribute} value
+:type: float
+
+The result J, in `units`. It is the same as the result of {py:func}`irradiate`.
+:::
+
+:::{py:attribute} units
+:type: str
+
+`"Bq"`, `"W"` or `"atoms"`.
+:::
+
+:::{py:attribute} flux
+:type: float
+
+All the irradiation fluxes 1 % higher, with the same spectrum shape.
+:::
+
+:::{py:attribute} irradiation_time
+:type: float
+
+All the irradiation steps 1 % longer.
+:::
+
+:::{py:attribute} cooling_time
+:type: float
+
+All the cooling steps 1 % longer. It is 0 if there is no cooling.
+:::
+
+:::{py:method} reactions(n: int = 10) -> SensitivityTable
+The n cross sections with the largest sensitivity: all the values of one cross section 1 % higher. This is the same
+change as `library.reaction(nuclide, reaction, state).scale(1.01)`. A cross section that the data splits by final
+state has one row for each state, for example `"Co59(n,g) state 1"`. A row of (n,x) (MT=5) is all its products.
+:::
+
+:::{py:method} half_lives(n: int = 10) -> SensitivityTable
+The n nuclides whose half-life changes the result most: one half-life 1 % longer.
+:::
+
+:::{py:method} atoms(n: int = 10) -> SensitivityTable
+The nuclides of the material: their atoms at the start 1 % higher. The result is linear in the atoms, so the sum of
+all the rows is 1.
+:::
+
+:::{py:method} spectrum() -> tuple
+`(bounds, values)`: the group bounds in eV, and for each group the % change of the result when the flux of the group
+is 1 % of the total flux higher. Use it to find the energies that make the result.
+:::
+
+:::{py:method} cross_section(nuclide, reaction, state: int = None, product=None) -> tuple
+`(energies, values)`: the sensitivity to the value of each group of one cross section, on the energies of the data.
+The sum of the values is the row of {py:meth}`reactions`. `state` is the final state of a cross section that the
+data splits by state. `product` is for (n,x) (MT=5), which has one cross section for each product: a name or a
+ZAI, for example `cross_section("W182", "n,x", product="H3")`.
+
+:raises ValueError: if the library does not have the cross section, or if (n,x) has more than one product and
+  `product` is not given.
+:::
+::::
+
+::::{py:class} SensitivityTable
+A list of rows `SensitivityRow(name, sensitivity)`, largest first (by size). `dict(table)` gives the values by name.
+`print(table)` gives a table.
 ::::
 
 ## Nuclear data

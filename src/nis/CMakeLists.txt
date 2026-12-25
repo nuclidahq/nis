@@ -4,6 +4,7 @@ set(NIS_CPP_SOURCES
     data/decay.cpp
     data/fission_yields.cpp
     data/reaction.cpp
+    data/reaction_gradient.cpp
     endf/core.cpp
     endf/decay.cpp
     endf/fission_yields.cpp

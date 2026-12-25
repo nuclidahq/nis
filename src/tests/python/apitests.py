@@ -514,6 +514,146 @@ class IrradiateTest(unittest.TestCase):
 
 
 @unittest.skipUnless(has_jeff4(), "needs the JEFF-4.0 data: nis.data.download('jeff4')")
+class SensitivityTest(unittest.TestCase):
+    """nis.sensitivity against finite differences of nis.irradiate (central, 1 % each way)"""
+
+    MATERIAL = nis.Material(atoms={"Co59": 1e22, "Nb93": 2e22})
+    INPUTS = dict(spectrum="14 MeV", flux=1e14, time="30 d", cooling="10 d")
+
+    def result(self, library, by="activity", flux=1e14, time="30 d", cooling="10 d"):
+        result = nis.irradiate(self.MATERIAL, spectrum="14 MeV", flux=flux, time=time, cooling=[cooling],
+                               library=library)
+        return result.heat[-1] if by == "heat" else result.activity[-1]
+
+    def finite_difference(self, change, by="activity"):
+        """% per % of the result, change(factor) gives the result with the input times factor"""
+        high, low = change(1.01), change(0.99)
+        return (high - low)/(0.02*self.result(mini_library(), by))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.activity = nis.sensitivity(cls.MATERIAL, by="activity", library=mini_library(), **cls.INPUTS)
+
+    def test_the_value_is_that_of_irradiate(self):
+        lib = mini_library()
+        self.assertAlmostEqual(self.activity.value/self.result(lib), 1.0, places=10)
+        heat = nis.sensitivity(self.MATERIAL, by="heat", library=lib, **self.INPUTS)
+        self.assertAlmostEqual(heat.value/self.result(lib, "heat"), 1.0, places=10)
+        self.assertEqual((self.activity.units, heat.units), ("Bq", "W"))
+        co60 = nis.sensitivity(self.MATERIAL, by="atoms", nuclides="Co60", library=lib, **self.INPUTS)
+        result = nis.irradiate(self.MATERIAL, library=lib, **dict(self.INPUTS, cooling=["10 d"]))
+        self.assertAlmostEqual(co60.value/result[-1].by_nuclide("atoms")["Co60"], 1.0, places=10)
+
+    def test_flux_and_times(self):
+        s = self.activity
+        self.assertAlmostEqual(s.flux, self.finite_difference(
+            lambda f: self.result(mini_library(), flux=1e14*f)), places=4)
+        self.assertAlmostEqual(s.irradiation_time, self.finite_difference(
+            lambda f: self.result(mini_library(), time=seconds("30 d")*f)), places=4)
+        self.assertAlmostEqual(s.cooling_time, self.finite_difference(
+            lambda f: self.result(mini_library(), cooling=seconds("10 d")*f)), places=4)
+
+    def test_cross_sections(self):
+        by_name = dict(self.activity.reactions(100))
+        for nuclide, reaction in (("Co59", "n,g"), ("Nb93", "n,2n")):
+            def changed(factor):
+                lib = mini_library().copy()
+                lib.reaction(nuclide, reaction).scale(factor)
+                return self.result(lib)
+            self.assertAlmostEqual(by_name[f"{nuclide}({reaction})"], self.finite_difference(changed), places=4)
+        # the values of the groups of one cross section sum to the sensitivity to all of it
+        energies, values = self.activity.cross_section("Co59", "n,g")
+        self.assertEqual(len(energies), len(values))
+        self.assertAlmostEqual(float(np.sum(values)), by_name["Co59(n,g)"], places=12)
+
+    def test_a_later_edit_of_the_library(self):
+        """a sensitivity keeps the data it was made with: an edit after it changes nothing, cross_section() refuses"""
+        lib = mini_library().copy()
+        s = nis.sensitivity(self.MATERIAL, by="activity", library=lib, **self.INPUTS)
+        reactions, half_lives = repr(s.reactions(100)), repr(s.half_lives(100))
+        lib.nuclide("Co60").half_life = 2*lib.nuclide("Co60").half_life
+        lib.reaction("Co59", "n,g").scale(3.0)
+        self.assertEqual(repr(s.reactions(100)), reactions)
+        self.assertEqual(repr(s.half_lives(100)), half_lives)
+        with self.assertRaises(ValueError):
+            s.cross_section("Co59", "n,g")
+
+    def test_half_lives(self):
+        by_name = dict(self.activity.half_lives(100))
+        for nuclide in ("Co60", "Co58"):
+            half_life = mini_library().nuclide(nuclide).half_life
+
+            def changed(factor):
+                lib = mini_library()
+                lib.nuclide(nuclide).half_life = half_life*factor
+                return self.result(lib)
+            self.assertAlmostEqual(by_name[nuclide], self.finite_difference(changed), places=4)
+
+    def test_atoms_and_spectrum(self):
+        """J is linear in the atoms at the start, so their sensitivities sum to 1"""
+        atoms = self.activity.atoms()
+        self.assertEqual(sorted(name for name, _ in atoms), ["Co59", "Nb93"])
+        self.assertAlmostEqual(sum(value for _, value in atoms), 1.0, places=10)
+        bounds, values = self.activity.spectrum()
+        self.assertEqual(len(bounds), len(values) + 1)
+        self.assertIn("% per %", repr(self.activity.reactions(3)))
+        self.assertIn("Bq", repr(self.activity))
+
+    def test_schedule(self):
+        """more steps: the value is that of irradiate, and all the fluxes 1 % higher against a finite difference"""
+        def schedule(factor=1.0):
+            return nis.Schedule().irradiate("10 d", flux=1e14*factor).cool("5 d").irradiate("5 d", flux=5e13*factor) \
+                .cool("10 d")
+
+        def activity(library, factor=1.0):
+            return nis.irradiate(self.MATERIAL, spectrum="14 MeV", schedule=schedule(factor),
+                                 library=library).activity[-1]
+        s = nis.sensitivity(self.MATERIAL, by="activity", spectrum="14 MeV", schedule=schedule(),
+                            library=mini_library())
+        self.assertAlmostEqual(s.value/activity(mini_library()), 1.0, places=10)
+        fd = (activity(mini_library(), 1.01) - activity(mini_library(), 0.99))/(0.02*s.value)
+        self.assertAlmostEqual(s.flux, fd, places=4)
+        self.assertIn("10 d after the irradiation", s.title)
+
+    def test_spectrum(self):
+        """dJ/d(flux of one group) times the total flux, in %, against a finite difference"""
+        bounds, values = [1e-5, 1.0, 1e5, 2e7], [1.0, 2.0, 3.0]
+
+        def activity(group, change):
+            changed = list(values)
+            changed[group] += change
+            return nis.irradiate(self.MATERIAL, spectrum=nis.spectrum(bounds, changed), flux=1e14, time="30 d",
+                                 cooling=["10 d"], library=mini_library()).activity[-1]
+        s = nis.sensitivity(self.MATERIAL, by="activity", spectrum=nis.spectrum(bounds, values), flux=1e14,
+                            time="30 d", cooling="10 d", library=mini_library())
+        got_bounds, sensitivities = s.spectrum()
+        np.testing.assert_allclose(got_bounds, bounds)
+        step = 1e-4*sum(values)
+        for group in range(len(values)):
+            fd = (activity(group, step) - activity(group, -step))/(2*step)*sum(values)/s.value
+            self.assertAlmostEqual(sensitivities[group], fd, places=4)
+
+    def test_small_values(self):
+        """a value that is not 0 but too small for 4 decimals is not printed as -0.0000"""
+        table = nis.SensitivityTable([nis._sensitivity.SensitivityRow("Co60(n,g)", -2.3e-6),
+                                      nis._sensitivity.SensitivityRow("Co59(n,g)", 0.0)])
+        self.assertIn("-2.30e-06", repr(table))
+        self.assertNotIn("-0.0000", repr(table))
+
+    def test_bad_input(self):
+        lib = mini_library()
+        with self.assertRaises(ValueError):            # the atoms of which nuclides?
+            nis.sensitivity(self.MATERIAL, by="atoms", library=lib, **self.INPUTS)
+        with self.assertRaises(ValueError):            # one cooling time: the time of the result
+            nis.sensitivity(self.MATERIAL, library=lib, **dict(self.INPUTS, cooling=["1 d", "2 d"]))
+        with self.assertRaises(ValueError):            # no atoms of the nuclide at the end
+            nis.sensitivity(self.MATERIAL, by="atoms", nuclides="Al27", library=lib, **self.INPUTS)
+        with self.assertRaises(ValueError):
+            self.activity.cross_section("Co59", "n,alpha", state=7)
+        with self.assertRaises(ValueError):            # a product is only for (n,x)
+            self.activity.cross_section("Co59", "n,g", product="Co60")
+
+
 class Jeff4Test(unittest.TestCase):
 
     def test_tungsten(self):
@@ -525,6 +665,22 @@ class Jeff4Test(unittest.TestCase):
         self.assertAlmostEqual(result.heat[0]/10.755, 1.0, places=3)
         self.assertEqual(result.top(1, at="end of irradiation")[0].nuclide, "W185")
         self.assertEqual(result.at("1 y").top(1)[0].nuclide, "W181")
+
+    def test_sensitivity_of_anything_reaction(self):
+        """(n,x) has one cross section for each product: one row in reactions(), and cross_section needs a product"""
+        # the (n,x) data of JEFF-4.0 starts at 20 MeV
+        s = nis.sensitivity(nis.Material("In115", mass="1 g"), by="activity", spectrum="30 MeV", flux=1e14,
+                            time="1 d", cooling="1 h")
+        row = dict(s.reactions(1000))["In115(n,x)"]
+        # the ZAI of each product (a neutron, ZAI 10, has no name)
+        products = [nis._reactions.branch_key(5, xs) for xs in s.library.core_data("reactions").find(491150, 5)
+                    if xs.product_za > 1]
+        self.assertGreater(len(products), 1)
+        self.assertNotEqual(row, 0.0)
+        with self.assertRaises(ValueError):
+            s.cross_section("In115", "n,x")
+        total = sum(float(np.sum(s.cross_section("In115", "n,x", product=product)[1])) for product in products)
+        self.assertAlmostEqual(total, row, places=12)
 
     def test_anything_reaction(self):
         """MT=5 (n,x) has more than one product: states are final states, the products are all of them"""
