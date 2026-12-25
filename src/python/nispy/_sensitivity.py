@@ -160,7 +160,8 @@ def sensitivity(material, by: str = "heat", nuclides=None, spectrum=None, flux: 
     yields = library.core_data("yields") if groups is not None and library.has_yields else None
     # only the nuclides that are needed are solved: the same results, much faster for a full library
     pattern = library.reaction_pattern() if groups is not None else None
-    gradient = core.compute_model_gradient(_model(material, steps, groups), library.decay_mat(), reactions, weights,
+    decay_mat = library.decay_mat()
+    gradient = core.compute_model_gradient(_model(material, steps, groups), decay_mat, reactions, weights,
                                            yields, reachable_only=True, reaction_pattern=pattern)
     if not gradient.steps.value > 0:
         raise ValueError(f"the {by} is 0 at the end, so there is no sensitivity in % per %")
@@ -168,7 +169,21 @@ def sensitivity(material, by: str = "heat", nuclides=None, spectrum=None, flux: 
     of = "" if nuclides is None else " of " + ", ".join(
         name_of(zai_of(n)) for n in ([nuclides] if isinstance(nuclides, (str, int)) else nuclides))
     title = f"{material.name}: {by}{of} {_when(steps)}, {what}, {library.title}"
-    return Sensitivity(gradient, material, library, steps, groups, reactions, by, weights, weights_are_rates, title)
+    return Sensitivity(gradient, material, library, steps, groups, reactions, decay_mat, by, weights,
+                       weights_are_rates, title)
+
+
+def _sum_by_reaction(reactions, by_xs) -> dict:
+    """the % per % of each row of reactions(): the sum of the cross sections of the row, by_xs for each of them"""
+    by_reaction = {}
+    for k in np.flatnonzero(by_xs):
+        xs = reactions[int(k)]
+        # (n,x) has one cross section for each product: one row for all of them, as scale() changes them
+        split = xs.final_state != TOTAL_STATE and xs.mt_number != ANYTHING_MT
+        state = f" state {xs.final_state}" if split else ""
+        name = f"{name_of(xs.parent_zai)}({reaction_name(xs.mt_number)}){state}"
+        by_reaction[name] = by_reaction.get(name, 0.0) + float(by_xs[k])
+    return by_reaction
 
 
 class Sensitivity:
@@ -180,13 +195,18 @@ class Sensitivity:
     cross_section(nuclide, reaction): the sensitivity to the value of each group of one cross section.
     """
 
-    def __init__(self, gradient, material, library, steps, groups, reactions, by, weights, weights_are_rates, title):
+    def __init__(self, gradient, material, library, steps, groups, reactions, decay_mat, by, weights,
+                 weights_are_rates, title):
         self.material, self.library, self.by, self.title = material, library, by, title
         self.value = float(gradient.steps.value)
         self.units = QUANTITY_UNITS[by]
-        self._gradient, self._steps, self._groups, self._reactions = gradient, steps, groups, reactions
+        self._gradient, self._steps, self._groups = gradient, steps, groups
         self._weights, self._weights_are_rates = weights, weights_are_rates
-        self._by_reaction = None
+        # the data of the result: a later edit() of the library changes the reaction data in place, and gives a new
+        # decay matrix. The rows of reactions() and the decay matrix are kept now; cross_section() needs the data.
+        self._reactions, self._decay_mat = reactions, decay_mat
+        self._library_title, self._change_count = library.title, library._change_count()
+        self._by_reaction = _sum_by_reaction(reactions, np.asarray(gradient.d_xs_scale)/self.value)
 
     # one number each ---------------------------------------------------------------------------------------------
 
@@ -218,7 +238,7 @@ class Sensitivity:
         the n cross sections with the largest sensitivity: all the values of a cross section 1 % higher, the same as
         library.reaction(nuclide, reaction, state).scale(1.01). A row of (n,x) (MT=5) is all its products.
         """
-        rows = sorted(self._reaction_sensitivities().items(), key=lambda item: -abs(item[1]))
+        rows = sorted(self._by_reaction.items(), key=lambda item: -abs(item[1]))
         return SensitivityTable([SensitivityRow(name, value) for name, value in rows[:n]],
                                 f"{self.title}: the cross sections")
 
@@ -256,6 +276,8 @@ class Sensitivity:
         state: the final state of a cross section that the data splits by state (None is the total).
         product: for (n,x) (MT=5), the product of the cross section, e.g. "H3" or "Hf180m", or its ZAI.
         """
+        if self.library._change_count() != self._change_count:
+            raise ValueError(f"{self._library_title} changed (edit()) after this sensitivity was made: make it again")
         zai, mt = zai_of(nuclide), mt_of(reaction)
         name = f"{name_of(zai)}({reaction_name(mt)})"
         found = [(k, xs) for k, xs in enumerate(self._reactions) if (xs.parent_zai, xs.mt_number) == (zai, mt)]
@@ -280,30 +302,16 @@ class Sensitivity:
             found = [(k, xs) for k, xs in found if xs.final_state == final_state]
         if not found:
             what = f" state {state}" if state is not None else (f" to {product}" if product is not None else "")
-            raise ValueError(f"{self.library.title} has no {name}{what}")
+            raise ValueError(f"{self._library_title} has no {name}{what}")
         k, xs = found[0]
         values = np.asarray(xs.values)
-        return np.asarray(xs.energies), np.asarray(self._gradient.d_xs_values[k])*values/self.value
+        return np.asarray(xs.energies), self._gradient.d_xs_values[k]*values/self.value
 
     # the sums --------------------------------------------------------------------------------------------------
 
-    def _reaction_sensitivities(self) -> dict:
-        if self._by_reaction is None:
-            d_xs_values, by_reaction = self._gradient.d_xs_values, {}
-            for xs, d_values in zip(self._reactions, d_xs_values):
-                value = float(np.dot(d_values, xs.values))/self.value
-                if value != 0:
-                    # (n,x) has one cross section for each product: one row for all of them, as scale() changes them
-                    split = xs.final_state != TOTAL_STATE and xs.mt_number != ANYTHING_MT
-                    state = f" state {xs.final_state}" if split else ""
-                    name = f"{name_of(xs.parent_zai)}({reaction_name(xs.mt_number)}){state}"
-                    by_reaction[name] = by_reaction.get(name, 0.0) + value
-            self._by_reaction = by_reaction
-        return self._by_reaction
-
     def _half_life_sensitivities(self) -> np.ndarray:
         """% per % for the half-life of each nuclide, in the order of the core vectors"""
-        decay_mat, d_decay_mat = self.library.decay_mat(), self._gradient.steps.d_decay_mat
+        decay_mat, d_decay_mat = self._decay_mat, self._gradient.steps.d_decay_mat
         # all the entries of the row of a parent are its decay constant times a fraction: x d/dx of the row
         by_decay_constant = np.asarray(decay_mat.multiply(d_decay_mat).sum(axis=1)).ravel()
         if self._weights_are_rates:

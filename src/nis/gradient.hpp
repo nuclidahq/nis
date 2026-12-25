@@ -37,6 +37,8 @@ namespace nis {
             std::vector<double> d_spectrum;
             // for each cross section of reaction_data, dJ/d(values[h]) in 1/barn
             std::vector<std::vector<double>> d_xs_values;
+            // for each cross section: dJ/d(scale), for all its values times the same scale
+            std::vector<double> d_xs_scale;
         };
 
         namespace detail {
@@ -102,6 +104,7 @@ namespace nis {
                                                                           g.steps.d_reaction_mat, fission_yields);
             g.d_spectrum = std::move(chain.d_spectrum);
             g.d_xs_values = std::move(chain.d_xs_values);
+            g.d_xs_scale = std::move(chain.d_xs_scale);
             if(!spectrum_total.has_value()){
                 const double d_total = detail::spectrum_total_gradient(time_steps(model), g.steps.d_scale, total);
                 Eigen::Map<Eigen::VectorXd>(g.d_spectrum.data(), static_cast<Eigen::Index>(g.d_spectrum.size())).array() += d_total;

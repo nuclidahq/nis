@@ -266,24 +266,7 @@ namespace nis {
 
                 // the entries of mat between the nuclides of the part, with the explicit zeros
                 Eigen::SparseMatrix<T> reduce(const Eigen::SparseMatrix<T>& mat) const {
-                    if(mat.size() == 0){
-                        return mat;
-                    }
-                    std::vector<Eigen::Triplet<T>> entries;
-                    entries.reserve(static_cast<std::size_t>(mat.nonZeros()));
-                    for(Eigen::Index col=0; col<mat.outerSize(); ++col){
-                        for(typename Eigen::SparseMatrix<T>::InnerIterator it(mat, col); it; ++it){
-                            const int row_in_part = position(it.row());
-                            const int col_in_part = position(it.col());
-                            if((row_in_part >= 0) && (col_in_part >= 0)){
-                                entries.emplace_back(row_in_part, col_in_part, it.value());
-                            }
-                        }
-                    }
-                    const auto n = static_cast<Eigen::Index>(indices_.size());
-                    Eigen::SparseMatrix<T> part(n, n);
-                    part.setFromTriplets(entries.begin(), entries.end());
-                    return part;
+                    return (mat.size() == 0) ? mat : submatrix<T>(mat, indices_);
                 }
 
                 // the entries of part, back in the pattern of full (0 for the entries outside the part)
@@ -364,6 +347,9 @@ namespace nis {
             }
             const std::vector<core::TimeStep<T>> steps = time_steps(model);
             Eigen::VectorX<T> n0 = io::helpers::vector_from_inventory<T>(model.nuclides);
+            if((decay_mat.rows() != n0.size()) || (decay_mat.cols() != n0.size())){
+                throw std::invalid_argument("The decay matrix must have the size of the inventory.\n");
+            }
             if(w.size() != n0.size()){
                 throw std::invalid_argument("CRAM48 gradient: the weights must have the size of the inventory.\n");
             }

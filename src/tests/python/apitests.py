@@ -566,6 +566,18 @@ class SensitivityTest(unittest.TestCase):
         self.assertEqual(len(energies), len(values))
         self.assertAlmostEqual(float(np.sum(values)), by_name["Co59(n,g)"], places=12)
 
+    def test_a_later_edit_of_the_library(self):
+        """a sensitivity keeps the data it was made with: an edit after it changes nothing, cross_section() refuses"""
+        lib = mini_library().copy()
+        s = nis.sensitivity(self.MATERIAL, by="activity", library=lib, **self.INPUTS)
+        reactions, half_lives = repr(s.reactions(100)), repr(s.half_lives(100))
+        lib.nuclide("Co60").half_life = 2*lib.nuclide("Co60").half_life
+        lib.reaction("Co59", "n,g").scale(3.0)
+        self.assertEqual(repr(s.reactions(100)), reactions)
+        self.assertEqual(repr(s.half_lives(100)), half_lives)
+        with self.assertRaises(ValueError):
+            s.cross_section("Co59", "n,g")
+
     def test_half_lives(self):
         by_name = dict(self.activity.half_lives(100))
         for nuclide in ("Co60", "Co58"):

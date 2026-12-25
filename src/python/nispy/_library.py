@@ -129,6 +129,10 @@ class Library:
                 self._paths[part] = path
         return self._paths[part]
 
+    def _change_count(self) -> int:
+        """the number of changes made by edit(): a result made before a change can see that the data is not the same"""
+        return len(self._changes)
+
     def _changed_parts(self) -> set:
         return {part for part, _ in self._changes}
 

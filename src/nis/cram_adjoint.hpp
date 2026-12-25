@@ -47,7 +47,7 @@ namespace nis {
 
             template<typename T=double>
             struct Gradient {
-                // the CRAM48 result n(t), the same as cram48::solve
+                // the CRAM48 result n(t), the same as cram48::solve to the rounding
                 Eigen::VectorX<T> nt;
                 // J = w . n(t)
                 T value = T(0);
@@ -81,6 +81,10 @@ namespace nis {
 
                 // The LU factors of (A - theta_k I), A = dt mat^T, for the 24 poles. The forward and the adjoint
                 // solves use the same factors. The factors stay in place: the class cannot be copied.
+                //
+                // The 24 matrices have the same pattern, so the fill-reducing order (COLAMD, as cram48::solve) is found
+                // once, for all of them. It is put on the rows and the columns, Q^T A Q, so that the diagonal stays on the
+                // diagonal for the diagonal pivoting. A x = b is then x = Q (Q^T A Q - theta_k I)^-1 Q^T b.
                 class PoleFactors {
                 public:
                     template<typename T>
@@ -89,11 +93,17 @@ namespace nis {
                             throw std::invalid_argument("CRAM48 gradient: the matrix must be square.\n");
                         }
                         // the matrix is (parent, daughter), the solve needs (daughter, parent)
-                        const Eigen::SparseMatrix<Coeff_t> A = (mat.transpose()*dt).template cast<Coeff_t>();
+                        Eigen::SparseMatrix<Coeff_t> A = (mat.transpose()*dt).template cast<Coeff_t>();
+                        A.makeCompressed();
+                        // COLAMD gives the new place of each column; Q takes the columns from these places
+                        Order colamd;
+                        Eigen::COLAMDOrdering<int>()(A, colamd);
+                        order_ = colamd.inverse();
+                        const Eigen::SparseMatrix<Coeff_t> A_ordered = order_.transpose()*A*order_;
                         Eigen::SparseMatrix<Coeff_t> identity(A.rows(), A.cols());
                         identity.setIdentity();
                         for(int k=0; k<N_COEFF; ++k){
-                            factorise(lu_[k], A - identity*THETA[k]);
+                            factorise(lu_[k], A_ordered - identity*THETA[k]);
                         }
                     }
                     PoleFactors(const PoleFactors&) = delete;
@@ -102,13 +112,15 @@ namespace nis {
                     // (A - theta_k I)^-1 rhs
                     template<typename Rhs>
                     Eigen::VectorX<Coeff_t> solve(int k, const Rhs& rhs) const {
-                        return lu_[k].solve(rhs);
+                        const Eigen::VectorX<Coeff_t> y = lu_[k].solve(order_.transpose()*rhs);
+                        return order_*y;
                     }
 
                     // (A - theta_k I)^-T rhs, the plain transpose (not the conjugate transpose)
                     template<typename Rhs>
                     Eigen::VectorX<Coeff_t> solve_transpose(int k, const Rhs& rhs) const {
-                        return lu_[k].transpose().solve(rhs);
+                        const Eigen::VectorX<Coeff_t> y = lu_[k].transpose().solve(order_.transpose()*rhs);
+                        return order_*y;
                     }
 
                     // about the memory of the factors, in bytes: a value and an index for each entry of L and U
@@ -121,7 +133,9 @@ namespace nis {
                     }
 
                 private:
-                    using LU = Eigen::SparseLU<Eigen::SparseMatrix<Coeff_t>, Eigen::COLAMDOrdering<int>>;
+                    // the matrices are already in the order, so the LU keeps it
+                    using LU = Eigen::SparseLU<Eigen::SparseMatrix<Coeff_t>, Eigen::NaturalOrdering<int>>;
+                    using Order = Eigen::PermutationMatrix<Eigen::Dynamic, Eigen::Dynamic, int>;
 
                     static void factorise(LU& lu, Eigen::SparseMatrix<Coeff_t> A_prime){
                         A_prime.makeCompressed();
@@ -134,6 +148,8 @@ namespace nis {
                         }
                     }
 
+                    // Q: the fill-reducing order
+                    Order order_;
                     // mutable only because Eigen's SparseLU::transpose() is not const: no solve changes the factors
                     mutable std::array<LU, N_COEFF> lu_;
                 };

@@ -39,22 +39,6 @@ using namespace nis;
 
 namespace {
 
-    // A field of a gradient as a python property that is converted once, then kept in the object.
-    // def_readonly converts a std::vector or an Eigen matrix again at each read: for the d_xs_values of a full
-    // library (about 90000 cross sections) that is 0.4 s for each read, so a loop over the cross sections takes hours.
-    // The class needs py::dynamic_attr() for the cache.
-    template<typename Class, typename Member>
-    auto converted_once(Member Class::*member, const std::string& name){
-        const std::string key = "_converted_" + name;
-        return [member, key](const py::object& self) -> py::object {
-            py::dict cache = self.attr("__dict__");
-            if(!cache.contains(key)){
-                cache[py::str(key)] = py::cast(self.cast<const Class&>().*member);
-            }
-            return cache[py::str(key)];
-        };
-    }
-
     // A 1-D array of float64 in python, for the big lists of numbers (e.g. the 1102 groups of a cross section).
     // A copy: one memory copy, not a python float for each item (a list of 1102 floats takes ~30x longer).
     // A copy, not a view of the C++ data: a view would be invalid after the vector changes size.
@@ -62,6 +46,36 @@ namespace {
 
     Array _to_array(const std::vector<double>& values){
         return Array(static_cast<py::ssize_t>(values.size()), values.data());
+    }
+
+    // a list of 1-D arrays, e.g. dJ/d(values) of each cross section
+    py::list _to_arrays(const std::vector<std::vector<double>>& lists){
+        py::list arrays;
+        for(const auto& values: lists){
+            arrays.append(_to_array(values));
+        }
+        return arrays;
+    }
+
+    // A field of a gradient as a python property that is converted once, then kept in the object.
+    // def_readonly converts a std::vector or an Eigen matrix again at each read: for the d_xs_values of a full
+    // library (about 90000 cross sections) that is 0.4 s for each read, so a loop over the cross sections takes hours.
+    // The class needs py::dynamic_attr() for the cache.
+    // convert(the field) gives the python object, py::cast if no convert is given.
+    template<typename Class, typename Member, typename Convert>
+    auto converted_once(Member Class::*member, const std::string& name, Convert convert){
+        const std::string key = "_converted_" + name;
+        return [member, key, convert](const py::object& self) -> py::object {
+            py::dict cache = self.attr("__dict__");
+            if(!cache.contains(key)){
+                cache[py::str(key)] = convert(self.cast<const Class&>().*member);
+            }
+            return cache[py::str(key)];
+        };
+    }
+    template<typename Class, typename Member>
+    auto converted_once(Member Class::*member, const std::string& name){
+        return converted_once(member, name, [](const Member& value){ return py::cast(value); });
     }
 
     // any sequence of numbers (a list, a tuple, a numpy array) to the vector
@@ -537,9 +551,11 @@ PYBIND11_MODULE(_nispy, m) {
                )pbdoc");
 
     py::class_<data::ReactionGradient>(m_core, "ReactionGradient",
-                                       "dJ/d(spectrum values) and, for each cross section, dJ/d(values) in 1/barn.", py::dynamic_attr())
+                                       "dJ/d(spectrum values) and, for each cross section, dJ/d(values) in 1/barn "
+                                       "(a list of arrays) and dJ/d(scale) (an array).", py::dynamic_attr())
         .def_property_readonly("d_spectrum", converted_once(&data::ReactionGradient::d_spectrum, "d_spectrum"))
-        .def_property_readonly("d_xs_values", converted_once(&data::ReactionGradient::d_xs_values, "d_xs_values"));
+        .def_property_readonly("d_xs_values", converted_once(&data::ReactionGradient::d_xs_values, "d_xs_values", _to_arrays))
+        .def_property_readonly("d_xs_scale", converted_once(&data::ReactionGradient::d_xs_scale, "d_xs_scale", _to_array));
     m_core.def("reaction_mat_gradient", &data::reaction_matrix_gradient,
                py::arg("reaction_data"), py::arg("spectrum"), py::arg("d_reaction_mat"), py::arg("fission_yields") = nullptr,
                "The chain rule through reaction_mat: from dJ/d(reaction matrix entries) to dJ/d(spectrum) and dJ/d(cross sections).");
@@ -548,10 +564,12 @@ PYBIND11_MODULE(_nispy, m) {
                "All the entries that the reaction matrix can have for this data, with the value 0.");
 
     py::class_<solver::ModelGradient>(m_core, "ModelGradient",
-                                      "steps (a StepsGradient), dJ/d(model.spectrum values) and, for each cross section, dJ/d(values).", py::dynamic_attr())
+                                      "steps (a StepsGradient), dJ/d(model.spectrum values) and, for each cross section, "
+                                      "dJ/d(values) (a list of arrays) and dJ/d(scale) (an array).", py::dynamic_attr())
         .def_property_readonly("steps", converted_once(&solver::ModelGradient::steps, "steps"))
         .def_property_readonly("d_spectrum", converted_once(&solver::ModelGradient::d_spectrum, "d_spectrum"))
-        .def_property_readonly("d_xs_values", converted_once(&solver::ModelGradient::d_xs_values, "d_xs_values"));
+        .def_property_readonly("d_xs_values", converted_once(&solver::ModelGradient::d_xs_values, "d_xs_values", _to_arrays))
+        .def_property_readonly("d_xs_scale", converted_once(&solver::ModelGradient::d_xs_scale, "d_xs_scale", _to_array));
     m_core.def("compute_model_gradient", [](const BasicModelPyType& model,
                                             const Eigen::SparseMatrix<double>& decay_mat,
                                             const data::ReactionData& reaction_data,

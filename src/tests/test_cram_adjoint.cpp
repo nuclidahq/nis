@@ -123,10 +123,11 @@ TEST_CASE( "CRAM48 gradient: the result is the same as cram48::solve" ) {
     const double dt = 3600.0;
     const auto g = core::cram48::solve_with_gradient<double>(mat, n0, dt, w);
     const auto nt = core::cram48::solve<double>(mat, n0, dt);
+    // the same steps, but the LU factors have another order of the nuclides, so the rounding is not the same
     for(int i=0; i<NET; ++i){
-        REQUIRE( g.nt(i) == nt(i) );
+        REQUIRE_THAT( g.nt(i), WithinRel(nt(i), 1e-13) );
     }
-    REQUIRE( g.value == w.dot(nt) );
+    REQUIRE_THAT( g.value, WithinRel(w.dot(nt), 1e-13) );
 }
 
 TEST_CASE( "CRAM48 gradient: one nuclide that decays, analytic" ) {

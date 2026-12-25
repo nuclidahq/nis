@@ -167,6 +167,8 @@ namespace nis {
             // for each cross section of reaction_data, in the same order: dJ/d(values[h]).
             // The last value has no group, so its gradient is 0. A cross section that is not used is all 0.
             std::vector<std::vector<double>> d_xs_values;
+            // for each cross section: dJ/d(scale), for all its values times the same scale (sum of values . d_values)
+            std::vector<double> d_xs_scale;
         };
 
         // d_reaction_mat holds dJ/dR. An entry that is not in d_reaction_mat is taken as 0, so give it the pattern of

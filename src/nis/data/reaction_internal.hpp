@@ -80,6 +80,44 @@ namespace nis {
                 return xs.product_za*10 + std::max(xs.final_state, 0);
             }
 
+            // MT=4 and MT=5 move the parent to one product (no split by state): the product, and if the parent is lost
+            struct Transfer {
+                int product;
+                bool parent_loss;
+            };
+
+            inline bool is_transfer_mt(int mt_number){
+                return (mt_number == INELASTIC_MT) || (mt_number == ANYTHING_MT);
+            }
+
+            // the transfer of an MT=4 or MT=5 cross section, none if it makes no change
+            inline std::optional<Transfer> transfer_of(const CrossSection& xs){
+                if(xs.mt_number == INELASTIC_MT){
+                    // (n,n') to an isomer we don't track gives the target again, so there is no change
+                    const int product = inelastic_product(xs);
+                    if((xs.final_state <= 0) || !is_tracked(product)){
+                        return std::nullopt;
+                    }
+                    return Transfer{product, true};
+                }
+                if(xs.mt_number == ANYTHING_MT){
+                    const int product = anything_product(xs);
+                    // the free neutron is not tracked
+                    if((xs.product_za <= 0) || (product/10 == 1)){
+                        return std::nullopt;
+                    }
+                    // the emitted light particles are added, but are not a loss. If we don't track this isomer, the
+                    // atoms go to the ground state.
+                    return Transfer{tracked_or_ground(product), !is_light_particle(product/10)};
+                }
+                return std::nullopt;
+            }
+
+            // the cross sections that construct_reaction_matrix uses (the data can be made by hand, so check again)
+            inline bool is_used(const CrossSection& xs){
+                return is_transfer_mt(xs.mt_number) ? transfer_of(xs).has_value() : is_reaction_mt(xs.mt_number);
+            }
+
             // (parent ZAI, MT) of a reaction
             using ReactionKey = std::pair<int, int>;
 
@@ -89,6 +127,16 @@ namespace nis {
                 double total = 0.;
                 // the MF=10 rate to each state
                 std::map<int, double> states;
+
+                // adds the rate of one cross section: MF=3 (all the states) or MF=10 (one state)
+                void add(int final_state, double rate){
+                    if(final_state == ALL_STATES){
+                        total += rate;
+                    }
+                    else{
+                        states[final_state] += rate;
+                    }
+                }
 
                 double states_sum() const {
                     double sum = 0.;

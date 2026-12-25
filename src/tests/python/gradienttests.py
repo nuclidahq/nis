@@ -156,6 +156,10 @@ class GradientTest(unittest.TestCase):
         m = model(SPECTRUM, STEPS)
         g = core.compute_model_gradient(m, core.decay_mat(decay_data()), reaction_data(), self.weights)
         self.assertIs(g.d_xs_values, g.d_xs_values)
+        self.assertIsInstance(g.d_xs_values[0], np.ndarray)
+        self.assertIs(g.d_xs_scale, g.d_xs_scale)
+        np.testing.assert_allclose(g.d_xs_scale, [np.dot(d, xs.values) for d, xs in zip(g.d_xs_values, reaction_data())],
+                                   rtol=1e-14, atol=0)
         self.assertIs(g.d_spectrum, g.d_spectrum)
         self.assertIs(g.steps, g.steps)
         self.assertIs(g.steps.d_reaction_mat, g.steps.d_reaction_mat)

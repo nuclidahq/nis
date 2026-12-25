@@ -216,17 +216,7 @@ namespace nis {
                 return d;
             }
 
-            // the cross sections that construct_reaction_matrix uses
-            bool is_used(const CrossSection& xs){
-                if(xs.mt_number == INELASTIC_MT){
-                    return xs.final_state > 0;
-                }
-                if(xs.mt_number == ANYTHING_MT){
-                    return xs.product_za > 0;
-                }
-                // the data can be made by hand, so check again
-                return is_reaction_mt(xs.mt_number);
-            }
+            using internal::is_used;
 
             // The paths through dJ/dR: dJ/d(rate) of each way that construct_reaction_matrix adds a rate to R.
             class ReactionPaths {
@@ -255,19 +245,10 @@ namespace nis {
 
                 // dJ/d(rate) of a cross section that is not fission with yields: the same for all its groups
                 double same_for_all_groups(const CrossSection& xs, const RateGradients& rate_gradients) const {
-                    if(xs.mt_number == INELASTIC_MT){
-                        // (n,n') to an isomer we don't track is no change
-                        const int product = internal::inelastic_product(xs);
-                        return internal::is_tracked(product) ? transfer_path(xs.parent_zai, product, true) : 0.0;
-                    }
-                    if(xs.mt_number == ANYTHING_MT){
-                        const int product = internal::anything_product(xs);
-                        // the free neutron is not tracked
-                        if(product/10 == 1){
-                            return 0.0;
-                        }
-                        const bool residual = !is_light_particle(product/10);
-                        return transfer_path(xs.parent_zai, internal::tracked_or_ground(product), residual);
+                    if(internal::is_transfer_mt(xs.mt_number)){
+                        const std::optional<internal::Transfer> transfer = internal::transfer_of(xs);
+                        return transfer.has_value()
+                            ? transfer_path(xs.parent_zai, transfer->product, transfer->parent_loss) : 0.0;
                     }
                     const auto it = rate_gradients.find({xs.parent_zai, xs.mt_number});
                     if(it == rate_gradients.end()){
@@ -409,6 +390,7 @@ namespace nis {
                     }
                     result.d_spectrum = spectrum_gradient(d_grid_flux);
                     add_kinks_spectrum_gradient(rate_gradients, result.d_spectrum);
+                    result.d_xs_scale = scale_gradients(result.d_xs_values);
                     return result;
                 }
 
@@ -421,14 +403,8 @@ namespace nis {
                         if(!internal::is_split_by_state(xs, fission_yields_) || !paths_.has_gradient(xs.parent_zai)){
                             continue;
                         }
-                        const double rate = internal::collapse_on_groups(flux_.of_cross_section(i), xs.values);
-                        ReactionRates& r = rates[{xs.parent_zai, xs.mt_number}];
-                        if(xs.final_state == ALL_STATES){
-                            r.total += rate;
-                        }
-                        else{
-                            r.states[xs.final_state] += rate;
-                        }
+                        rates[{xs.parent_zai, xs.mt_number}].add(xs.final_state,
+                                                                 internal::collapse_on_groups(flux_.of_cross_section(i), xs.values));
                     }
                     return rates;
                 }
@@ -487,6 +463,18 @@ namespace nis {
                     for_each_group(d_rate, n_groups, [&](std::size_t g, double d){
                         d_flux[g] += d*xs.values[g]*BARN_TO_CM2;
                     });
+                }
+
+                // dJ/d(scale) of each cross section: the sum of values_h dJ/d(values_h)
+                std::vector<double> scale_gradients(const std::vector<std::vector<double>>& d_xs_values) const {
+                    std::vector<double> d_scale(d_xs_values.size(), 0.0);
+                    for(std::size_t i=0; i<d_xs_values.size(); ++i){
+                        const std::vector<double>& values = reaction_data_[i].values;
+                        for(std::size_t h=0; h<d_xs_values[i].size(); ++h){
+                            d_scale[i] += values[h]*d_xs_values[i][h];
+                        }
+                    }
+                    return d_scale;
                 }
 
                 // 4. the flux on a grid is linear in the spectrum: flux = C y, so dJ/dy = C^T dJ/dflux

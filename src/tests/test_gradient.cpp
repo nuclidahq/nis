@@ -386,6 +386,46 @@ TEST_CASE( "compute_model_gradient: dJ/d(cross section) agrees with a finite dif
     }
 }
 
+TEST_CASE( "compute_model_gradient: a cross section with all its values 0 gets a gradient" ) {
+    // Co59 (n,2n) to Co58m, all 0: its entry is in the pattern, so its values have a gradient
+    const auto yields = fission_yields();
+    const auto model = make_model(SPECTRUM, STEPS);
+    auto data = reaction_data();
+    data[4].values = {0.0, 0.0, 0.0};
+    const auto pattern = data::reaction_matrix_pattern(data, &yields);
+    const auto g = solver::compute_model_gradient(model, decay_matrix(), data, weights(), &yields, std::nullopt,
+                                                  true, &pattern);
+    for(std::size_t h=0; h+1<data[4].values.size(); ++h){
+        const double step = 1e-3;
+        auto changed = data;
+        changed[4].values[h] = step;
+        const double fd = (J(model, changed) - J(model, data))/step;
+        INFO( "group " << h );
+        REQUIRE( g.d_xs_values[4][h] != 0.0 );
+        REQUIRE_THAT( g.d_xs_values[4][h], WithinAbs(fd, 1e-5*std::abs(fd) + 1e-14*std::abs(g.steps.value)/step) );
+    }
+}
+
+TEST_CASE( "compute_model_gradient: d_xs_scale is the sum of the values times d_xs_values" ) {
+    const auto yields = fission_yields();
+    const auto data = reaction_data();
+    const auto g = solver::compute_model_gradient(make_model(SPECTRUM, STEPS), decay_matrix(), data, weights(), &yields);
+    REQUIRE( g.d_xs_scale.size() == data.size() );
+    for(std::size_t i=0; i<data.size(); ++i){
+        double sum = 0.0;
+        for(std::size_t h=0; h<data[i].values.size(); ++h){
+            sum += data[i].values[h]*g.d_xs_values[i][h];
+        }
+        REQUIRE( g.d_xs_scale[i] == sum );
+    }
+}
+
+TEST_CASE( "compute_model_gradient: a decay matrix of the wrong size is an error" ) {
+    Eigen::SparseMatrix<double> small(10, 10);
+    REQUIRE_THROWS_AS( solver::compute_model_gradient(make_model(SPECTRUM, STEPS), small, reaction_data(), weights()),
+                       std::invalid_argument );
+}
+
 TEST_CASE( "compute_model_gradient with no spectrum is decay only" ) {
     core::BasicModel<double> model;
     model.nuclides = {{"Co60", 1e20}};
