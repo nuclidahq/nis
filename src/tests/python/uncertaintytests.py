@@ -230,6 +230,49 @@ class LinearTests(unittest.TestCase):
             self.assertTrue(close(a.heat.std, b.heat.std))
             self.assertTrue(close(a.activity.std, b.activity.std))
 
+    def test_adjoint_totals_are_the_same_as_forward(self) -> None:
+        """The adjoint gives the same first order uncertainties of the totals and of the budget nuclides"""
+        model, decay, reactions, yields, covariances = activation_problem()
+        results = {}
+        for derivatives, threads in (("forward", 1), ("adjoint", 1), ("adjoint", 4)):
+            options = unc.Options()
+            options.derivatives = derivatives
+            options.threads = threads
+            options.flux_uncertainty = 0.05
+            options.budget_size = 5
+            options.budget_nuclides = ["Co60", "Cs137", "Pb208", "Fe56"]
+            results[derivatives, threads] = unc.propagate_linear(model, decay, reactions, yields,
+                                                                 reaction_covariances=covariances, options=options)
+        forward = results["forward", 1]
+        self.assertGreater(len(forward.parameters), 10)
+        for key in (("adjoint", 1), ("adjoint", 4)):
+            adjoint = results[key]
+            self.assertEqual(len(adjoint.steps), len(forward.steps))
+            for a, f in zip(adjoint.steps, forward.steps):
+                for name in ("activity", "heat", "heat_light_particle", "heat_electromagnetic", "heat_heavy_particle"):
+                    self.assertAlmostEqual(getattr(a, name).value / getattr(f, name).value, 1.0, places=10, msg=name)
+                    self.assertGreater(getattr(f, name).std, 0.0, msg=name)
+                    self.assertAlmostEqual(getattr(a, name).std / getattr(f, name).std, 1.0, places=8, msg=name)
+                for budget_a, budget_f in ((a.activity_budget, f.activity_budget), (a.heat_budget, f.heat_budget)):
+                    self.assertEqual([c.name for c in budget_a], [c.name for c in budget_f])
+                    for ca, cf in zip(budget_a, budget_f):
+                        self.assertAlmostEqual(ca.fraction, cf.fraction, places=8)
+                self.assertEqual(a.nuclides.keys(), f.nuclides.keys())
+                for name, estimate in a.nuclides.items():
+                    self.assertAlmostEqual(estimate.value / f.nuclides[name].value, 1.0, places=10, msg=name)
+                    if name in ("Co60", "Cs137", "Pb208"):
+                        self.assertAlmostEqual(estimate.std / f.nuclides[name].std, 1.0, places=8, msg=name)
+                    else:
+                        self.assertTrue(math.isnan(estimate.std), msg=name)
+                # Fe56 is not in the problem
+                self.assertEqual(a.nuclide_budgets["Fe56"], [])
+                self.assertEqual([c.name for c in a.nuclide_budgets["Co60"]],
+                                 [c.name for c in f.nuclide_budgets["Co60"]])
+        options = unc.Options()
+        options.derivatives = "reverse"
+        with self.assertRaisesRegex(ValueError, "derivatives must be forward or adjoint"):
+            unc.propagate_linear(model, decay, reactions, yields, options=options)
+
     def test_correlated_reactions(self) -> None:
         """Co59 depletion in one short step: dN/N = -(r1 eps1 + r2 eps2) t, so the variance is
         t^2 (r1^2 s1^2 + r2^2 s2^2 + 2 rho r1 r2 s1 s2) N^2"""
@@ -740,6 +783,27 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(values.findall(linear.stdout.split("step 1", 1)[1]),
                          values.findall(none.stdout.split("step 1", 1)[1]))
         self.assertTrue(all(len(line.split()) == 2 for line in none.stdout.splitlines() if line.startswith("    ")))
+
+    @unittest.skipUnless(NIS_BIN.exists(), f"needs the nis program ({NIS_BIN}), build it with CMake or give NIS_BIN")
+    def test_nis_program_adjoint(self) -> None:
+        from nisbench.engines import parse_nis_output
+        section = "    reaction Co59 102 0.1\n    flux 0.05\n"
+        forward = self.run_deck(section)
+        adjoint = self.run_deck(section + "    derivatives adjoint\n")
+        self.assertEqual(adjoint.returncode, 0, msg=adjoint.stderr)
+        self.assertIn("    derivatives adjoint\n", adjoint.stdout)
+        # the nuclides have the values only, the totals have the same standard deviation
+        nuclides = adjoint.stdout.split("step 1", 1)[1].split("activity", 1)[0]
+        self.assertTrue(all(len(line.split()) == 2 for line in nuclides.splitlines() if line.startswith("    ")))
+        for a, f in zip(parse_nis_output(adjoint.stdout), parse_nis_output(forward.stdout)):
+            self.assertEqual(a.keys(), f.keys())
+            for key in a:
+                self.assertAlmostEqual(a[key], f[key], delta=1e-5 * abs(f[key]), msg=key)
+        self.assertIn("warning: derivatives is only for the uncertainty method linear",
+                      self.run_deck("    method monte-carlo\n    samples 4\n    derivatives adjoint\n").stderr)
+        bad = self.run_deck("    derivatives reverse\n")
+        self.assertEqual(bad.returncode, 2)
+        self.assertRegex(bad.stderr, "derivatives must be one of forward, adjoint, not reverse")
 
     @unittest.skipUnless(NIS_BIN.exists(), f"needs the nis program ({NIS_BIN}), build it with CMake or give NIS_BIN")
     def test_nis_program_seed(self) -> None:

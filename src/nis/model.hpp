@@ -46,6 +46,8 @@ namespace nis{
             std::vector<ReactionUncertaintyLine> reactions;
             // linear: the number of items in the budget of the activity and of the decay heat
             std::optional<int> budget;
+            // linear: "forward" (each nuclide and the totals) or "adjoint" (the totals only, quicker for many parameters)
+            std::optional<std::string> derivatives;
             // monte-carlo
             std::optional<int> samples;
             std::optional<unsigned long long> seed;

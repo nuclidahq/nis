@@ -107,6 +107,11 @@ namespace nis {
             int budget_size = 10;
             // the budget of these nuclides too, not only of the activity and the decay heat (linear only)
             std::vector<std::string> budget_nuclides;
+            // linear only: "forward" (the default) gives the uncertainty of each nuclide, and of the totals. "adjoint"
+            // gives the uncertainty of the totals (the activity, the decay heat) and of the budget nuclides only: the
+            // other nuclides have the values, and std is not a number. The adjoint is quicker for many parameters and
+            // not many steps; it keeps the LU factors of all the steps.
+            std::string derivatives = "forward";
 
             // Monte Carlo
             int samples = 500;

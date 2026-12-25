@@ -76,7 +76,8 @@ namespace {
         const auto warn = [](const std::string& message){ std::cerr << "warning: " << message << "\n"; };
         if(input.method == "none"){
             const bool other = (input.flux != 0.0) || (input.default_reaction != 0.0) || !input.reactions.empty() ||
-                               input.budget || input.samples || input.seed || input.sampling || input.threads;
+                               input.budget || input.derivatives || input.samples || input.seed || input.sampling ||
+                               input.threads;
             if(other){
                 warn("the uncertainty method is none, so the other uncertainty settings are not used");
             }
@@ -88,6 +89,9 @@ namespace {
         if((input.method != "linear") && input.budget){
             warn("budget is only for the uncertainty method linear, it is not used");
         }
+        if((input.method != "linear") && input.derivatives){
+            warn("derivatives is only for the uncertainty method linear, it is not used");
+        }
     }
 
     uncertainty::Options uncertainty_options(const core::UncertaintyInput<double>& input, double threshold){
@@ -96,6 +100,7 @@ namespace {
         options.default_reaction_uncertainty = input.default_reaction;
         options.threshold = threshold;
         options.budget_size = input.budget.value_or(0);
+        options.derivatives = input.derivatives.value_or(options.derivatives);
         options.samples = input.samples.value_or(options.samples);
         // empty: a random seed, which the output gives
         options.seed = input.seed;
@@ -162,7 +167,12 @@ namespace {
     void print_uncertainty(const uncertainty::StepUncertainty& step, int budget){
         std::cout << "\nnuclides\n";
         for(const auto& [name, e]: step.nuclides){
-            std::cout << "    " << name << " " << e.value << " " << e.std << "\n";
+            // the adjoint gives the values only for most nuclides (std is not a number)
+            std::cout << "    " << name << " " << e.value;
+            if(!std::isnan(e.std)){
+                std::cout << " " << e.std;
+            }
+            std::cout << "\n";
         }
         std::cout << "\nactivity\n    total " << step.activity.value << " " << step.activity.std << "\n";
         std::cout << "\ndecay_heat\n";
@@ -197,6 +207,10 @@ namespace {
             std::cerr << "warning: " << warning << "\n";
         }
         std::cout << "uncertainty\n    method " << result.method << "\n    parameters " << result.parameters.size() << "\n";
+        if((result.method == "linear") && (u_options.derivatives == "adjoint")){
+            // the nuclides have the values only, but the budget nuclides
+            std::cout << "    derivatives adjoint\n";
+        }
         if(result.method == "monte_carlo"){
             std::cout << "    samples " << result.samples << "\n";
             if(result.seed.has_value()){

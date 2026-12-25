@@ -68,6 +68,27 @@ TEST_CASE("linear: one decay is exact", "[uncertainty]"){
     REQUIRE_THAT(result.steps.at(0).activity_budget[0].fraction, WithinRel(1.0, 1e-12));
 }
 
+TEST_CASE("linear: the adjoint gives the same totals", "[uncertainty]"){
+    const data::DecayData decay = tritium(0.05);
+    auto model = tritium_model(2*HALF_LIFE);
+    model.steps.push_back(core::TimeStep<double>{HALF_LIFE, std::nullopt});
+    const uncertainty::NuclearData nuclear_data{&decay};
+    uncertainty::Options options;
+    const auto forward = uncertainty::propagate_linear(model, nuclear_data, options);
+    options.derivatives = "adjoint";
+    const auto adjoint = uncertainty::propagate_linear(model, nuclear_data, options);
+    REQUIRE(adjoint.steps.size() == 2);
+    for(std::size_t k = 0; k < 2; ++k){
+        REQUIRE_THAT(adjoint.steps[k].activity.std, WithinRel(forward.steps[k].activity.std, 1e-10));
+        REQUIRE_THAT(adjoint.steps[k].heat.std, WithinRel(forward.steps[k].heat.std, 1e-10));
+        // the nuclides have the values only
+        REQUIRE_THAT(adjoint.steps[k].nuclides.at("H3").value, WithinRel(forward.steps[k].nuclides.at("H3").value, 1e-12));
+        REQUIRE(std::isnan(adjoint.steps[k].nuclides.at("H3").std));
+    }
+    options.derivatives = "reverse";
+    REQUIRE_THROWS_AS(uncertainty::propagate_linear(model, nuclear_data, options), std::invalid_argument);
+}
+
 TEST_CASE("monte carlo: lognormal half-life", "[uncertainty]"){
     const double relative = 0.2;
     const data::DecayData decay = tritium(relative);

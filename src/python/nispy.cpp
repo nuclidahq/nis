@@ -392,6 +392,10 @@ namespace {
             .def_readwrite("threshold", &u::Options::threshold, "the results have the nuclides (above zero) with this number of atoms or more, as the values only results")
             .def_readwrite("budget_size", &u::Options::budget_size)
             .def_readwrite("budget_nuclides", &u::Options::budget_nuclides)
+            .def_readwrite("derivatives", &u::Options::derivatives,
+                           "linear: forward (the default) gives the uncertainty of each nuclide and of the totals. adjoint "
+                           "gives the totals (activity, decay heat) and the budget nuclides only, the other nuclides have "
+                           "std nan; it is quicker for many parameters and not many steps")
             .def_readwrite("samples", &u::Options::samples)
             .def_readwrite("seed", &u::Options::seed,
                            "the seed of the random numbers. None (the default) is a random seed, so each run has other "

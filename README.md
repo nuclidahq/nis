@@ -746,12 +746,21 @@ uncertainty
     reaction Co59 102 0.05        # target, MT, relative uncertainty
     reaction Fe56 5 0.2 Mn54      # MT=4 and MT=5 also need the product
     budget 10                     # linear: the 10 parameters that give the most variance
+    derivatives forward           # linear: forward (the default) or adjoint (the totals only, see below)
     samples 1000                  # monte-carlo: the number of samples (default 500)
     seed 1                        # monte-carlo: the seed of the random numbers (default: a random seed)
     sampling lhs                  # monte-carlo: lhs (Latin hypercube, the default) or random
     threads 0                     # the number of threads, 0 (the default) is all the cores that nis can use
                                   # (also the maximum; on Linux, with the CPU affinity and a cgroup CPU quota)
 ```
+
+**The adjoint.** `derivatives adjoint` gives the same linear uncertainties of the activity, the decay heat and
+their budgets, but not of each nuclide: the nuclides have the values only (in Python, `std` is `nan`), but for the
+budget nuclides (`Options.budget_nuclides` in Python). The forward method needs one solve for each parameter, and the
+adjoint one solve back from each result: so the adjoint is much quicker with many parameters and not many steps. For
+example, with the JEFF-4 decay data and all its nuclides at the start (6942 parameters, 4 cores), 20 decay steps take
+104 s with `forward` and 2.8 s with `adjoint`, and give the same decay heat uncertainty. The adjoint keeps the LU
+factors of all the steps, so it needs more memory. In Python, use `Options.derivatives = "adjoint"`.
 
 The section ends at an empty line, and lines that start with `#` are comments. A setting that is not known, a
 value that is not correct, a setting that is given 2 times or a reaction line that is not correct stops `nis` with

@@ -111,10 +111,10 @@ namespace nis{
                         return;
                     }
                     const std::vector<std::string> settings = {"method", "flux", "default_reaction", "budget",
-                                                               "samples", "seed", "sampling", "threads"};
+                                                               "derivatives", "samples", "seed", "sampling", "threads"};
                     if(std::find(settings.begin(), settings.end(), key) == settings.end()){
                         throw std::invalid_argument(where + "unknown uncertainty setting " + key + ", give method, flux, "
-                                                    "default_reaction, reaction, budget, samples, seed, sampling or threads");
+                                                    "default_reaction, reaction, budget, derivatives, samples, seed, sampling or threads");
                     }
                     if(words.size() != 2){
                         throw std::invalid_argument(where + key + " needs one value");
@@ -131,6 +131,8 @@ namespace nis{
                         input.default_reaction = static_cast<T>(detail::number(value, where, key));
                     } else if(key == "budget"){
                         input.budget = static_cast<int>(whole_number(value, where, key, 0, 100000));
+                    } else if(key == "derivatives"){
+                        input.derivatives = choice(value, where, key, {"forward", "adjoint"});
                     } else if(key == "samples"){
                         input.samples = static_cast<int>(whole_number(value, where, key, 2, 1000000));
                     } else if(key == "seed"){
@@ -147,7 +149,7 @@ namespace nis{
                     const core::UncertaintyInput<T> defaults;
                     const bool changed = (input.method != defaults.method) || (input.flux != defaults.flux) ||
                                          (input.default_reaction != defaults.default_reaction) ||
-                                         !input.reactions.empty() || input.budget || input.samples || input.seed ||
+                                         !input.reactions.empty() || input.budget || input.derivatives || input.samples || input.seed ||
                                          input.sampling || input.threads;
                     if(!changed && !input.given){
                         return;
@@ -168,6 +170,7 @@ namespace nis{
                         os << "\n";
                     }
                     if(input.budget){ os << "    budget " << input.budget.value() << "\n"; }
+                    if(input.derivatives){ os << "    derivatives " << input.derivatives.value() << "\n"; }
                     if(input.samples){ os << "    samples " << input.samples.value() << "\n"; }
                     if(input.seed){ os << "    seed " << input.seed.value() << "\n"; }
                     if(input.sampling){ os << "    sampling " << input.sampling.value() << "\n"; }
