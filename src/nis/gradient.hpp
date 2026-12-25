@@ -81,7 +81,9 @@ namespace nis {
         // reachable_only: only the nuclides that are needed are solved (see compute_steps_gradient).
         // reaction_pattern: data::reaction_matrix_pattern(reaction_data, fission_yields), to make it once for more than
         // one gradient. No pattern makes it here.
-        inline ModelGradient compute_model_gradient(const core::BasicModel<double>& model,
+        // StepAdjoint: the solver of each step and its gradient (see nis/step_adjoint.hpp), CRAM48 by default.
+        template<typename StepAdjoint = core::cram48::StepAdjoint>
+        ModelGradient compute_model_gradient(const core::BasicModel<double>& model,
                                                     const Eigen::SparseMatrix<double>& decay_mat,
                                                     const data::ReactionData& reaction_data,
                                                     const Eigen::VectorX<double>& w,
@@ -91,14 +93,14 @@ namespace nis {
                                                     const Eigen::SparseMatrix<double>* reaction_pattern = nullptr){
             ModelGradient g;
             if(model.spectrum == nullptr){
-                g.steps = compute_steps_gradient<double>(model, decay_mat, Eigen::SparseMatrix<double>(), 0.0, w, reachable_only);
+                g.steps = compute_steps_gradient<double, StepAdjoint>(model, decay_mat, Eigen::SparseMatrix<double>(), 0.0, w, reachable_only);
                 return g;
             }
             const core::Spectrum<double>& spectrum = *model.spectrum;
             const double total = spectrum_total_of(model, spectrum_total);
             const Eigen::SparseMatrix<double> reaction_mat =
                 detail::reaction_matrix_with_all_entries(reaction_data, spectrum, fission_yields, reaction_pattern);
-            g.steps = compute_steps_gradient<double>(model, decay_mat, reaction_mat, total, w, reachable_only);
+            g.steps = compute_steps_gradient<double, StepAdjoint>(model, decay_mat, reaction_mat, total, w, reachable_only);
 
             data::ReactionGradient chain = data::reaction_matrix_gradient(reaction_data, spectrum,
                                                                           g.steps.d_reaction_mat, fission_yields);
