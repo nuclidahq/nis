@@ -28,11 +28,12 @@
 // are in the data). The gradient for an entry that is not in the matrix is not 0, but it is a new
 // path, not a change of the data.
 //
-// The steps of a model are in nis/steps_gradient.hpp.
+// cram48::StepAdjoint gives these to the steps of a model (nis/steps_gradient.hpp, interface in nis/step_adjoint.hpp).
 
 #include <array>
 #include <complex>
 #include <cstddef>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 
@@ -40,24 +41,15 @@
 #include <Eigen/Sparse>
 
 #include "nis/cram.hpp"
+#include "nis/step_adjoint.hpp"
 
 namespace nis {
     namespace core {
         namespace cram48 {
 
+            // nt is the CRAM48 result, the same as cram48::solve to the rounding
             template<typename T=double>
-            struct Gradient {
-                // the CRAM48 result n(t), the same as cram48::solve to the rounding
-                Eigen::VectorX<T> nt;
-                // J = w . n(t)
-                T value = T(0);
-                // dJ/dn0
-                Eigen::VectorX<T> d_n0;
-                // dJ/dmat(parent, daughter), only for the entries in the pattern of mat
-                Eigen::SparseMatrix<T> d_mat;
-                // dJ/ddt
-                T d_dt = T(0);
-            };
+            using Gradient = StepGradient<T>;
 
             namespace detail {
 
@@ -237,6 +229,39 @@ namespace nis {
                 g.nt = std::move(nt);
                 return g;
             }
+
+            // CRAM48 for the adjoint of the steps (the interface is in nis/step_adjoint.hpp). The forward solve keeps
+            // its LU factors and its y_k, so the adjoint needs no new factorisation.
+            struct StepAdjoint {
+                struct Kept {
+                    std::unique_ptr<const detail::PoleFactors> factors;
+                    detail::PoleVectors y;
+
+                    std::size_t bytes() const {
+                        if(factors == nullptr){
+                            return 0;
+                        }
+                        return factors->bytes() + static_cast<std::size_t>(y.size())*sizeof(Coeff_t);
+                    }
+                };
+
+                template<typename T>
+                static Eigen::VectorX<T> forward(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& n0,
+                                                 double dt, Kept& kept){
+                    kept.factors = std::make_unique<const detail::PoleFactors>(mat, dt);
+                    return detail::forward<T>(*kept.factors, n0, kept.y);
+                }
+
+                template<typename T>
+                static StepGradient<T> gradient(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& n0,
+                                                double dt, const Eigen::VectorX<T>& w, Kept kept){
+                    if(kept.factors == nullptr){
+                        return solve_with_gradient<T>(mat, n0, dt, w);
+                    }
+                    return detail::adjoint<T>(*kept.factors, kept.y, mat, n0, dt, w);
+                }
+            };
+            static_assert(is_step_adjoint_v<StepAdjoint>);
 
         }
     }

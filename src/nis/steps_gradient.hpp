@@ -2,11 +2,11 @@
 #define NIS_STEPS_GRADIENT_HPP
 
 // The gradient of J = w . n(end of the last step) for the steps of compute_steps, by the adjoint method.
-// Each step is one CRAM48 solve (nis/cram_adjoint.hpp). The adjoint goes back through the steps: the dJ/dn0 of
-// one step is the weights of the step before it.
+// Each step is one solve and its gradient, given by a step adjoint type (the interface is in nis/step_adjoint.hpp;
+// the default is CRAM48, nis/cram_adjoint.hpp). The adjoint goes back through the steps: the dJ/dn0 of one step is
+// the weights of the step before it. Nothing here depends on the solver.
 
 #include <cstddef>
-#include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -14,8 +14,8 @@
 #include <Eigen/Core>
 #include <Eigen/Sparse>
 
-#include "nis/cram.hpp"
 #include "nis/cram_adjoint.hpp"
+#include "nis/step_adjoint.hpp"
 #include "nis/model.hpp"
 #include "nis/solver.hpp"
 #include "nis/io/helpers.hpp"
@@ -131,25 +131,21 @@ namespace nis {
             // memory. A step that is not kept is factorised again in the adjoint.
             constexpr std::size_t MAX_KEPT_BYTES = std::size_t(512) << 20;
 
-            // the factors and the y_k of the forward solve of one step, for its adjoint
-            struct KeptSolve {
-                std::unique_ptr<const core::cram48::detail::PoleFactors> factors;
-                core::cram48::detail::PoleVectors y;
-            };
-
-            // the inventory at the start and at the end of each step, and the kept solves (empty if not kept)
-            template<typename T>
+            // the inventory at the start and at the end of each step, and what the forward solve of each step kept for
+            // its adjoint (empty if it was not kept)
+            template<typename T, typename StepAdjoint>
             struct ForwardSteps {
                 std::vector<Eigen::VectorX<T>> starts;
                 std::vector<Eigen::VectorX<T>> ends;
-                std::vector<KeptSolve> kept;
+                std::vector<typename StepAdjoint::Kept> kept;
             };
 
             // the forward steps: each from the cleaned end of the step before
-            template<typename T, typename Clean>
-            ForwardSteps<T> forward_steps(const std::vector<core::TimeStep<T>>& steps, const StepMatrices<T>& matrices,
-                                          Eigen::VectorX<T> n0, const Clean& clean, std::size_t max_kept_bytes){
-                ForwardSteps<T> forward;
+            template<typename T, typename StepAdjoint, typename Clean>
+            ForwardSteps<T, StepAdjoint> forward_steps(const std::vector<core::TimeStep<T>>& steps,
+                                                       const StepMatrices<T>& matrices, Eigen::VectorX<T> n0,
+                                                       const Clean& clean, std::size_t max_kept_bytes){
+                ForwardSteps<T, StepAdjoint> forward;
                 forward.starts.reserve(steps.size());
                 forward.ends.reserve(steps.size());
                 forward.kept.resize(steps.size());
@@ -157,13 +153,12 @@ namespace nis {
                 std::size_t kept_bytes = 0;
                 for(std::size_t s=0; s<steps.size(); ++s){
                     matrices.with_matrix(s, [&](const Eigen::SparseMatrix<T>& mat){
-                        auto factors = std::make_unique<const core::cram48::detail::PoleFactors>(mat, steps[s].dt);
-                        core::cram48::detail::PoleVectors y;
-                        forward.ends.push_back(core::cram48::detail::forward<T>(*factors, forward.starts.back(), y));
-                        const std::size_t bytes = factors->bytes() + static_cast<std::size_t>(y.size())*sizeof(core::cram48::Coeff_t);
+                        typename StepAdjoint::Kept kept;
+                        forward.ends.push_back(StepAdjoint::template forward<T>(mat, forward.starts.back(), steps[s].dt, kept));
+                        const std::size_t bytes = kept.bytes();
                         if(kept_bytes + bytes <= max_kept_bytes){
                             kept_bytes += bytes;
-                            forward.kept[s] = KeptSolve{std::move(factors), std::move(y)};
+                            forward.kept[s] = std::move(kept);
                         }
                     });
                     if(s + 1 < steps.size()){
@@ -173,26 +168,17 @@ namespace nis {
                 return forward;
             }
 
-            // The gradient of one step, with its kept forward solve if there is one. The kept solve is freed.
-            template<typename T>
-            core::cram48::Gradient<T> step_gradient(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& start,
-                                                    double dt, const Eigen::VectorX<T>& w, KeptSolve& kept){
-                if(kept.factors == nullptr){
-                    return core::cram48::solve_with_gradient<T>(mat, start, dt, w);
-                }
-                core::cram48::Gradient<T> g = core::cram48::detail::adjoint<T>(*kept.factors, kept.y, mat, start, dt, w);
-                kept = KeptSolve{};
-                return g;
-            }
-
             // The forward steps, then the adjoint back through them. clean is the cleaning of the inventory between two
-            // steps, and clean_adjoint its adjoint. The forward solves are kept up to max_kept_bytes.
-            template<typename T, typename Clean, typename CleanAdjoint>
+            // steps, and clean_adjoint its adjoint. The forward solves are kept up to max_kept_bytes. Each kept solve
+            // is moved to the gradient of its step, so it is freed after that step.
+            template<typename T, typename StepAdjoint = core::cram48::StepAdjoint, typename Clean, typename CleanAdjoint>
             StepsGradient<T> steps_gradient(const std::vector<core::TimeStep<T>>& steps, const StepMatrices<T>& matrices,
                                             T spectrum_total, Eigen::VectorX<T> n0, const Eigen::VectorX<T>& w,
                                             const Clean& clean, const CleanAdjoint& clean_adjoint,
                                             std::size_t max_kept_bytes = MAX_KEPT_BYTES){
-                ForwardSteps<T> forward = forward_steps<T>(steps, matrices, std::move(n0), clean, max_kept_bytes);
+                static_assert(core::is_step_adjoint_v<StepAdjoint>, "see the interface in nis/step_adjoint.hpp");
+                ForwardSteps<T, StepAdjoint> forward = forward_steps<T, StepAdjoint>(steps, matrices, std::move(n0), clean,
+                                                                                     max_kept_bytes);
 
                 StepsGradient<T> g;
                 g.value = w.dot(forward.ends.back());
@@ -204,8 +190,9 @@ namespace nis {
 
                 Eigen::VectorX<T> nbar = w;
                 for(std::size_t s=steps.size(); s-- > 0;){
-                    core::cram48::Gradient<T> step = matrices.with_matrix(s, [&](const Eigen::SparseMatrix<T>& mat){
-                        return step_gradient<T>(mat, forward.starts[s], steps[s].dt, nbar, forward.kept[s]);
+                    core::StepGradient<T> step = matrices.with_matrix(s, [&](const Eigen::SparseMatrix<T>& mat){
+                        return StepAdjoint::template gradient<T>(mat, forward.starts[s], steps[s].dt, nbar,
+                                                                 std::move(forward.kept[s]));
                     });
                     g.d_dt[s] = step.d_dt;
                     g.d_scale[s] = matrices.add_gradient(s, step.d_mat, g.d_decay_mat, g.d_reaction_mat);
@@ -316,7 +303,8 @@ namespace nis {
             };
         }
 
-        // The same steps as compute_steps, with the gradient of J = w . n(end).
+        // The same steps as compute_steps, with the gradient of J = w . n(end). StepAdjoint is the solver of each
+        // step and its gradient (see nis/step_adjoint.hpp); the default is CRAM48.
         //
         // Differences to compute_steps, which change the result only by the rounding error:
         //  - all the nuclides are in each solve, unless reachable_only (see below);
@@ -334,7 +322,7 @@ namespace nis {
         // for a full library. All the results are the same (a parent with no atoms has a gradient of exactly 0 for all
         // its entries), except dJ/dn0 of a nuclide that is left out: it is then 0, not the effect of atoms of it at
         // the start.
-        template<typename T=double>
+        template<typename T=double, typename StepAdjoint = core::cram48::StepAdjoint>
         StepsGradient<T> compute_steps_gradient(const core::BasicModel<T>& model,
                                                 const Eigen::SparseMatrix<T>& decay_mat,
                                                 const Eigen::SparseMatrix<T>& reaction_mat,
@@ -351,13 +339,14 @@ namespace nis {
                 throw std::invalid_argument("The decay matrix must have the size of the inventory.\n");
             }
             if(w.size() != n0.size()){
-                throw std::invalid_argument("CRAM48 gradient: the weights must have the size of the inventory.\n");
+                throw std::invalid_argument("The weights must have the size of the inventory.\n");
             }
             const auto clean = [](const Eigen::VectorX<T>& n){ return io::helpers::clean_between_steps<T>(n); };
             const auto clean_adjoint = [](Eigen::VectorX<T> nbar){ return detail::clean_adjoint<T>(std::move(nbar)); };
             if(!reachable_only){
                 const detail::StepMatrices<T> matrices(decay_mat, reaction_mat, steps, spectrum_total);
-                return detail::steps_gradient<T>(steps, matrices, spectrum_total, std::move(n0), w, clean, clean_adjoint);
+                return detail::steps_gradient<T, StepAdjoint>(steps, matrices, spectrum_total, std::move(n0), w, clean,
+                                                              clean_adjoint);
             }
 
             const detail::NuclideSubset<T> part(n0.size(), detail::needed_nuclides<T>(decay_mat, reaction_mat, n0));
@@ -369,8 +358,8 @@ namespace nis {
             const auto part_clean_adjoint = [&](const Eigen::VectorX<T>& nbar){
                 return part.reduce(clean_adjoint(part.expand(nbar)));
             };
-            return part.expand(detail::steps_gradient<T>(steps, matrices, spectrum_total, part.reduce(n0), part.reduce(w),
-                                                         part_clean, part_clean_adjoint),
+            return part.expand(detail::steps_gradient<T, StepAdjoint>(steps, matrices, spectrum_total, part.reduce(n0),
+                                                                      part.reduce(w), part_clean, part_clean_adjoint),
                                decay_mat, reaction_mat);
         }
 

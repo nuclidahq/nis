@@ -4,6 +4,7 @@
 //
 // The matrices are (parent, daughter), the same as the decay and reaction matrices of NIS.
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <string>
@@ -12,10 +13,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <Eigen/Dense>
 #include <Eigen/Sparse>
+#include <unsupported/Eigen/MatrixFunctions>
 
 #include "nis/cram.hpp"
 #include "nis/cram_adjoint.hpp"
+#include "nis/step_adjoint.hpp"
 #include "nis/steps_gradient.hpp"
 #include "nis/nuclides.hpp"
 #include "nis/solver.hpp"
@@ -39,6 +43,58 @@ namespace {
         mat.makeCompressed();
         return mat;
     }
+
+    // Another solver for the adjoint of the steps (the interface of nis/step_adjoint.hpp), to test that interface:
+    // the exact matrix exponential, dense, so only for a few nuclides. Nothing is kept, and the gradient is exact:
+    // with X = dt mat^T and J = w . exp(X) n0, dJ/dX = L(X^T, w n0^T), the Frechet derivative of exp, which is the
+    // upper right block of exp([[X^T, w n0^T], [0, X^T]]).
+    struct DenseExponential {
+        struct Kept {
+            std::size_t bytes() const { return 0; }
+        };
+
+        static Eigen::MatrixXd exponential(const Eigen::SparseMatrix<double>& mat, double dt){
+            const Eigen::MatrixXd X = Eigen::MatrixXd(mat.transpose())*dt;
+            return X.exp();
+        }
+
+        template<typename T>
+        static Eigen::VectorX<T> forward(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& n0, double dt, Kept&){
+            return exponential(mat, dt)*n0;
+        }
+
+        template<typename T>
+        static core::StepGradient<T> gradient(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& n0, double dt,
+                                              const Eigen::VectorX<T>& w, Kept){
+            const Eigen::Index n = n0.size();
+            const Eigen::MatrixXd Xt = Eigen::MatrixXd(mat)*dt;
+            Eigen::MatrixXd block = Eigen::MatrixXd::Zero(2*n, 2*n);
+            block.topLeftCorner(n, n) = Xt;
+            block.bottomRightCorner(n, n) = Xt;
+            // L is linear in w n0^T: a scale of 1 for the block, so that its norm (e.g. 1e20 atoms) does not change
+            // the scaling and squaring of exp()
+            const Eigen::MatrixXd outer = w*n0.transpose();
+            const double size = std::max(outer.cwiseAbs().maxCoeff(), 1e-300);
+            block.topRightCorner(n, n) = outer/size;
+            // dJ/dX(d, p)
+            const Eigen::MatrixXd d_X = Eigen::MatrixXd(block.exp()).topRightCorner(n, n)*size;
+            core::StepGradient<T> g;
+            g.nt = exponential(mat, dt)*n0;
+            g.value = w.dot(g.nt);
+            g.d_n0 = exponential(mat, dt).transpose()*w;
+            // X(d, p) = dt mat(p, d), in the pattern of mat
+            g.d_mat = core::cram48::detail::with_values<T>(mat, T(0));
+            for(Eigen::Index col=0; col<g.d_mat.outerSize(); ++col){
+                for(typename Eigen::SparseMatrix<T>::InnerIterator it(g.d_mat, col); it; ++it){
+                    it.valueRef() = dt*d_X(it.col(), it.row());
+                }
+            }
+            // the matrix enters only as dt mat: dJ/ddt = sum dJ/dX(d, p) mat(p, d) (also at dt = 0)
+            g.d_dt = Eigen::MatrixXd(mat).cwiseProduct(d_X.transpose()).sum();
+            return g;
+        }
+    };
+    static_assert(core::is_step_adjoint_v<DenseExponential>);
 
     // central finite difference of f at x, with a relative step
     double central_difference(const std::function<double(double)>& f, double x, double relative_step=1e-6){
@@ -319,6 +375,34 @@ TEST_CASE( "compute_steps_gradient: the kept forward solves give the same result
     REQUIRE( kept.d_scale == solved_again.d_scale );
     REQUIRE( Eigen::MatrixXd(kept.d_decay_mat - solved_again.d_decay_mat).norm() == 0.0 );
     REQUIRE( Eigen::MatrixXd(kept.d_reaction_mat - solved_again.d_reaction_mat).norm() == 0.0 );
+}
+
+TEST_CASE( "compute_steps_gradient: another solver through the step adjoint interface" ) {
+    // the exact exponential (DenseExponential) and CRAM48 must agree: CRAM48 is accurate to about 1e-14
+    const double spectrum_total = 1e10;
+    core::BasicModel<double> model;
+    model.nuclides = {{"Co59", 1e20}, {"Co60", 1e15}};
+    model.steps = {{3600.0, 2e14}, {86400.0, 0.0}, {0.0, 0.0}, {600.0, 5e14}};
+    model.dt = 3600.0;
+    const auto w = unit("Ni60");
+    // reachable_only, so only the few nuclides of the Co chain are in the dense solves
+    const auto cram48 = solver::compute_steps_gradient<double>(model, co_decay(), co_reaction(), spectrum_total, w, true);
+    const auto exact = solver::compute_steps_gradient<double, DenseExponential>(model, co_decay(), co_reaction(),
+                                                                                spectrum_total, w, true);
+    REQUIRE_THAT( exact.value, WithinRel(cram48.value, 1e-10) );
+    const double d_n0_scale = cram48.d_n0.cwiseAbs().maxCoeff();
+    for(Eigen::Index i=0; i<cram48.d_n0.size(); ++i){
+        REQUIRE_THAT( exact.d_n0(i), WithinAbs(cram48.d_n0(i), 1e-10*d_n0_scale) );
+    }
+    for(std::size_t s=0; s<model.steps.size(); ++s){
+        INFO( "step " << s );
+        REQUIRE_THAT( exact.d_dt[s], WithinAbs(cram48.d_dt[s], 1e-9*std::abs(cram48.d_dt[0])) );
+        REQUIRE_THAT( exact.d_scale[s], WithinAbs(cram48.d_scale[s], 1e-9*std::abs(cram48.d_scale[0])) );
+    }
+    const Eigen::MatrixXd d_decay = Eigen::MatrixXd(exact.d_decay_mat - cram48.d_decay_mat);
+    const Eigen::MatrixXd d_reaction = Eigen::MatrixXd(exact.d_reaction_mat - cram48.d_reaction_mat);
+    REQUIRE( d_decay.norm() <= 1e-9*Eigen::MatrixXd(cram48.d_decay_mat).norm() );
+    REQUIRE( d_reaction.norm() <= 1e-9*Eigen::MatrixXd(cram48.d_reaction_mat).norm() );
 }
 
 TEST_CASE( "compute_steps_gradient: one step is the same as solve_with_gradient" ) {

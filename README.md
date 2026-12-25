@@ -654,6 +654,10 @@ g.d_xs_values[i]       # dJ/d(values) of reaction_data[i], in 1/barn
 - C++: [src/nis/cram_adjoint.hpp](src/nis/cram_adjoint.hpp) (one solve), [src/nis/steps_gradient.hpp](src/nis/steps_gradient.hpp)
   (the steps), [src/nis/gradient.hpp](src/nis/gradient.hpp) (the model) and
   [src/nis/data/reaction_gradient.cpp](src/nis/data/reaction_gradient.cpp) (the reaction matrix).
+- Other solvers: only the solve of one step and its gradient depend on the solver. A new solver gives these with a
+  small type, a template argument of `compute_steps_gradient` and `compute_model_gradient` (the interface is in
+  [src/nis/step_adjoint.hpp](src/nis/step_adjoint.hpp); CRAM48 is the default). The steps, the sensitivities and the
+  chain rule to the nuclear data then work with it, with no change.
 
 Example: [examples/python/gold.py](examples/python/gold.py) finds the neutron spectrum that makes the most stable
 gold (Au197) from 1 kg of natural mercury, with an optimiser and `g.d_spectrum`. Then it gives the sensitivity
