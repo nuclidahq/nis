@@ -48,12 +48,65 @@ namespace {
         return Array(static_cast<py::ssize_t>(values.size()), values.data());
     }
 
+    // a list of 1-D arrays, e.g. dJ/d(values) of each cross section
+    py::list _to_arrays(const std::vector<std::vector<double>>& lists){
+        py::list arrays;
+        for(const auto& values: lists){
+            arrays.append(_to_array(values));
+        }
+        return arrays;
+    }
+
+    // A field of a gradient as a python property that is converted once, then kept in the object.
+    // def_readonly converts a std::vector or an Eigen matrix again at each read: for the d_xs_values of a full
+    // library (about 90000 cross sections) that is 0.4 s for each read, so a loop over the cross sections takes hours.
+    // The class needs py::dynamic_attr() for the cache.
+    // convert(the field) gives the python object, py::cast if no convert is given.
+    template<typename Class, typename Member, typename Convert>
+    auto converted_once(Member Class::*member, const std::string& name, Convert convert){
+        const std::string key = "_converted_" + name;
+        return [member, key, convert](const py::object& self) -> py::object {
+            py::dict cache = self.attr("__dict__");
+            if(!cache.contains(key)){
+                cache[py::str(key)] = convert(self.cast<const Class&>().*member);
+            }
+            return cache[py::str(key)];
+        };
+    }
+    template<typename Class, typename Member>
+    auto converted_once(Member Class::*member, const std::string& name){
+        return converted_once(member, name, [](const Member& value){ return py::cast(value); });
+    }
+
     // any sequence of numbers (a list, a tuple, a numpy array) to the vector
     std::vector<double> _from_array(const Array& values){
         if(values.ndim() != 1){
             throw py::value_error("a 1-D sequence of numbers is needed, not " + std::to_string(values.ndim()) + "-D");
         }
         return std::vector<double>(values.data(), values.data() + values.size());
+    }
+
+    // A python warning for the names that NIS does not know, as their atoms are not used.
+    // The nis program does not warn: --check and --validate give an error for them.
+    void _warn_unknown_nuclides(const core::BasicModel<double>& model){
+        const std::vector<std::string> names = validate::unknown_nuclides<double>(model.nuclides);
+        if(names.empty()){
+            return;
+        }
+        constexpr std::size_t MAX_NAMES = 10;
+        std::ostringstream os;
+        os << "NIS does not know these nuclides, so their atoms are not used: ";
+        for(std::size_t i = 0; i < std::min(names.size(), MAX_NAMES); ++i){
+            os << (i > 0 ? ", " : "") << '"' << names[i] << '"';
+        }
+        if(names.size() > MAX_NAMES){
+            os << " and " << names.size() - MAX_NAMES << " more";
+        }
+        os << " (write a name as e.g. Co60 or Ag110m).";
+        if(PyErr_WarnEx(PyExc_UserWarning, os.str().c_str(), 1) < 0){
+            // the user made warnings errors
+            throw py::error_already_set();
+        }
     }
 
     std::string _repr_mode(const data::DecayMode& mode){
@@ -482,7 +535,8 @@ namespace {
     }
 }
 
-PYBIND11_MODULE(pynis, m) {
+// the compiled part of the package nispy (src/python/nispy/__init__.py loads it)
+PYBIND11_MODULE(_nispy, m) {
 
     m.doc() = R"pbdoc(
         NIS library using pybind11
@@ -496,7 +550,7 @@ PYBIND11_MODULE(pynis, m) {
     )pbdoc"; // optional module docstring
 
     // version
-    m.attr("__version__") = "0.0.1";
+    m.attr("__version__") = NISPY_VERSION;
 
     py::module m_core = m.def_submodule("core");
 
@@ -563,30 +617,106 @@ PYBIND11_MODULE(pynis, m) {
     m_core.def("solver_cram48", &core::cram48::solve<double>);
     m_core.def("reachable_indices", &solver::reachable_indices<double>);
     m_core.def("solve_reachable", &solver::solve_reachable<double>);
-    m_core.def("compute_inventory", py::overload_cast<const BasicModelPyType&, const Eigen::SparseMatrix<double>&, const solver::solver_func<double>&>(&solver::compute_inventory<double>));
+    m_core.def("compute_inventory", [](const BasicModelPyType& model, const Eigen::SparseMatrix<double>& mat,
+                                       const solver::solver_func<double>& solver){
+                   _warn_unknown_nuclides(model);
+                   return solver::compute_inventory<double>(model, mat, solver);
+               });
+
+    // the input: JSON (the format of the server) and the checks before a run
+    m_core.def("model_from_json", [](const std::string& text){
+                   const auto input = io::json::input_from_string<double>(text);
+                   return std::make_pair(input.model, input.threshold);
+               }, py::arg("text"),
+               "The model and the threshold (None if not given) of a JSON input, the same format as the server.");
+    m_core.def("model_to_json", [](const BasicModelPyType& model, std::optional<double> threshold){
+                   std::ostringstream os;
+                   io::json::write_input<double>(os, model, threshold);
+                   return os.str();
+               }, py::arg("model"), py::arg("threshold") = py::none(),
+               "The model as JSON, so it can be read again with model_from_json.");
+    // the text format of the nis program (the .inp decks), and the files of both formats,
+    // with the same code as the program, so a case gives the same model in python and in nis
+    m_core.def("model_from_text", [](const std::string& text){
+                   std::istringstream is(text);
+                   BasicModelPyType model;
+                   is >> model;
+                   return model;
+               }, py::arg("text"), "The model of an input in the text format of the nis program (an .inp deck).");
+    m_core.def("model_to_text", [](const BasicModelPyType& model){
+                   std::ostringstream os;
+                   os.precision(std::numeric_limits<double>::max_digits10);
+                   os << model;
+                   return os.str();
+               }, py::arg("model"), "The model in the text format of the nis program, with all the digits.");
+    m_core.def("read_input_file", [](const std::string& filename){
+                   const auto input = io::helpers::read_input_file<double>(filename);
+                   return std::make_pair(input.model, input.threshold);
+               }, py::arg("filename"),
+               "The model and the threshold (None if not given) of an input file of the nis program, JSON or text, as nis -i reads it.");
+    m_core.def("write_input_file", [](const BasicModelPyType& model, const std::string& filename, std::optional<double> threshold){
+                   io::helpers::write_input_file<double>(io::json::Input<double>{model, threshold}, filename);
+               }, py::arg("model"), py::arg("filename"), py::arg("threshold") = py::none(),
+               "Writes the model as nis --write-input does: JSON if the name ends in .json, else the text format (no threshold).");
+    m_core.def("check_input", [](const BasicModelPyType& model, double high_flux){
+                   validate::Options options;
+                   options.high_flux = high_flux;
+                   std::vector<std::pair<std::string, std::string>> out;
+                   for(const auto& issue: validate::check<double>(model, options)){
+                       out.emplace_back(issue.is_error() ? "error" : "warning", issue.message);
+                   }
+                   return out;
+               }, py::arg("model"), py::arg("high_flux") = validate::HIGH_FLUX,
+               R"pbdoc(
+                   Checks the model before a run. Gives a list of (level, message), level is "error" or "warning".
+                   An error means the run cannot give a correct result. A warning (e.g. a step flux above high_flux,
+                   in n/m^2/s) means the input is possible but unusual, so the user should check it.
+               )pbdoc");
 
     // the steps of a model: irradiation (with a flux) and cooling (flux 0) steps
     m_core.def("time_steps", &solver::time_steps<double>, py::arg("model"),
                "The steps of the model. A model with no steps is one step of model.dt.");
     m_core.def("flux_scale", &solver::flux_scale<double>, py::arg("step"), py::arg("spectrum_total"),
                "The factor for the reaction matrix in a step. The step flux is in n/m^2/s, the spectrum in n/cm^2/s.");
+    // what to do when a step fails, see compute_steps(on_failure=...)
+    py::enum_<solver::FailureAction>(m_core, "FailureAction")
+        .value("Throw", solver::FailureAction::Throw)
+        .value("Stop", solver::FailureAction::Stop)
+        .value("Continue", solver::FailureAction::Continue)
+        .value("Keep", solver::FailureAction::Keep);
+    using StepFailurePyType = solver::StepFailure<double>;
+    py::class_<StepFailurePyType> step_failure(m_core, "StepFailure");
+    py::enum_<StepFailurePyType::Kind>(step_failure, "Kind")
+        .value("SolverError", StepFailurePyType::Kind::SolverError)
+        .value("NotFinite", StepFailurePyType::Kind::NotFinite);
+    step_failure
+        .def_readonly("kind", &StepFailurePyType::kind)
+        .def_readonly("step", &StepFailurePyType::step)
+        .def_readonly("steps", &StepFailurePyType::steps)
+        .def_readonly("time_step", &StepFailurePyType::time_step)
+        .def_readonly("not_finite", &StepFailurePyType::not_finite)
+        .def_readonly("message", &StepFailurePyType::message)
+        .def("__repr__", [](const StepFailurePyType& f){ return f.message; });
+
     m_core.def("compute_steps", [](const BasicModelPyType& model,
                                    const Eigen::SparseMatrix<double>& decay_mat,
                                    std::optional<Eigen::SparseMatrix<double>> reaction_mat,
                                    std::optional<double> spectrum_total,
-                                   std::optional<solver::solver_func<double>> solver){
+                                   std::optional<solver::solver_func<double>> solver,
+                                   std::optional<solver::failure_callback<double>> on_failure){
+                   _warn_unknown_nuclides(model);
                    // no spectrum total given: the total of model.spectrum, the reaction matrix is made from it
-                   const double total = spectrum_total.has_value() ? spectrum_total.value()
-                                                                   : solver::spectrum_total(model);
+                   const double total = solver::spectrum_total_of(model, spectrum_total);
                    // an empty matrix is no reactions
                    const Eigen::SparseMatrix<double> no_reactions;
                    return solver::compute_steps<double>(model, decay_mat,
                                                         reaction_mat.has_value() ? reaction_mat.value() : no_reactions,
                                                         total,
-                                                        solver.has_value() ? solver.value() : &core::cram48::solve<double>);
+                                                        solver.has_value() ? solver.value() : &core::cram48::solve<double>,
+                                                        on_failure.has_value() ? on_failure.value() : solver::failure_callback<double>());
                },
                py::arg("model"), py::arg("decay_mat"), py::arg("reaction_mat") = py::none(),
-               py::arg("spectrum_total") = py::none(), py::arg("solver") = py::none(),
+               py::arg("spectrum_total") = py::none(), py::arg("solver") = py::none(), py::arg("on_failure") = py::none(),
                R"pbdoc(
                    Solves each step of the model, each from the result of the step before.
                    Gives one result for each step.
@@ -594,12 +724,126 @@ PYBIND11_MODULE(pynis, m) {
                    The matrix of a step is decay_mat + reaction_mat * flux_scale(step, spectrum_total).
                    No reaction_mat is decay only. No spectrum_total uses the total of model.spectrum.
                    No solver uses CRAM48.
+
+                   A nuclide name that NIS does not know gives a warning, and its atoms are not used.
+                   The atoms that go to a nuclide that NIS does not track are in the results as "SINK".
+
+                   If a step fails (the solver raises, or gives nan or inf), on_failure(StepFailure) gives a
+                   FailureAction: Throw (raise a RuntimeError that gives the step), Stop (give the results of
+                   the steps before), Continue (set the nan and inf atoms to 0 and go on) or Keep (use the
+                   result as it is and go on). With no on_failure, nothing changes: the error of the solver
+                   is raised as it is, and a result with nan or inf is used as it is.
+               )pbdoc");
+
+    // gradients by the adjoint method: J = weights . n(end), see nis/cram_adjoint.hpp, nis/steps_gradient.hpp and nis/gradient.hpp
+    using CramGradientPyType = core::cram48::Gradient<double>;
+    py::class_<CramGradientPyType>(m_core, "Cram48Gradient",
+                                   "The CRAM48 result nt, J = weights . nt, and dJ/dn0, dJ/dmat (in the pattern of mat) and dJ/ddt.", py::dynamic_attr())
+        .def_property_readonly("nt", converted_once(&CramGradientPyType::nt, "nt"))
+        .def_readonly("value", &CramGradientPyType::value)
+        .def_property_readonly("d_n0", converted_once(&CramGradientPyType::d_n0, "d_n0"))
+        .def_property_readonly("d_mat", converted_once(&CramGradientPyType::d_mat, "d_mat"))
+        .def_readonly("d_dt", &CramGradientPyType::d_dt);
+    m_core.def("solver_cram48_gradient", &core::cram48::solve_with_gradient<double>,
+               py::arg("mat"), py::arg("n0"), py::arg("dt"), py::arg("weights"),
+               R"pbdoc(
+                   The same as solver_cram48(mat, n0, dt), with the gradient of J = weights . n(dt).
+                   One forward and one adjoint solve give dJ/dn0, dJ/dmat and dJ/ddt.
+               )pbdoc");
+
+    using StepsGradientPyType = solver::StepsGradient<double>;
+    py::class_<StepsGradientPyType>(m_core, "StepsGradient",
+                                    "The inventory after each step (nt), J (value), dJ/dn0, dJ/d(entries of decay_mat and "
+                                    "reaction_mat), and for each step dJ/ddt, dJ/dscale and dJ/dflux.", py::dynamic_attr())
+        .def_property_readonly("nt", converted_once(&StepsGradientPyType::nt, "nt"))
+        .def_readonly("value", &StepsGradientPyType::value)
+        .def_property_readonly("d_n0", converted_once(&StepsGradientPyType::d_n0, "d_n0"))
+        .def_property_readonly("d_decay_mat", converted_once(&StepsGradientPyType::d_decay_mat, "d_decay_mat"))
+        .def_property_readonly("d_reaction_mat", converted_once(&StepsGradientPyType::d_reaction_mat, "d_reaction_mat"))
+        .def_property_readonly("d_dt", converted_once(&StepsGradientPyType::d_dt, "d_dt"))
+        .def_property_readonly("d_scale", converted_once(&StepsGradientPyType::d_scale, "d_scale"))
+        .def_property_readonly("d_flux", converted_once(&StepsGradientPyType::d_flux, "d_flux"));
+    m_core.def("compute_steps_gradient", [](const BasicModelPyType& model,
+                                            const Eigen::SparseMatrix<double>& decay_mat,
+                                            const Eigen::VectorX<double>& weights,
+                                            std::optional<Eigen::SparseMatrix<double>> reaction_mat,
+                                            std::optional<double> spectrum_total,
+                                            bool reachable_only){
+                   const Eigen::SparseMatrix<double> no_reactions;
+                   return solver::compute_steps_gradient<double>(model, decay_mat,
+                                                                 reaction_mat.has_value() ? reaction_mat.value() : no_reactions,
+                                                                 solver::spectrum_total_of(model, spectrum_total),
+                                                                 weights, reachable_only);
+               },
+               py::arg("model"), py::arg("decay_mat"), py::arg("weights"), py::arg("reaction_mat") = py::none(),
+               py::arg("spectrum_total") = py::none(), py::arg("reachable_only") = false,
+               R"pbdoc(
+                   The same steps as compute_steps (with CRAM48), with the gradient of J = weights . n(end of the last step).
+                   weights is a vector of the size of the inventory, e.g. vector_from_inventory({"Au197": 1.0}).
+                   The flux, the matrix entries and the step lengths are fixed here; for the spectrum and the
+                   cross sections use compute_model_gradient.
+                   reachable_only solves only the nuclides that are needed: those that the start can reach, and the
+                   daughters of these in all the matrix entries (much faster for a full library). All the results are
+                   the same, but dJ/dn0 is 0 for a nuclide that is left out.
+               )pbdoc");
+
+    py::class_<data::ReactionGradient>(m_core, "ReactionGradient",
+                                       "dJ/d(spectrum values) and, for each cross section, dJ/d(values) in 1/barn "
+                                       "(a list of arrays) and dJ/d(scale) (an array).", py::dynamic_attr())
+        .def_property_readonly("d_spectrum", converted_once(&data::ReactionGradient::d_spectrum, "d_spectrum"))
+        .def_property_readonly("d_xs_values", converted_once(&data::ReactionGradient::d_xs_values, "d_xs_values", _to_arrays))
+        .def_property_readonly("d_xs_scale", converted_once(&data::ReactionGradient::d_xs_scale, "d_xs_scale", _to_array));
+    m_core.def("reaction_mat_gradient", &data::reaction_matrix_gradient,
+               py::arg("reaction_data"), py::arg("spectrum"), py::arg("d_reaction_mat"), py::arg("fission_yields") = nullptr,
+               "The chain rule through reaction_mat: from dJ/d(reaction matrix entries) to dJ/d(spectrum) and dJ/d(cross sections).");
+    m_core.def("reaction_mat_pattern", &data::reaction_matrix_pattern,
+               py::arg("reaction_data"), py::arg("fission_yields") = nullptr,
+               "All the entries that the reaction matrix can have for this data, with the value 0.");
+
+    py::class_<solver::ModelGradient>(m_core, "ModelGradient",
+                                      "steps (a StepsGradient), dJ/d(model.spectrum values) and, for each cross section, "
+                                      "dJ/d(values) (a list of arrays) and dJ/d(scale) (an array).", py::dynamic_attr())
+        .def_property_readonly("steps", converted_once(&solver::ModelGradient::steps, "steps"))
+        .def_property_readonly("d_spectrum", converted_once(&solver::ModelGradient::d_spectrum, "d_spectrum"))
+        .def_property_readonly("d_xs_values", converted_once(&solver::ModelGradient::d_xs_values, "d_xs_values", _to_arrays))
+        .def_property_readonly("d_xs_scale", converted_once(&solver::ModelGradient::d_xs_scale, "d_xs_scale", _to_array));
+    m_core.def("compute_model_gradient", [](const BasicModelPyType& model,
+                                            const Eigen::SparseMatrix<double>& decay_mat,
+                                            const data::ReactionData& reaction_data,
+                                            const Eigen::VectorX<double>& weights,
+                                            const data::FissionYieldData* fission_yields,
+                                            std::optional<double> spectrum_total,
+                                            bool reachable_only,
+                                            const std::optional<Eigen::SparseMatrix<double>>& reaction_pattern){
+                   return solver::compute_model_gradient(model, decay_mat, reaction_data, weights, fission_yields,
+                                                         spectrum_total, reachable_only,
+                                                         reaction_pattern.has_value() ? &reaction_pattern.value() : nullptr);
+               },
+               py::arg("model"), py::arg("decay_mat"), py::arg("reaction_data"), py::arg("weights"),
+               py::arg("fission_yields") = nullptr, py::arg("spectrum_total") = py::none(),
+               py::arg("reachable_only") = false, py::arg("reaction_pattern") = py::none(),
+               R"pbdoc(
+                   The steps of the model with the reaction matrix made from reaction_data and model.spectrum, and the
+                   gradient of J = weights . n(end) with respect to all the inputs: the inventory at the start, the
+                   length and flux of each step, the matrix entries, each group of the spectrum and each cross section value.
+                   No model.spectrum is decay only. No spectrum_total uses the total of model.spectrum (then the spectrum
+                   of a step with a flux is normalised to it, so only its shape matters).
+                   reachable_only solves only the nuclides that are needed: those that the start can reach, and the
+                   daughters of these in all the matrix entries (much faster for a full library). All the results are
+                   the same, but dJ/dn0 is 0 for a nuclide that is left out.
+                   reaction_pattern is reaction_mat_pattern(reaction_data, fission_yields): give it to make it once for
+                   more than one gradient. No reaction_pattern makes it in each call.
                )pbdoc");
 
     py::module m_data = m.def_submodule("data");
     // would be nice to make these all read only attributes, if possible
     m_data.def("ALL_ZAIS",  []() { return data::ALL_ZAIS; });
     m_data.def("Z_ELEMENT_MAP",  []() { return data::Z_ELEMENT_MAP; });
+    m_data.def("NATURAL_ABUNDANCES",  []() { return data::NATURAL_ABUNDANCES; },
+               "{Z: {ZAI: atom fraction}}: the natural isotopic composition of the elements "
+               "(CIAAW 2024, NIST for ranges)");
+    m_data.def("ISOTOPE_MASSES",  []() { return data::ISOTOPE_MASSES; },
+               "{ZAI: mass in g/mol} of the natural isotopes (AME2020)");
     m_data.attr("ZAI_SIZE") = py::int_(data::ZAI_SIZE);
     m_data.attr("SINK_INDEX") = py::int_(data::SINK_INDEX);
 

@@ -12,7 +12,7 @@
 
 #include "nis/uncertainty/uncertainty.hpp"
 
-// The reaction uncertainties: a CSV file (pynis, bench.py) or the "reaction" lines of the input deck (the nis program).
+// The reaction uncertainties: a CSV file (nispy, bench.py) or the "reaction" lines of the input deck (the nis program).
 
 namespace nis {
     namespace uncertainty {

@@ -8,7 +8,7 @@ import unittest
 import numpy as np
 import scipy.sparse as sp
 
-import pynis as nis
+import nispy as nis
 
 try:
     import mpmath

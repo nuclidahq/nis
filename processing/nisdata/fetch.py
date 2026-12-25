@@ -40,6 +40,7 @@ class Progress:
         self.terminal = hasattr(stream, "isatty") and stream.isatty()
         self.interval = 0.5 if self.terminal else 30.0
         self.shown = 0.0
+        self.shown_done = None
 
     def text(self) -> str:
         elapsed = time.monotonic() - self.start
@@ -61,6 +62,7 @@ class Progress:
             self.show()
 
     def show(self) -> None:
+        self.shown_done = self.done
         if self.terminal:
             self.stream.write("\r" + self.text() + "\033[K")
         else:
@@ -68,7 +70,8 @@ class Progress:
         self.stream.flush()
 
     def end(self) -> None:
-        self.show()
+        if self.terminal or self.shown_done != self.done:    # in a log, not the same line again
+            self.show()
         if self.terminal:
             self.stream.write("\n")
             self.stream.flush()

@@ -1,6 +1,6 @@
 """
 Fast tests of the benchmark tools (scripts/nisbench and scripts/bench.py). They need no nuclear data and
-no pynis.
+no nispy.
 """
 
 import copy

@@ -90,6 +90,9 @@ namespace nis{
             template<typename T, typename Visitor>
             Eigen::VectorX<T> solve_visiting(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& n0, double dt,
                                              Visitor&& visit){
+                if((mat.rows() != mat.cols()) || (mat.rows() != n0.size())){
+                    throw std::invalid_argument("CRAM48: the matrix must be square, with the same size as the inventory.\n");
+                }
                 // the matrix is (parent, daughter), the solver needs (daughter, parent)
                 const Matrix A_complex = (mat.transpose()*dt).template cast<Coeff_t>();
                 Matrix I(mat.rows(), mat.cols());

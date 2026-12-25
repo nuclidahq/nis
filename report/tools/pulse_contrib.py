@@ -3,7 +3,7 @@ import sys, numpy as np
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-import pynis as nis
+import nispy as nis
 from nisbench.pulse import pulse_inventory
 for lib in sys.argv[2:]:
     y = nis.core.fission_yields_from_file(f"data/{lib}.nfy")

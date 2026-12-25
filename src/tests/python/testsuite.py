@@ -16,8 +16,12 @@ from .fnstests import *
 from .fissionheattests import *
 from .nucleardatatests import *
 from .stepstests import *
+from .gradienttests import *
 from .nisprogramtests import *
 from .minidatatests import *
+from .downloadtests import *
+from .paritytests import *
+from .apitests import *
 from .uncertaintytests import *
 
 

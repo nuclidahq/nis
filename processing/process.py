@@ -1,6 +1,6 @@
 """
 Get the nuclear data for NIS: download the decay data and the fission yields, and make the reaction data from
-raw ENDF neutron files with NJOY and PREPRO (see processing/README.md).
+raw ENDF neutron files with rustjoy, the Rust port of NJOY and PREPRO (see processing/README.md).
 
 Commands:
     bootstrap  get all the data the tests and the examples need (data/jeff311.dec, endfbvii1.dec, jeff311.nfy,
@@ -9,7 +9,7 @@ Commands:
     decay      download decay data: data/<library>.dec
     yields     download fission yields: data/<library>.nfy and data/<library>.sfy
     reactions  download the neutron files of a library and make data/<library>.reac (fetch, run, combine)
-    tools      get and build rustjoy (NJOY) and PREPRO
+    testfiles  get the NJOY2016 test files (for the processing tests)
     fetch      download the raw ENDF files of a library (TENDL)
     run        process ENDF files to 1102 group cross sections, one file for each nuclide (in parallel)
     combine    join the processed files into one reaction data file (and make the NIS cache)
@@ -19,7 +19,7 @@ Examples:
     python3 processing/process.py bootstrap
     python3 processing/process.py decay jeff4 endfbviii0
     python3 processing/process.py yields jeff4
-    uv run python processing/process.py tools
+    uv run python processing/process.py testfiles
     uv run python processing/process.py tendl --year 2025 --output data/tendl2025.reac
     uv run python processing/process.py run path/to/endf --output processing/out/mylib -j 16
     uv run python processing/process.py combine processing/out/mylib --output data/mylib.reac --title "My library"
@@ -31,8 +31,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from nisdata import endf, fetch, libraries, tools as build_tools, ui
-from nisdata.pipeline import BAD_VERSIONS, VERSION, Tools
+from nisdata import endf, fetch, libraries, testfiles, ui
+from nisdata.pipeline import BAD_VERSIONS, VERSION
 from nisdata.runner import is_archive, process_all, process_archive, summary_line
 
 HERE = Path(__file__).resolve().parent
@@ -42,14 +42,6 @@ DEFAULT_RAW = HERE / "raw"
 DEFAULT_OUT = HERE / "out"
 DEFAULT_NIS_CACHE = ROOT / "build" / "bin" / "nis_cache"
 DEFAULT_DATA = ROOT / "data"
-
-
-def _tools(args) -> Tools:
-    """--njoy and --prepro-dir, then NJOY_EXE and PREPRO_EXE_DIR, then the programs from 'tools'."""
-    default = build_tools.default_tools(args.tools)
-    njoy = args.njoy or os.environ.get("NJOY_EXE") or default.njoy
-    prepro = args.prepro_dir or os.environ.get("PREPRO_EXE_DIR") or default.prepro_dir
-    return Tools(njoy=Path(njoy), prepro_dir=Path(prepro))
 
 
 def _select(files: list, only: list) -> list:
@@ -74,6 +66,7 @@ def _combine(folder: Path, output: Path, title: str, nis_cache: Path) -> None:
     files = sorted(Path(folder).glob("*.asc"))
     if not files:
         raise SystemExit(f"no processed files (*.asc) in {folder}")
+    Path(output).parent.mkdir(parents=True, exist_ok=True)
     count = endf.combine(files, output, title)
     print(f"{count} materials in {output}", file=sys.stderr)
     if nis_cache and Path(nis_cache).is_file():
@@ -84,9 +77,9 @@ def _combine(folder: Path, output: Path, title: str, nis_cache: Path) -> None:
         print(f"no {nis_cache}, so no NIS cache made (build NIS, or give --nis-cache)", file=sys.stderr)
 
 
-def cmd_tools(args) -> int:
-    t = build_tools.build(args.tools, args.jobs, args.rustjoy_ref, args.prepro_ref, args.fortran, args.flags)
-    print(f"NJOY (rustjoy): {t.njoy}\nPREPRO: {t.prepro_dir}", file=sys.stderr)
+def cmd_testfiles(args) -> int:
+    folder = testfiles.get(args.tools)
+    print(f"the test files: {folder}", file=sys.stderr)
     return 0
 
 
@@ -162,17 +155,20 @@ def _use_existing(output: Path, args, out: Path = None) -> bool:
         return False
     bad = [v for v in BAD_VERSIONS if f"nisdata {v})" in first]
     if bad:
-        print(f"{output} is from version {bad[0]} of the processing, which has an error in the products of MT=5: "
+        why = ("an error in the products of MT=5 and no isomer production (MF9) from the MF6 data" if bad[0] == 2
+               else "no isomer production (MF9) from the MF6 data")
+        print(f"{output} is from version {bad[0]} of the processing, which has {why}: "
               f"it is made again (also with --allow-old)", file=sys.stderr)
         return False
     if args.allow_old:
         print(f"{output} is from an older version of the processing (not {VERSION}), it is used as it is "
               f"(--allow-old). It has no products of MT=5 (n,anything): for TENDL they start at 30 MeV, so this "
-              f"changes nothing for a spectrum below 30 MeV (FNS)", file=sys.stderr)
+              f"changes nothing for a spectrum below 30 MeV (FNS). It also has no isomer production (MF9) from the "
+              f"MF6 data, which changes the isomer results of all nuclides that have MF6 data", file=sys.stderr)
         return True
     print(f"{output} is from an older version of the processing (not {VERSION}), so it is made again. It has no "
-          f"products of MT=5 (n,anything). To use it as it is, stop now (Ctrl-C) and give --allow-old "
-          f"(also with workflow.py)", file=sys.stderr)
+          f"products of MT=5 (n,anything) and no isomer production (MF9) from the MF6 data. To use it as it is, "
+          f"stop now (Ctrl-C) and give --allow-old (also with workflow.py)", file=sys.stderr)
     return False
 
 
@@ -200,7 +196,7 @@ def _process(sources: list, output: Path, args, title: str = None) -> list:
     """Folders and files of ENDF files, or one tar archive of them."""
     _check_version(output)
     if len(sources) == 1 and is_archive(sources[0]):
-        return process_archive(sources[0], output, _tools(args), args.jobs, args.temperature, args.work_dir,
+        return process_archive(sources[0], output, args.jobs, args.temperature, args.work_dir,
                                args.keep, args.force, only=tuple(args.only), progress=args.progress, title=title)
     files = []
     for source in sources:
@@ -208,7 +204,7 @@ def _process(sources: list, output: Path, args, title: str = None) -> list:
     files = _select(files, args.only)
     if not files:
         raise SystemExit("no ENDF neutron files")
-    return process_all(files, output, _tools(args), args.jobs, args.temperature, args.work_dir, args.keep,
+    return process_all(files, output, args.jobs, args.temperature, args.work_dir, args.keep,
                        args.force, progress=args.progress, title=title)
 
 
@@ -296,11 +292,6 @@ def cmd_bootstrap(args) -> int:
         libraries.make(libraries.get("jeff311"), part, args.raw, args.data, args.force)
     if args.no_reactions:
         return 0
-    if not (args.njoy or args.prepro_dir or os.environ.get("NJOY_EXE")):
-        tools = build_tools.default_tools(args.tools)
-        if not Path(tools.njoy).is_file():
-            print("no rustjoy and PREPRO, so build them first", file=sys.stderr)
-            build_tools.build(args.tools, args.jobs, None, None, "gfortran", "-O2")
     return _reactions("jeff4", args)
 
 
@@ -328,12 +319,10 @@ def _add_run_options(p) -> None:
                    help="nuclides at the same time (default: the number of cores)")
     p.add_argument("--only", nargs="*", default=[], help="only these nuclides, e.g. Fe56 Co59 Ag110m")
     p.add_argument("--temperature", type=float, default=293.6, help="K")
-    p.add_argument("--tools", type=Path, default=DEFAULT_TOOLS, help="the folder of 'tools'")
-    p.add_argument("--njoy", type=Path, default=None, help="the NJOY program (or NJOY_EXE), default rustjoy from 'tools'")
-    p.add_argument("--prepro-dir", type=Path, default=None, help="the folder of the PREPRO programs (or PREPRO_EXE_DIR)")
     p.add_argument("--work-dir", type=Path, default=None,
-                   help="for the temporary files, default /dev/shm (memory) if there is one")
-    p.add_argument("--keep", action="store_true", help="keep the work folders")
+                   help="for the files of an archive (and of --keep), default /dev/shm (memory) if there is one")
+    p.add_argument("--keep", action="store_true",
+                   help="write the tape of each step of each nuclide to a folder in --work-dir (to find a problem)")
     p.add_argument("--force", action="store_true", help="process again the nuclides that are done")
     p.add_argument("--progress", choices=ui.PROGRESS_MODES, default="auto",
                    help="auto: a live view in a terminal, else a line for each nuclide; tty: always the live view; "
@@ -364,20 +353,15 @@ def main() -> int:
 
     p = commands.add_parser("bootstrap", help="get all the data that the tests and the examples need")
     p.add_argument("--no-reactions", action="store_true",
-                   help="only the decay data and the yields (minutes), not data/jeff4.reac (hours)")
+                   help="only the decay data and the yields (minutes), not data/jeff4.reac (about 10 minutes on 4 cores)")
     _add_data_options(p, force=False)
     _add_reaction_options(p)
     _add_run_options(p)
     p.set_defaults(func=cmd_bootstrap)
 
-    p = commands.add_parser("tools", help="get and build rustjoy (NJOY) and PREPRO")
-    p.add_argument("--tools", type=Path, default=DEFAULT_TOOLS, help="where to put them")
-    p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
-    p.add_argument("--rustjoy-ref", default=None, help="a tag or branch of rustjoy, default the latest")
-    p.add_argument("--prepro-ref", default=None, help="a tag or branch of PREPRO, default the latest")
-    p.add_argument("--fortran", default="gfortran")
-    p.add_argument("--flags", default="-O2", help="flags for the PREPRO codes")
-    p.set_defaults(func=cmd_tools)
+    p = commands.add_parser("testfiles", help="get the NJOY2016 test files (for the processing tests)")
+    p.add_argument("--tools", type=Path, default=DEFAULT_TOOLS, help="where to put them (in src/NJOY2016)")
+    p.set_defaults(func=cmd_testfiles)
 
     p = commands.add_parser("fetch", help="download the TENDL neutron files")
     p.add_argument("--year", default=fetch.LATEST_TENDL, help=f"the TENDL release, default {fetch.LATEST_TENDL}")

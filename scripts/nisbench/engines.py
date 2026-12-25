@@ -1,11 +1,11 @@
 """
 Run the cases of a benchmark with NIS. Two engines give the same results:
 
-    pynis   the python bindings, in this process. The nuclear data is read one time for all the cases.
+    nispy   the python bindings, in this process. The nuclear data is read one time for all the cases.
     nis     the nis program, one run of the deck (<case>.inp) for each case.
 
 Each run gives, at the end of each step, the decay heat (W, total and by type) and the activity (Bq). For a
-case with cross sections, pynis also gives, for each step with a flux, the spectrum-averaged cross section (cm2) of
+case with cross sections, nispy also gives, for each step with a flux, the spectrum-averaged cross section (cm2) of
 each (target, product, all_states) of the case: the rate from the target to the product in the reaction matrix of the
 spectrum, over the total of the spectrum. This is the sum of all the reactions of the target that make the product
 (and with all_states, its isomers too). A product with a half-life below FAST_DECAY_S is followed to its decay
@@ -16,7 +16,7 @@ group around E (E * (1 -/+ ENERGY_WIDTH)). The reaction data has group-wise (his
 the value of the group that has E. These values are in the attribute at_energy of the results of the case.
 
 With uncertainty (an Uncertainty), each step also has the standard deviation of the decay heat and of the activity,
-from the uncertainties of the nuclear data (pynis.uncertainty, or the uncertainty section of the deck), as
+from the uncertainties of the nuclear data (nispy.uncertainty, or the uncertainty section of the deck), as
 "<quantity>_std". The cases with a fission source (a fission pulse) and the cross sections have none yet.
 """
 
@@ -49,7 +49,7 @@ class NuclearData:
 
 @dataclass
 class Uncertainty:
-    """How to propagate the uncertainties of the nuclear data (see pynis.uncertainty)."""
+    """How to propagate the uncertainties of the nuclear data (see nispy.uncertainty)."""
     # "linear" or "monte-carlo"
     method: str = "linear"
     samples: int = 500
@@ -67,9 +67,9 @@ class Uncertainty:
 
 def read_reaction_uncertainties(path: Path) -> list:
     """The CSV file of reaction uncertainties (target,mt,relative_uncertainty[,product]) as a list of
-    pynis.uncertainty.ReactionCovariance. The nis program does the same checks on the reaction lines of the deck:
+    nispy.uncertainty.ReactionCovariance. The nis program does the same checks on the reaction lines of the deck:
     a line that is not correct raises ValueError with the line number."""
-    import pynis as nis
+    import nispy as nis
     return nis.uncertainty.read_reaction_uncertainties(str(path))
 
 
@@ -112,18 +112,18 @@ def reaction_cache(reaction_data: Path, nis_cache: Path = None) -> Path:
         subprocess.run([str(nis_cache), "-r", str(reaction_data), "-o", str(temporary)], check=True,
                        stdout=subprocess.DEVNULL)
     else:
-        import pynis as nis
+        import nispy as nis
         nis.core.write_reaction_cache(nis.core.reaction_data_from_file(str(reaction_data)), str(temporary))
     os.replace(temporary, cache)
     print(f"reaction cache made in {time.time() - start:.1f} s", file=sys.stderr)
     return cache
 
 
-# ---------------------------------------------------------------- pynis
+# ---------------------------------------------------------------- nispy
 
-class _PynisData:
+class _NispyData:
     def __init__(self, data: NuclearData, uncertainty: Uncertainty = None, jobs: int = 1):
-        import pynis as nis
+        import nispy as nis
         self.nis = nis
         self.fission_yields = nis.core.fission_yields_from_file(str(data.fission_yields)) if data.fission_yields else None
         self.sf_yields = nis.core.fission_yields_from_file(str(data.sf_yields)) if data.sf_yields else None
@@ -237,7 +237,7 @@ class CaseResults(list):
         return CaseResults, (list(self), self.at_energy)
 
 
-def energy_cross_sections(case: Case, d: "_PynisData") -> dict:
+def energy_cross_sections(case: Case, d: "_NispyData") -> dict:
     """(target, product, all_states, energy) -> the cross section (cm2) at each energy of the measurements with
     energies_ev. One reaction matrix for each energy, kept for the next cases (the same energies come again)."""
     nis = d.nis
@@ -265,7 +265,7 @@ def _inventory_from_vector(nis, vector) -> dict:
     return {nis.zai.get_name_from(zais[i]): float(v) for i, v in enumerate(vector[:len(zais)]) if v > 0}
 
 
-def _run_pynis(case: Case, d: _PynisData) -> list:
+def _run_nispy(case: Case, d: _NispyData) -> list:
     nis = d.nis
     source_yields = None
     if case.fission_source is not None:
@@ -330,7 +330,7 @@ _UNCERTAINTY_PARTS = {"heat": "decay_heat", "heat_light_particle": "beta_heat",
                       "activity": "activity"}
 
 
-def _add_uncertainties(case: Case, d: _PynisData, results: list) -> None:
+def _add_uncertainties(case: Case, d: _NispyData, results: list) -> None:
     """Adds "<quantity>_std" (the standard deviation from the nuclear data) to the result of each step."""
     nis = d.nis
     model = nis.core.BasicModel()
@@ -354,13 +354,13 @@ _SHARED = {}
 
 
 def _run_shared(index: int) -> list:
-    return _run_pynis(_SHARED["cases"][index], _SHARED["data"])
+    return _run_nispy(_SHARED["cases"][index], _SHARED["data"])
 
 
-def run_pynis(cases: list, data: NuclearData, jobs: int = 1, uncertainty: Uncertainty = None):
+def run_nispy(cases: list, data: NuclearData, jobs: int = 1, uncertainty: Uncertainty = None):
     """Yields the results of each case, in the same order as the cases."""
     start = time.time()
-    _SHARED.update(cases=cases, data=_PynisData(data, uncertainty, jobs))
+    _SHARED.update(cases=cases, data=_NispyData(data, uncertainty, jobs))
     print(f"nuclear data read in {time.time() - start:.1f} s", file=sys.stderr)
     if jobs <= 1 or len(cases) <= 1:
         yield from (_run_shared(i) for i in range(len(cases)))
@@ -399,7 +399,7 @@ def parse_nis_output(output: str) -> list:
 
 def _csv_reactions(path: Path) -> list:
     """The fields of each reaction of the CSV file (target,mt,relative_uncertainty[,product]), split as the CSV
-    reader of pynis does. The nis program checks the values, but a field that is empty or has a space would be
+    reader of nispy does. The nis program checks the values, but a field that is empty or has a space would be
     read differently on a "reaction" line of the deck, so that is an error here."""
     rows = []
     for number, line in enumerate(Path(path).read_text().splitlines(), start=1):
@@ -408,7 +408,7 @@ def _csv_reactions(path: Path) -> list:
             continue
         fields = [field.strip() for field in line.split(",")]
         if line.endswith(","):
-            # as std::getline in the CSV reader of pynis: a comma at the end gives no empty field
+            # as std::getline in the CSV reader of nispy: a comma at the end gives no empty field
             fields.pop()
         if any(not field or any(c.isspace() for c in field) for field in fields):
             raise ValueError(f"{path} line {number}: a field is empty or has a space, give "
@@ -438,7 +438,7 @@ def uncertainty_section(uncertainty: Uncertainty, jobs: int = 1) -> str:
 def _run_program(case: Case, nis: Path, data: NuclearData, uncertainty: Uncertainty = None, jobs: int = 1) -> list:
     if not case.has_deck:
         raise RuntimeError(f"{case.name}: a case with a fission source or a cross section has no deck, "
-                           f"run it with --engine pynis")
+                           f"run it with --engine nispy")
     if not case.deck_path.exists():
         raise RuntimeError(f"{case.name}: no deck {case.deck_path}, make it with scripts/bench.py decks")
     # the deck of the case, with the uncertainty section of this run
@@ -485,11 +485,11 @@ def run_program(cases: list, nis: Path, data: NuclearData, jobs: int = 1, uncert
         yield from pool.map(lambda c: _run_program(c, nis, data, uncertainty, jobs), cases)
 
 
-def run(cases: list, data: NuclearData, engine: str = "pynis", nis: Path = None, jobs: int = 1,
+def run(cases: list, data: NuclearData, engine: str = "nispy", nis: Path = None, jobs: int = 1,
         uncertainty: Uncertainty = None):
     """uncertainty: also the standard deviations from the nuclear data (see Uncertainty)"""
-    if engine == "pynis":
-        return run_pynis(cases, data, jobs, uncertainty)
+    if engine == "nispy":
+        return run_nispy(cases, data, jobs, uncertainty)
     if engine == "nis":
         if nis is None or not Path(nis).exists():
             raise SystemExit(f"the nis program {nis} does not exist, build it or give --nis")

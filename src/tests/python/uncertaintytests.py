@@ -1,5 +1,5 @@
 """
-The uncertainty propagation (pynis.uncertainty). These need no downloads (hand made data, and the small data of
+The uncertainty propagation (nispy.uncertainty). These need no downloads (hand made data, and the small data of
 src/tests/resources/mini), so they run in CI.
 
 - the uncertainties are read from ENDF
@@ -17,7 +17,7 @@ import unittest
 
 import numpy as np
 
-import pynis as nis
+import nispy as nis
 
 from .testdata import NIS_BIN, ROOT
 
@@ -671,7 +671,7 @@ class ReactionFileTests(unittest.TestCase):
 
 
 class ProgramTests(unittest.TestCase):
-    """the nis program and the benchmark engines give the same uncertainties as pynis"""
+    """the nis program and the benchmark engines give the same uncertainties as nispy"""
 
     DECK = ROOT / "benchmarks" / "fns" / "Co" / "2000exp_5min.inp"
 
@@ -707,33 +707,37 @@ class ProgramTests(unittest.TestCase):
             case = next(c for c in load_benchmark(ROOT / "benchmarks" / "fns").cases if c.name == "Co/2000exp_5min")
             data = NuclearData(decay=MINI_DIR / "decay.dec", reaction=MINI_DIR / "reactions.reac")
             by_engine = {engine: list(run([case], data, engine, NIS_BIN, 1, uncertainty))[0]
-                         for engine in ("pynis", "nis")}
+                         for engine in ("nispy", "nis")}
             # with no uncertainty, the nis engine gives the values only
             plain = list(run([case], data, "nis", NIS_BIN, 1, None))[0]
         from_output = parse_nis_output(output)
         self.assertEqual(len(from_output), len(case.steps))
-        for program, pynis_step, nis_step, plain_step in zip(from_output, by_engine["pynis"], by_engine["nis"], plain):
+        for program, nispy_step, nis_step, plain_step in zip(from_output, by_engine["nispy"], by_engine["nis"], plain):
             self.assertFalse(any(key.endswith("_std") for key in plain_step))
             for quantity in ("decay_heat", "activity", "gamma_heat"):
                 self.assertGreater(program[quantity + "_std"], 0.0)
                 self.assertEqual(plain_step[quantity], program[quantity])
-                for other in (pynis_step, nis_step):
+                for other in (nispy_step, nis_step):
                     # the program prints 6 digits
                     self.assertAlmostEqual(other[quantity + "_std"] / program[quantity + "_std"], 1.0, places=5)
 
     @unittest.skipUnless(NIS_BIN.exists(), f"needs the nis program ({NIS_BIN}), build it with CMake or give NIS_BIN")
     def test_nis_program_default_and_none(self) -> None:
         import re
-        # no section: the linear method, the standard deviation after each value
-        default = self.run_deck()
-        self.assertEqual(default.returncode, 0, msg=default.stderr)
-        self.assertTrue(default.stdout.startswith("uncertainty\n    method linear\n"))
+        # no section: the values only, the same output as before the uncertainties
+        plain = self.run_deck()
+        self.assertEqual(plain.returncode, 0, msg=plain.stderr)
+        self.assertNotIn("uncertainty", plain.stdout)
+        # a section with no method: the linear method, the standard deviation after each value
+        linear = self.run_deck("    flux 0.0\n")
+        self.assertEqual(linear.returncode, 0, msg=linear.stderr)
+        self.assertTrue(linear.stdout.startswith("uncertainty\n    method linear\n"))
         # method none: the values only, the same values
         none = self.run_deck("    method none\n")
         self.assertEqual(none.returncode, 0, msg=none.stderr)
-        self.assertNotIn("uncertainty", none.stdout)
+        self.assertEqual(none.stdout, plain.stdout)
         values = re.compile(r"^    (\S+) (\S+)(?: \S+)?$", re.MULTILINE)
-        self.assertEqual(values.findall(default.stdout.split("step 1", 1)[1]),
+        self.assertEqual(values.findall(linear.stdout.split("step 1", 1)[1]),
                          values.findall(none.stdout.split("step 1", 1)[1]))
         self.assertTrue(all(len(line.split()) == 2 for line in none.stdout.splitlines() if line.startswith("    ")))
 
@@ -755,7 +759,7 @@ class ProgramTests(unittest.TestCase):
         from nisbench.engines import _csv_reactions, _deck_error
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "reactions.csv"
-            # a comma at the end gives no empty field, as the CSV reader of pynis
+            # a comma at the end gives no empty field, as the CSV reader of nispy
             path.write_text("target,mt,relative_uncertainty,product\nCo59,102,0.05,\nFe56, 5, 0.2, Mn54\n")
             self.assertEqual(_csv_reactions(path), [["Co59", "102", "0.05"], ["Fe56", "5", "0.2", "Mn54"]])
             # a field that is empty or has a space would be read differently on a reaction line of the deck
@@ -784,7 +788,7 @@ class ProgramTests(unittest.TestCase):
                   "    budget\n": "budget needs one value"}
         for section, message in errors.items():
             bad = self.run_deck(section)
-            self.assertEqual(bad.returncode, 1, msg=section)
+            self.assertEqual(bad.returncode, 2, msg=section)
             self.assertRegex(bad.stderr, message)
 
         ignored = self.run_deck("    method monte-carlo\n    samples 4\n    budget 3\n"

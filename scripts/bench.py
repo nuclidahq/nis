@@ -187,7 +187,7 @@ def cmd_plot(args) -> int:
 
 def cmd_pulse(args) -> int:
     import csv
-    import pynis as nis
+    import nispy as nis
     from nisbench.pulse import DEFAULT_TIMES, delayed_energy, pulse_decay_heat, pulse_inventory
     decay_mat = nis.core.decay_mat_from_file(str(args.decay_data))
     energy_data = nis.core.decay_energy_data_from_file(str(args.decay_data))
@@ -241,8 +241,8 @@ def main() -> int:
                    help="ENDF reaction data or a cache of it (the cache is made first if needed)")
     p.add_argument("--fission-yields", type=Path, default=None, help="neutron induced fission yields (ENDF)")
     p.add_argument("--sf-yields", type=Path, default=None, help="spontaneous fission yields (ENDF)")
-    p.add_argument("--engine", choices=("pynis", "nis"), default="pynis",
-                   help="pynis: the python bindings (fast), nis: the nis program with each deck")
+    p.add_argument("--engine", choices=("nispy", "nis"), default="nispy",
+                   help="nispy: the python bindings (fast), nis: the nis program with each deck")
     p.add_argument("--nis", type=Path, default=None, help="the nis program, for --engine nis")
     p.add_argument("--nis-cache", type=Path, default=None, help="the nis_cache program, by default next to --nis")
     p.add_argument("--output", type=Path, default=Path("results.csv"))

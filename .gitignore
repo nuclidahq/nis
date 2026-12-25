@@ -28,6 +28,9 @@ processing/out/
 # benchmark results from workflow.py
 results/
 
+# the built documentation (sphinx-build)
+docs/_build/
+
 # benchmark report: generated plots and tables, and the LaTeX work files
 report/build/
 report/*.aux

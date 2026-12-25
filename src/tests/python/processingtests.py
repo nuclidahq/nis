@@ -1,8 +1,8 @@
 """
 Tests of the data processing (processing/nisdata and processing/process.py).
 
-The fast tests need nothing. The pipeline tests need NJOY and PREPRO (processing/process.py tools, or
-NJOY_EXE and PREPRO_EXE_DIR) and the NJOY2016 test files, which 'tools' clones (or NISDATA_TEST_ENDF_DIR).
+The fast tests need nothing. The step and pipeline tests need rustjoy (pip install 'rustjoy>=0.5,<0.6') and the
+NJOY2016 test files, which 'process.py testfiles' clones (or NISDATA_TEST_ENDF_DIR).
 """
 
 import json
@@ -16,11 +16,19 @@ from pathlib import Path
 from .testdata import PROCESSING_DIR, ROOT
 
 from nisdata import decks, endf
-from nisdata.pipeline import Tools, check_output, error_text, process_file
+from nisdata import testfiles
+from nisdata.pipeline import check_output, check_rustjoy, error_text, process_file, recipe_threads
 from nisdata.runner import check_unique, process_all
-from nisdata.tools import default_tools
 
 PROCESS = PROCESSING_DIR / "process.py"
+
+
+def _have_rustjoy() -> bool:
+    try:
+        check_rustjoy()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def _line(data: str, mat: int, mf: int, mt: int, n: int = 1) -> str:
@@ -105,32 +113,137 @@ class EndfTextTests(unittest.TestCase):
             check_unique([a, b, c])
 
 
-class DeckTests(unittest.TestCase):
-    def test_fixed_format(self) -> None:
-        # the same as the UKAEA inputs: the codes read these lines by column
-        self.assertEqual(decks.sigma1("A", "B").splitlines()[0],
-                         "          0          0 293.6      1.00000-10          1          0")
-        self.assertEqual(decks.recent("A", "B").splitlines()[0],
-                         "          0 1.00000-10          1          1          1          1")
-        self.assertEqual(decks.groupie("A", "B").splitlines()[0],
-                         "         0       1102         0          -1 1.00000-03           0   1")
+# The UKAEA decks of each PREPRO code (fixed format: the codes read the lines by column). The processing gives the
+# same tapes with the rustjoy calls of decks.py: UkaeaDeckTests runs these decks too, and compares.
+UKAEA_TOLERANCES = """ 0.00000-00 1.00000-04
+ 1.00000+00 1.00000-04
+ 2.00000+00 1.00000-03
+ 2.00000+08 1.00000-03
+                        (BLANK CARD TERMINATES FILE 3 ERROR LAW)
+"""
+UKAEA_DECKS = {
+    "linear": """          0          0 1.0000d-10          1
+{source}
+{output}
+     0 0  0  999999999
+                        (BLANK CARD TERMINATES MAT REQUEST RANGES)
+ 0.00000-00 {tolerance}
+                        (BLANK CARD TERMINATES FILE 3 ERROR LAW)
+""",
+    "recent": """          0 1.00000-10          1          1          1          1
+{source}
+{output}
+          1       9999
+                        (BLANK CARD TERMINATES MAT REQUEST RANGES)
+""" + UKAEA_TOLERANCES,
+    "sigma1": """          0          0 293.6      1.00000-10          1          0
+{source}
+{output}
+          1       9999
+                       (BLANK CARD TERMINATES MAT RANGE REQUESTS)
+ 0.00000+ 0 1.00000-04
+ 1.00000+ 0 1.00000-04
+ 2.00000+ 0 1.00000-03
+ 2.00000+ 8 1.00000-03
+                       (BLANK CARD TERMINATES FILE 3 ERROR LAW)
+""",
+    # (I6,2X,I3,I6,2X,I3): a line that is not aligned selects nothing, and SIXPAK writes an empty MF9
+    "sixpak": """{source}
+     1    1  9999  999
+""",
+    "merger": """{output}
+                                                                     0 0
+{sources}
+END
+{requests}
+                        (blank line terminate request list)
+""",
+    "activate": "{source}\n{output}\n",
+    "fixup": "10001100110001\n{source}\n{output}\n\n",
+    "dictin": "{source}\n{output}\n",
+    "groupie": """         0       1102         0          -1 1.00000-03           0   1
+{source}
+{output}
+          1          1         1           1          1
+Groupie UKAEA-1102 groups
+     1 1  1  999999999
+                    (blank line terminate request list)
+{bounds}
+""",
+}
+UKAEA_MERGE = {
+    "prepro": ["000000 1  100000099999", "000000 1  100000099999"],
+    "njoy": ["     1 1  1  999999220", "     1 1222  999999999"],
+    "both": ["000000 1  100000099999", "000000 320300000003447"],
+    "select": ["     1 1  1  9999 2999", "     1 3  1  9999 3  2", "     1 3  4  9999 3999", "     1 4  1  999999999"],
+    "final": ["000000 1  1000000 3999", "000000 8  1000000 8999", "00000010  100000010999", "00000033  100000033999",
+              "00000040  100000040999"],
+}
 
+
+def _ukaea(code: str, inputs: dict, output: str = "OUT", **fields) -> bytes:
+    """Run a UKAEA deck with rustjoy.prustpro.run_program (the PREPRO program, in memory): the output tape."""
+    from rustjoy.njoy import to_text
+    from rustjoy.prustpro import run_program
+    deck = UKAEA_DECKS[code].format(output=output, **fields)
+    files = {f"{code.upper()}.INP": deck.encode()}
+    for name, tape in inputs.items():
+        # the PREPRO programs read text tapes (NJOY gives a binary tape)
+        files[name] = (tape if tape.mode == "text" else to_text(tape)).to_bytes()
+    return run_program(code, files)["files"].get(output, b"")
+
+
+class DeckTests(unittest.TestCase):
     def test_groups(self) -> None:
-        bounds = [float(v) for v in decks.GROUPS_FILE.read_text().split()]
+        bounds = decks.group_bounds()
         self.assertEqual(len(bounds), decks.NGROUPS + 1)
         self.assertEqual((bounds[0], bounds[-1]), (1e-5, 1e9))
         self.assertTrue(all(b < c for b, c in zip(bounds, bounds[1:])))
 
+    @unittest.skipUnless(_have_rustjoy(), "needs rustjoy")
     def test_njoy(self) -> None:
-        deck = decks.njoy(2631, 300.0)
-        self.assertIn("'pendf for material 2631'/", deck)
-        self.assertIn("2631 1/", deck)
-        self.assertEqual(deck.count("300.0/"), 2)
-        self.assertTrue(deck.rstrip().endswith("stop"))
+        njoy = decks.njoy(2631, 300.0)
+        self.assertEqual([type(s).__name__ for s in njoy],
+                         ["Reconstruct", "Broaden", "Unresolved", "Heating", "Heating", "GasProduction"])
+        self.assertEqual(njoy.operations[0].label, "pendf for material 2631")
+        self.assertEqual((njoy.operations[1].temperatures, njoy.operations[2].temperatures), ([300.0], [300.0]))
 
-    def test_merger(self) -> None:
-        lines = decks.merger("OUT", ["IN1", "IN2"], decks.MERGE_BOTH).splitlines()
-        self.assertEqual(lines[:5], ["OUT", " " * 69 + "0 0", "IN1", "IN2", "END"])
+    @unittest.skipUnless(_have_rustjoy(), "needs rustjoy")
+    def test_prepro_group(self) -> None:
+        group = decks.prepro_group()
+        self.assertEqual([type(s).__name__ for s in group], ["Fixup", "Dictin", "Groupie"])
+        self.assertEqual(len(group.operations[2].group_bounds), decks.NGROUPS + 1)
+
+    @unittest.skipUnless(_have_rustjoy(), "needs rustjoy")
+    def test_recipe(self) -> None:
+        paths = decks.recipe(2631, 300.0).paths
+        # a label for each operation, and the NJOY labels are the operations of the NJOY branch
+        self.assertEqual(len(paths), len(decks.LABELS))
+        njoy = [label for label, path in zip(decks.LABELS, paths) if path.startswith(decks.NJOY_BRANCH)]
+        self.assertEqual(njoy, ["reconr", "broadr", "unresr", "heatr 1", "heatr 2", "gaspr", "merger 1"])
+        self.assertEqual(paths[decks.LABELS.index("sixpak")], "branch 1 / branch 2 / Sixpak")
+        self.assertEqual(paths[-1], "Groupie")
+
+    def test_merge_requests(self) -> None:
+        # the MAT/MF/MT ranges of the UKAEA MERGER decks, (I6,I2,I3,I6,I2,I3): blanks are 0
+        def ranges(lines: list) -> list:
+            return [tuple(int(line[a:b].strip() or 0) for a, b in ((0, 6), (6, 8), (8, 11), (11, 17), (17, 19),
+                                                                    (19, 22))) for line in lines]
+        self.assertEqual(decks.MERGE_PREPRO, ranges(UKAEA_MERGE["prepro"]))
+        self.assertEqual(decks.MERGE_NJOY, ranges(UKAEA_MERGE["njoy"]))
+        self.assertEqual(decks.MERGE_BOTH, ranges(UKAEA_MERGE["both"]))
+        self.assertEqual(decks.MERGE_SELECT, ranges(UKAEA_MERGE["select"]))
+        self.assertEqual(decks.MERGE_FINAL, ranges(UKAEA_MERGE["final"]))
+
+    def test_sixpak_range(self) -> None:
+        # SIXPAK reads the range line with (I6,2X,I3,I6,2X,I3) (FORMAT 60 of sixpak.f): MAT 1-9999, MT 1-999.
+        # Without the leading spaces it read MAT 11-9999 and MT 999-999, so it wrote no MF9.
+        line = UKAEA_DECKS["sixpak"].splitlines()[1]
+        self.assertEqual(line, "     1    1  9999  999")
+        fields = [line[a:b] for a, b in ((0, 6), (8, 11), (11, 17), (19, 22))]
+        self.assertEqual(tuple(int(f) for f in fields), (1, 1, 9999, 999))
+        # the columns that the 2X skip are blank
+        self.assertEqual((line[6:8], line[17:19]), ("  ", "  "))
 
 
 class ErrorTextTests(unittest.TestCase):
@@ -141,42 +254,130 @@ class ErrorTextTests(unittest.TestCase):
         self.assertEqual(error_text(""), "no output")
 
 
-class MissingToolsTests(unittest.TestCase):
-    def test_missing_programs(self) -> None:
-        tools = Tools(njoy=Path("/nonexistent/njoy"), prepro_dir=Path("/nonexistent"))
-        with self.assertRaisesRegex(FileNotFoundError, "njoy"):
-            tools.check()
-        with self.assertRaises(FileNotFoundError):
-            process_all([], Path(tempfile.mkdtemp()), tools)
+class ThreadsTests(unittest.TestCase):
+    def test_threads(self) -> None:
+        from unittest import mock
+        for value, threads in (("", 2), ("1", 1), ("4", 4)):
+            with mock.patch.dict(os.environ, NISDATA_THREADS=value):
+                self.assertEqual(recipe_threads(), threads)
+        for value in ("0", "-1", "x"):
+            with mock.patch.dict(os.environ, NISDATA_THREADS=value), self.assertRaises(ValueError):
+                recipe_threads()
 
 
-def _tools() -> Tools:
-    if os.environ.get("NJOY_EXE") and os.environ.get("PREPRO_EXE_DIR"):
-        return Tools(Path(os.environ["NJOY_EXE"]), Path(os.environ["PREPRO_EXE_DIR"]))
-    return default_tools(PROCESSING_DIR / "tools")
+class RustjoyVersionTests(unittest.TestCase):
+    def test_other_version(self) -> None:
+        import types
+        saved = sys.modules.get("rustjoy")
+        sys.modules["rustjoy"] = types.SimpleNamespace(__version__="0.4.0")
+        try:
+            with self.assertRaisesRegex(FileNotFoundError, "rustjoy 0.4.0 is not a version"):
+                check_rustjoy()
+            with self.assertRaises(FileNotFoundError):
+                process_all([], Path(tempfile.mkdtemp()))
+        finally:
+            if saved is None:
+                del sys.modules["rustjoy"]
+            else:
+                sys.modules["rustjoy"] = saved
 
 
 def _test_files_dir() -> Path:
     if os.environ.get("NISDATA_TEST_ENDF_DIR"):
         return Path(os.environ["NISDATA_TEST_ENDF_DIR"])
-    return PROCESSING_DIR / "tools" / "src" / "NJOY2016" / "tests" / "resources"
+    return testfiles.default_folder(PROCESSING_DIR / "tools")
 
 
 def _have_tools() -> bool:
-    try:
-        _tools().check()
-    except FileNotFoundError:
-        return False
-    return _test_files_dir().is_dir()
+    return _have_rustjoy() and _test_files_dir().is_dir()
 
 
 # two small files: a TENDL-2023 file and an isomer
 TEST_FILES = ("n-018_Ar_37-tendl2023.endf", "n-027_Co_058m1-ENDF8.0.endf")
 
 
-@unittest.skipUnless(_have_tools(), "needs NJOY and PREPRO (processing/process.py tools) and the NJOY2016 test files")
+@unittest.skipUnless(_have_tools() and (_test_files_dir() / "n-028_Ni_063-ENDF8.0.endf").is_file(),
+                     "needs rustjoy and the NJOY2016 test files")
+class UkaeaDeckTests(unittest.TestCase):
+    """Each PREPRO step of the recipe of decks.py gives the same tape as the UKAEA deck, byte for byte."""
+
+    def test_same_as_the_decks(self) -> None:
+        from rustjoy import Evaluation
+        from rustjoy.njoy import Tape
+        # Ar37: a TENDL file; Ni63: it has isomer production in MF6, which SIXPAK writes as MF9
+        for name in (TEST_FILES[0], "n-028_Ni_063-ENDF8.0.endf"):
+            with self.subTest(name):
+                evaluation = Evaluation.from_file(_test_files_dir() / name)
+                # the input and the output of each operation of the recipe
+                steps = {}
+
+                def hook(event) -> None:
+                    if event.phase == "end":
+                        steps[decks.LABELS[event.position - 1]] = (event.input, event.output)
+                groups = decks.recipe(evaluation.mat).run(evaluation, hooks=[hook], threads=1)
+                self.assertEqual(groups.to_bytes(), steps["groupie"][1].to_bytes())
+
+                def same(label: str, inputs: dict, code: str = "", **fields) -> None:
+                    fields.setdefault("source", "IN")
+                    deck = _ukaea(code or label.split()[0], {k: v.tape for k, v in inputs.items()}, **fields)
+                    self.assertEqual(steps[label][1].tape.to_bytes(), deck, f"{name}: {label}")
+
+                def merger(label: str, names: tuple, key: str) -> None:
+                    tapes = steps[label][0] if isinstance(steps[label][0], tuple) else (steps[label][0],)
+                    inputs = {n: t for n, t in zip(names, tapes) if t is not None}
+                    same(label, inputs, sources="\n".join(inputs), requests="\n".join(UKAEA_MERGE[key]))
+
+                same("linear", {"IN": steps["linear"][0]}, tolerance="1.00000-04")
+                same("recent", {"IN": steps["recent"][0]})
+                same("sigma1", {"IN": steps["sigma1"][0]})
+                if name.startswith("n-028"):
+                    self.assertIsNotNone(steps["sixpak"][1])
+                if steps["sixpak"][1] is not None:
+                    mf9 = Tape.from_bytes(_ukaea("sixpak", {"IN": steps["sixpak"][0].tape}, output="ENDFB.MF9",
+                                                 source="IN"))
+                    self.assertEqual(steps["sixpak"][1].tape.to_bytes(),
+                                     _ukaea("linear", {"IN": mf9}, tolerance="1.00000-02", source="IN"), name)
+                # MT5: SIXPAK and ACTIVATE made MF10/MT5, so the tape does not change. A tape without it gets it.
+                self.assertEqual(steps["mt5"][1].to_bytes(), steps["mt5"][0].to_bytes())
+                added = decks.add_mt5(steps["sigma1"][1]).to_bytes().decode()
+                self.assertIn((10, 5), {endf.mat_mf_mt(line)[1:] for line in added.splitlines()})
+                merger("merger 0", ("SIGMA1", "MF9"), "prepro")
+                same("activate", {"IN": steps["activate"][0]})
+                merger("merger 1", ("IN",), "njoy")
+                merger("merger 2", ("ACTIVATE", "IN"), "both")
+                merger("merger 3", ("IN",), "select")
+                merger("merger 4", ("IN",), "final")
+                same("fixup", {"IN": steps["fixup"][0]})
+                same("dictin", {"IN": steps["dictin"][0]})
+                same("groupie", {"IN": steps["groupie"][0]}, bounds=decks.GROUPS_FILE.read_text().rstrip("\n"))
+
+
+@unittest.skipUnless(_have_rustjoy() and _test_files_dir().is_dir(), "needs rustjoy and the NJOY2016 test files")
+class NjoyTests(unittest.TestCase):
+    """The NJOY step gives the same PENDF tape as the NJOY deck of the UKAEA processing, byte for byte."""
+
+    def test_same_as_the_deck(self) -> None:
+        from rustjoy import Evaluation
+        from rustjoy import njoy as nj
+        for name in TEST_FILES:
+            path = _test_files_dir() / name
+            evaluation = Evaluation.from_file(path)
+            pendf = decks.njoy(evaluation.mat).run(evaluation, threads=1)
+            # the deck, one NJOY module at a time (the same tapes as NJOY2016)
+            endf, mat, t = nj.Tape.from_file(path), evaluation.mat, decks.DEFAULT_TEMPERATURE
+            tape = nj.reconr(endf, mat=mat, err=0.001, label=f"pendf for material {mat}")
+            tape = nj.broadr(endf, tape, mat=mat, temperatures=[t], errthn=0.001)
+            tape = nj.unresr(endf, tape, mat=mat, temperatures=[t], sigma_zeros=[1e10])
+            tape = nj.heatr(endf, tape, mat=mat, partial_kermas=[302, 303, 304, 318, 401, 403, 407], local=True,
+                            iprint=2)
+            tape = nj.heatr(endf, tape, mat=mat, partial_kermas=[442, 443, 444, 445, 446, 447], local=True, iprint=2)
+            tape = nj.gaspr(endf, tape)
+            self.assertEqual(pendf.to_bytes(), nj.to_text(tape).to_bytes(), name)
+
+
+@unittest.skipUnless(_have_tools(), "needs rustjoy and the NJOY2016 test files (processing/process.py testfiles)")
 class PipelineTests(unittest.TestCase):
-    """Process real ENDF files with NJOY and PREPRO."""
+    """Process real ENDF files with rustjoy (NJOY and PREPRO)."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -186,7 +387,7 @@ class PipelineTests(unittest.TestCase):
         for name in TEST_FILES:
             (cls.raw / name).symlink_to(_test_files_dir() / name)
         cls.out = cls.dir / "out"
-        cls.results = process_all(sorted(cls.raw.iterdir()), cls.out, _tools(), jobs=2, quiet=True)
+        cls.results = process_all(sorted(cls.raw.iterdir()), cls.out, jobs=2, quiet=True)
 
     def test_all_done(self) -> None:
         self.assertEqual(sorted((r.name, r.ok) for r in self.results), [("Ar37", True), ("Co58m", True)],
@@ -205,8 +406,22 @@ class PipelineTests(unittest.TestCase):
             for section in [(3, 1), (3, 2), (3, 102), (3, 301), (3, 444), (3, 203)]:
                 self.assertIn(section, sections, f"{name} has no MF{section[0]}/MT{section[1]}")
 
+    def test_isomer_production_from_mf6(self) -> None:
+        # Ni63 has its isomer production in MF6 only: SIXPAK makes MF9 of it, and ACTIVATE makes MF10
+        out = self.dir / "ni63"
+        work = self.dir / "ni63_work"
+        work.mkdir()
+        result = process_file(_test_files_dir() / "n-028_Ni_063-ENDF8.0.endf", out, work_root=work, keep=True)
+        self.assertTrue(result.ok, result.error)
+        folder = next(work.iterdir())
+        for name, section in (("SIXPAK.OUT", (9, 5)), ("ACTIVATE.OUT", (10, 5))):
+            sections = {endf.mat_mf_mt(line)[1:] for line in (folder / name).read_text().splitlines()}
+            self.assertIn(section, sections, f"{name} has no MF{section[0]} data")
+        sections = {endf.mat_mf_mt(line)[1:] for line in result.output.read_text().splitlines()}
+        self.assertIn((10, 5), sections)
+
     def test_done_nuclides_are_skipped(self) -> None:
-        again = process_all(sorted(self.raw.iterdir()), self.out, _tools(), jobs=2, quiet=True)
+        again = process_all(sorted(self.raw.iterdir()), self.out, jobs=2, quiet=True)
         self.assertTrue(all(r.ok and r.skipped for r in again))
 
     def test_failure_is_reported(self) -> None:
@@ -215,11 +430,19 @@ class PipelineTests(unittest.TestCase):
         # the header is good but there is no data
         (bad / "n-bad.endf").write_text(_fake_endf(26056, 2631))
         out = self.dir / "bad_out"
-        result = process_file(bad / "n-bad.endf", out, _tools())
+        result = process_file(bad / "n-bad.endf", out)
         self.assertFalse(result.ok)
         self.assertTrue(result.error)
         self.assertTrue((out / "logs" / "Fe56.log").is_file())
         self.assertFalse((out / "Fe56.asc").exists())
+
+    def test_mt5_failure_is_reported(self) -> None:
+        from unittest import mock
+        out = self.dir / "mt5_out"
+        with mock.patch("nisdata.mt5.add_residual_production_text", side_effect=ValueError("bad law")):
+            result = process_file(self.raw / TEST_FILES[1], out)
+        self.assertEqual((result.ok, result.error), (False, "mt5 failed: ValueError: bad law"))
+        self.assertIn("bad law", (out / "logs" / "Co58m.log").read_text())
 
     def test_from_archive(self) -> None:
         import tarfile
@@ -234,27 +457,27 @@ class PipelineTests(unittest.TestCase):
             readme.write_text("text\n")
             tar.add(readme, arcname="lib/README")
         out = self.dir / "from_archive"
-        results = process_archive(archive, out, _tools(), jobs=2, quiet=True, only=("Ar37",))
+        results = process_archive(archive, out, jobs=2, quiet=True, only=("Ar37",))
         self.assertEqual([(r.name, r.ok) for r in results], [("Ar37", True)], [r.error for r in results])
         self.assertTrue(str(results[0].source).endswith("library.tgz:lib/n-018_Ar_37-tendl2023.endf"))
         # the same output as from the file
         self.assertEqual((out / "Ar37.asc").read_text(), (self.out / "Ar37.asc").read_text())
 
     def test_combine_and_read_with_nis(self) -> None:
-        output = self.dir / "test.reac"
+        output = self.dir / "new" / "folder" / "test.reac"    # the folder is made
         run = subprocess.run([sys.executable, str(PROCESS), "combine", str(self.out), "--output", str(output),
                               "--title", "test", "--nis-cache", ""], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         try:
-            import pynis
+            import nispy
         except ImportError:
-            self.skipTest("needs pynis")
-        data = pynis.core.reaction_data_from_file(str(output))
+            self.skipTest("needs nispy")
+        data = nispy.core.reaction_data_from_file(str(output))
         # thermal capture of Ar37 gives Ar38
-        index = {zai: i for i, zai in enumerate(pynis.data.ALL_ZAIS())}
-        spectrum = pynis.core.Spectrum([0.0252, 0.0254], [1e14])
-        mat = pynis.core.reaction_mat(data, spectrum)
-        ar37, ar38 = pynis.zai.get_from_name("Ar37"), pynis.zai.get_from_name("Ar38")
+        index = {zai: i for i, zai in enumerate(nispy.data.ALL_ZAIS())}
+        spectrum = nispy.core.Spectrum([0.0252, 0.0254], [1e14])
+        mat = nispy.core.reaction_mat(data, spectrum)
+        ar37, ar38 = nispy.zai.get_from_name("Ar37"), nispy.zai.get_from_name("Ar38")
         self.assertGreater(mat[index[ar37], index[ar38]], 0.0)
 
 
@@ -266,19 +489,14 @@ class CommandLineTests(unittest.TestCase):
     def test_help(self) -> None:
         run = self.run_process("--help")
         self.assertEqual(run.returncode, 0)
-        for command in ("bootstrap", "libraries", "decay", "yields", "reactions", "tools", "fetch", "run", "combine", "tendl"):
+        for command in ("bootstrap", "libraries", "decay", "yields", "reactions", "testfiles", "fetch", "run", "combine", "tendl"):
             self.assertIn(command, run.stdout)
 
     def test_duplicates_are_an_error(self) -> None:
         folder = Path(tempfile.mkdtemp())
         (folder / "a.endf").write_text(_fake_endf(26056, 2631))
         (folder / "b.endf").write_text(_fake_endf(26056, 2631))
-        tools = Path(tempfile.mkdtemp())
-        (tools / "njoy").touch(mode=0o755)
-        for code in ("linear", "recent", "sigma1", "sixpak", "merger", "activate", "fixup", "dictin", "groupie"):
-            (tools / code).touch(mode=0o755)
-        run = self.run_process("run", folder, "--output", folder / "out", "--njoy", tools / "njoy",
-                               "--prepro-dir", tools)
+        run = self.run_process("run", folder, "--output", folder / "out")
         self.assertEqual(run.returncode, 2)
         self.assertIn("more than one file for the same nuclide", run.stderr)
 
@@ -290,6 +508,25 @@ class CommandLineTests(unittest.TestCase):
 
 class DownloadTests(unittest.TestCase):
     """fetch.download continues a stopped download with a range request."""
+
+    def test_progress_in_a_log(self) -> None:
+        import io
+        from nisdata import fetch
+
+        # a small file comes in one part: one line in a log, not the same 100% line twice
+        log = io.StringIO()
+        progress = fetch.Progress(1000, stream=log)
+        progress.add(1000)
+        progress.end()
+        self.assertEqual(log.getvalue().count("\n"), 1, log.getvalue())
+        self.assertIn("100.0%", log.getvalue())
+        # a part that is not shown yet is shown at the end
+        log = io.StringIO()
+        progress = fetch.Progress(1000, stream=log)
+        progress.add(500)
+        progress.add(500)
+        progress.end()
+        self.assertEqual(log.getvalue().splitlines()[-1].split()[1], "100.0%", log.getvalue())
 
     def test_continue_after_a_drop(self) -> None:
         import http.server

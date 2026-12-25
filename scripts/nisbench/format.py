@@ -129,7 +129,7 @@ class Case:
     @property
     def has_deck(self) -> bool:
         """A NIS input deck cannot give a fission source, and the nis program does not give cross sections, so
-        such a case has no deck (pynis runs it)."""
+        such a case has no deck (nispy runs it)."""
         return self.fission_source is None and not any(m.quantity == "cross_section" for m in self.measurements)
 
     def step_fission_rates(self) -> list:

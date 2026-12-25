@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <stdexcept>
+#include <string>
 
 
 namespace nis {
@@ -18,8 +20,11 @@ namespace nis {
         template <template <typename> class Container, typename xT=double, typename yT=double>
         struct Histogram{
             explicit Histogram(const Container<xT>& x, const Container<yT>& y) : _x(x), _y(y) {
-                assert(_x.size() > 1);
-                assert(_y.size() + 1 <= _x.size());
+                // an exception and not an assert: the data comes from the user, and an assert stops the python process
+                if((_x.size() < 2) || (_x.size() != _y.size() + 1)){
+                    throw std::invalid_argument("A spectrum needs at least 2 energies (group bounds), and one more energy than values. It has " +
+                                                std::to_string(_x.size()) + " energies and " + std::to_string(_y.size()) + " values.\n");
+                }
             }
 
             Container<xT> xcopy() const { return _x;};

@@ -1,10 +1,13 @@
 #ifndef NIS_SOLVER_HPP
 #define NIS_SOLVER_HPP
 
-#include <cassert>
+#include <cmath>
 #include <functional>
+#include <numeric>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <Eigen/Core>
@@ -19,6 +22,54 @@
 namespace nis {
     namespace solver {
 
+        // an error in one step of a run: the message says which step, and why
+        class StepError : public std::runtime_error {
+            public:
+                StepError(std::size_t step, const std::string& message)
+                    : std::runtime_error(message), _step(step) {}
+                // the number of the step, from 1
+                std::size_t step() const { return _step; }
+            private:
+                std::size_t _step;
+        };
+
+        // What the caller of compute_steps wants when a step fails
+        enum class FailureAction {
+            // stop the run with a StepError (the default)
+            Throw,
+            // stop the run and return the results of the steps before the failed step
+            Stop,
+            // set the atoms that are not finite to 0, and go on. Only for NotFinite:
+            // a step where the solver throws has no result, so Continue is the same as Throw.
+            Continue,
+            // use the result as the solver gave it, and go on (as with no callback). Only for NotFinite:
+            // a step where the solver throws has no result, so Keep is the same as Throw.
+            Keep
+        };
+
+        // a step that failed, given to the failure callback of compute_steps
+        template<typename T>
+        struct StepFailure {
+            enum class Kind {
+                // the solver threw an exception
+                SolverError,
+                // the solver gave atoms that are nan or inf
+                NotFinite
+            };
+            Kind kind;
+            // the number of the step, from 1, and the number of steps
+            std::size_t step;
+            std::size_t steps;
+            core::TimeStep<T> time_step;
+            // the number of nuclides that are not finite (NotFinite only)
+            int not_finite = 0;
+            // the description of the failure, for the user
+            std::string message;
+        };
+
+        template<typename T>
+        using failure_callback = std::function<FailureAction(const StepFailure<T>&)>;
+
         template<typename T>
         using solver_func = std::function<Eigen::VectorX<T>(const Eigen::SparseMatrix<T>&, const Eigen::VectorX<T>&, double)>;
 
@@ -27,7 +78,9 @@ namespace nis {
         // so every other nuclide stays exactly zero, and we can leave it out of the solve.
         template<typename T>
         std::vector<int> reachable_indices(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& n0){
-            assert(mat.rows() == n0.size());
+            if((mat.rows() != mat.cols()) || (mat.rows() != n0.size())){
+                throw std::invalid_argument("The matrix must be square, with the same size as the inventory.\n");
+            }
             // the daughters of a parent are in its row, so use row major storage
             const Eigen::SparseMatrix<T, Eigen::RowMajor> by_parent = mat;
             std::vector<char> reached(n0.size(), 0);
@@ -155,15 +208,32 @@ namespace nis {
             return step.flux.value() * T(1e-4) / spectrum_total;
         }
 
+        // the spectrum total of a model: the given value, else the total of model.spectrum (0 with no spectrum)
+        template<typename T>
+        T spectrum_total_of(const core::BasicModel<T>& model, std::optional<T> spectrum_total = std::nullopt){
+            if(spectrum_total.has_value()){
+                return spectrum_total.value();
+            }
+            if(model.spectrum == nullptr){
+                return T(0);
+            }
+            const auto& values = model.spectrum->y();
+            return std::accumulate(values.begin(), values.end(), T(0));
+        }
+
         // Solves each step of the model, each from the result of the step before.
         // The matrix of a step is decay_mat + reaction_mat * flux_scale(step, spectrum_total).
         // An empty reaction_mat (0 x 0) is no reactions, then all the steps are decay only.
+        // If a step fails (the solver throws, or gives nan or inf), on_failure decides what to do
+        // (see FailureAction). With no on_failure, nothing changes from before the callback: the exception
+        // of the solver goes to the caller as it is, and a result with nan or inf is used as it is.
         template<typename T>
         std::vector<core::ModelResult<T>> compute_steps(const core::BasicModel<T>& model,
                                                         const Eigen::SparseMatrix<T>& decay_mat,
                                                         const Eigen::SparseMatrix<T>& reaction_mat,
                                                         T spectrum_total,
-                                                        const solver_func<T>& solver){
+                                                        const solver_func<T>& solver,
+                                                        const failure_callback<T>& on_failure = nullptr){
             const bool has_reactions = reaction_mat.size() > 0;
             if(has_reactions && ((reaction_mat.rows() != decay_mat.rows()) || (reaction_mat.cols() != decay_mat.cols()))){
                 throw std::invalid_argument("The reaction and decay matrices must have the same size.\n");
@@ -172,15 +242,68 @@ namespace nis {
             std::vector<core::ModelResult<T>> results;
             // the inventory stays a vector between the steps, it is only made a map for the results
             Eigen::VectorX<T> n = io::helpers::vector_from_inventory<T>(model.nuclides);
-            for(const auto& step: time_steps(model)){
+            const auto steps = time_steps(model);
+            for(std::size_t i = 0; i < steps.size(); ++i){
+                const auto& step = steps[i];
+                StepFailure<T> failure{StepFailure<T>::Kind::SolverError, i + 1, steps.size(), step, 0, ""};
+                const auto describe = [&](){
+                    std::ostringstream ss;
+                    ss << "Step " << (i + 1) << " of " << steps.size() << " (dt " << step.dt << " s, flux ";
+                    if(step.flux.has_value()){
+                        ss << step.flux.value() << " n/m^2/s";
+                    }
+                    else{
+                        ss << "of the spectrum";
+                    }
+                    ss << ")";
+                    return ss.str();
+                };
+
                 const T scale = flux_scale(step, spectrum_total);
                 Eigen::VectorX<T> nt;
-                if(has_reactions && (scale > T(0))){
-                    const Eigen::SparseMatrix<T> mat = decay_mat + reaction_mat * scale;
-                    nt = solve_reachable<T>(mat, n, step.dt, solver);
+                try{
+                    if(has_reactions && (scale > T(0))){
+                        const Eigen::SparseMatrix<T> mat = decay_mat + reaction_mat * scale;
+                        nt = solve_reachable<T>(mat, n, step.dt, solver);
+                    }
+                    else{
+                        nt = solve_reachable<T>(decay_mat, n, step.dt, solver);
+                    }
                 }
-                else{
-                    nt = solve_reachable<T>(decay_mat, n, step.dt, solver);
+                catch(const std::exception& ex){
+                    if(!on_failure){
+                        throw;
+                    }
+                    failure.message = describe() + ": the solver failed: " + ex.what();
+                    if(on_failure(failure) == FailureAction::Stop){
+                        return results;
+                    }
+                    throw StepError(i + 1, failure.message);
+                }
+                // the solver can give nan or inf (e.g. an overflow), then the results are not correct
+                if(on_failure && !nt.allFinite()){
+                    failure.kind = StepFailure<T>::Kind::NotFinite;
+                    for(int k = 0; k < nt.size(); ++k){
+                        if(!std::isfinite(nt(k))){
+                            ++failure.not_finite;
+                        }
+                    }
+                    failure.message = describe() + ": the solver gave atoms that are not a number (nan or inf) for " +
+                                      std::to_string(failure.not_finite) + " nuclides. The flux or the time of the step may be too large.\n";
+                    const FailureAction a = on_failure(failure);
+                    if(a == FailureAction::Stop){
+                        return results;
+                    }
+                    if(a == FailureAction::Throw){
+                        throw StepError(i + 1, failure.message);
+                    }
+                    if(a == FailureAction::Continue){
+                        for(int k = 0; k < nt.size(); ++k){
+                            if(!std::isfinite(nt(k))){
+                                nt(k) = T(0);
+                            }
+                        }
+                    }
                 }
                 core::ModelResult<T> result;
                 result.nuclides = io::helpers::inventory_from_vector<T>(nt);

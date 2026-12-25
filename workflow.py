@@ -3,7 +3,7 @@
 NIS: get the data, process it and compare the benchmark results.
 
 Commands:
-    setup        get the C++ dependencies, build NIS (CMake) and pynis (uv)
+    setup        get the C++ dependencies, build NIS (CMake) and nispy (uv)
     data         get the decay data, and make the reaction data of each library (NJOY and PREPRO: hours)
     bench        run the benchmark for each reaction library, all with the same decay data
     compare      the C/E statistics of all the runs next to each other, and a summary plot of each benchmark
@@ -39,7 +39,6 @@ sys.path.insert(0, str(ROOT / "processing"))
 from nisdata import ui  # noqa: E402
 
 PROCESS = [sys.executable, "processing/process.py"]
-NJOY = ROOT / "processing" / "tools" / "bin" / "rustjoy"
 NIS_CACHE = ROOT / "build" / "bin" / "nis_cache"
 ENDFTK = ROOT / "dependencies" / "ENDFtk"
 
@@ -117,7 +116,7 @@ def add_build(plan: Plan) -> None:
 
 def add_setup(plan: Plan) -> None:
     add_build(plan)
-    plan.add("build pynis (uv sync)", lambda steps, name: steps.run(name, _uv() + ["sync"], cwd=ROOT))
+    plan.add("build nispy (uv sync)", lambda steps, name: steps.run(name, _uv() + ["sync"], cwd=ROOT))
 
 
 def _process(*arguments) -> list:
@@ -132,12 +131,6 @@ def _run_options(args) -> list:
     return options
 
 
-def add_tools(plan: Plan) -> None:
-    if not NJOY.is_file():
-        plan.add("build rustjoy and PREPRO", lambda steps, name: steps.run(
-            name, _process("tools", "-j", plan.args.jobs), cwd=ROOT))
-
-
 def add_decay(plan: Plan, library: str) -> None:
     # process.py does nothing if the file is there, so it is called each time
     plan.add(f"data/{library}.dec", lambda steps, name: steps.run(name, _process("decay", library), cwd=ROOT,
@@ -150,7 +143,6 @@ def add_yields(plan: Plan, library: str) -> None:
 
 
 def add_reactions(plan: Plan, library: str) -> None:
-    add_tools(plan)
     if library.startswith("tendl"):
         command = _process("tendl", "--year", library[len("tendl"):], *_run_options(plan.args))
     else:
@@ -249,7 +241,6 @@ def add_compare(plan: Plan) -> None:
 
 
 def add_test_data(plan: Plan) -> None:
-    add_tools(plan)
     plan.add("the test data (process.py bootstrap)", lambda steps, name: steps.run(
         name, _process("bootstrap", *_run_options(plan.args)), cwd=ROOT, live=False))
 
@@ -275,7 +266,7 @@ def cmd_clean(args) -> int:
 
 
 COMMANDS = {
-    "setup": (add_setup, "get the C++ dependencies, build NIS (CMake) and pynis (uv)"),
+    "setup": (add_setup, "get the C++ dependencies, build NIS (CMake) and nispy (uv)"),
     "data": (add_data, "get the decay data, and make the reaction data of each library (hours the first time)"),
     "bench": (add_runs, "run the benchmark for each reaction library (a run is done again only if its data changes)"),
     "compare": (add_compare, "the statistics and the summary plots of the runs (runs bench first)"),

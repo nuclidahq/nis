@@ -1,8 +1,183 @@
 # NIS
 
+**Nuclear Inventory Simulator.** NIS calculates how the nuclides in a material change with radioactive decay,
+neutron irradiation and fission. It gives the atoms, the activity (Bq) and the decay heat (W) of each nuclide
+after each time step.
 
-Nuclear Inventory Simulator
+**Documentation:** [nispy.readthedocs.io](https://nispy.readthedocs.io)
 
+![The fission products of U-235 on the chart of the nuclides, from 1 second to 1000 years](docs/images/fission_burst_chart.gif)
+
+## Install
+
+```bash
+pip install nispy
+```
+
+```python
+import nispy as nis
+```
+
+There are wheels for Linux, macOS and Windows, for Python 3.12 and later.
+The command-line program `nis` is on the [releases page](https://github.com/nuclidahq/nis/releases).
+
+## Get the nuclear data
+
+The nuclear data is not in the package. Download it in Python:
+
+```python
+files = nis.data.download("jeff4")    # the JEFF-4.0 decay data, fission yields and neutron cross sections
+files = nis.data.download("jeff4", parts=["decay", "nfy"])    # only some of the files
+```
+
+The files come from the [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1) of NIS,
+ready to use. They go into `~/.cache/nis` (or the folder in `NIS_DATA`), and the next call uses them again.
+The other libraries are `jeff311`, `endfbvii1` and `endfbviii0`. To make the files yourself from the files of the
+NEA and the NNDC, see [Nuclear data](#nuclear-data).
+
+### What is in the data release
+
+| Library | `"decay"` | `"nfy"`, `"sfy"` | `"reactions"` | Source and licence |
+|---|---|---|---|---|
+| `jeff4` (JEFF-4.0) | yes | yes | yes, 1102 groups at 293.6 K | OECD NEA Data Bank, CC-BY-4.0 |
+| `jeff311` (JEFF-3.1.1) | yes | yes | no | OECD NEA Data Bank, CC-BY-4.0 |
+| `endfbvii1` (ENDF/B-VII.1), `endfbviii0` (ENDF/B-VIII.0) | yes | no | no | NNDC, public |
+
+The files are made from the original libraries with [processing/process.py](processing/process.py). The cross
+sections are processed with [rustjoy](https://github.com/nuclidahq/rustjoy), the Rust port of NJOY2016 and PREPRO.
+If you use the data, cite the original library, for example JEFF-4.0 of the OECD NEA. How the files are made, and
+what was changed, is in the text of the release ([processing/data_release.md](processing/data_release.md)).
+
+## Example: irradiate a material
+
+Irradiate 1 kg of natural tungsten with 14 MeV neutrons for 1 year, then let it cool:
+
+```python
+import nispy as nis
+
+tungsten = nis.Material("W", mass="1 kg")          # natural tungsten (CIAAW isotopic composition)
+result = nis.irradiate(tungsten, spectrum="14 MeV", flux=1e14, time="1 y",
+                       cooling=["1 h", "1 d", "30 d", "1 y"])
+print(result)
+result.top(5, at="1 y")                            # the nuclides with the most activity after 1 year
+```
+
+```
+W (1000 g), 14 MeV at 1e+14 n/cm²/s for 1 y, JEFF-4.0
+  time                      activity (Bq)     heat (W)  main nuclide (activity)
+  end of irradiation           4.7696e+14   1.0733e+01  W185 (38 %)
+  1 h                          3.4596e+14   5.3831e+00  W185 (53 %)
+  1 d                          3.4255e+14   5.2605e+00  W185 (53 %)
+  30 d                         2.7494e+14   4.1009e+00  W185 (50 %)
+  1 y                          2.6416e+13   3.1271e-01  W181 (75 %)
+```
+
+The first run downloads the JEFF-4.0 data. The flux is in n/cm²/s, and the times are text (`"30 min"`, `"1 y"`)
+or seconds.
+
+- A material: `nis.Material("W", mass="1 kg")`, `nis.Material({"Fe": 0.7, "Cr": 0.18, "Ni": 0.12}, mass="1 kg")`
+  (mass fractions; `fractions="atom"` for atom fractions), or the atoms: `nis.Material(atoms={"Co59": 1e20})`.
+- A spectrum: `"14 MeV"` (or any energy), `"dt"`, `"dd"`, `"thermal"`, `"fission"`, or
+  `nis.spectrum(bounds, values)` with the group bounds in eV.
+- More steps: `nis.irradiate(material, spectrum="dt", schedule=nis.Schedule().irradiate("1 y", flux=1e14)
+  .cool("1 d").irradiate("1 w", flux=5e13).cool("1 y"))`.
+- The results: `result.activity` and `result.heat` (NumPy arrays), `result.at("1 d").by_nuclide("heat")`,
+  `result.to_pandas()`, `result.plot()`.
+- Sensitivities: `s = nis.sensitivity(tungsten, by="heat", spectrum="14 MeV", flux=1e14, time="1 y", cooling="30 d")`
+  gives the sensitivity of the heat to all the cross sections, half-lives, start atoms, the flux and the times
+  together (one forward and one backward calculation): `s.reactions(10)`, `s.half_lives(10)`, `s.flux`.
+
+## The nuclear data in Python
+
+```python
+lib = nis.Library("jeff4")
+lib.nuclide("Co60")                     # Co60: half-life 5.271 y, β- 100 % -> Ni60
+lib.decay_chain("U238", min_branching=0.01)
+lib.reactions("Fe56")                   # all the neutron reactions of Fe56
+lib.reaction("Fe56", "n,p").average("14 MeV")    # the cross section in barns, averaged over a spectrum
+```
+
+```
+U238 (4.468e+09 y)
+└── α 100 % -> Th234 (24.1 d)
+    └── β- 100 % -> Pa234m (1.159 min)
+        └── β- 99.85 % -> U234 (2.457e+05 y)
+            └── α 100 % -> Th230 (7.54e+04 y)
+                └── ...
+```
+
+A library can take each part from a different library or file:
+`nis.Library(decay="endfbviii0", reactions="jeff4")`, `nis.Library(decay="my.dec", reactions="my.reac")`.
+
+### Change the data, and compare
+
+A change is made in a copy of the library, so the other calculations keep the original data:
+
+```python
+higher = lib.copy("W182(n,2n) +10 %")
+higher.reaction("W182", "n,2n").scale(1.1)          # or .values = [...], or .remove()
+higher.nuclide("W181").half_life = "130 d"
+higher.add_reaction("W184", "n,t", bounds, values)   # a new reaction: bounds in eV, values in b
+
+comparison = nis.compare(tungsten, {"JEFF-4.0": lib, "changed": higher}, spectrum="14 MeV", flux=1e14,
+                         time="1 y", cooling=["1 d", "1 y"])
+print(comparison)                                    # the activity and the heat, with the ratios
+comparison.top(5, at="1 y")                          # the nuclides, with the ratios
+```
+
+The same with other libraries: `nis.compare(material, ["jeff4", nis.Library(decay="endfbviii0",
+reactions="jeff4")], ...)`. The full script: [examples/python/tungsten_14mev.py](examples/python/tungsten_14mev.py).
+
+## Example: a decay chain with the core functions
+
+The core functions (`nis.core`) give more control. Start with 1000 Bq of Rn-222 and calculate its daughters
+for 4 hours:
+
+```python
+import nispy as nis
+
+core = nis.core
+files = nis.data.download("jeff4", parts=["decay"])
+decay_data = core.decay_data_from_file(files["decay"])
+decay_mat = core.decay_mat(decay_data)
+
+rn222 = decay_data[nis.zai.get_from_name("Rn222")]
+model = core.BasicModel()
+model.nuclides = {"Rn222": 1000.0/rn222.decay_constant}     # atoms
+model.steps = [core.TimeStep(120.0) for _ in range(120)]     # 120 steps of 2 minutes
+results = core.compute_steps(model, decay_mat)
+
+print(results[-1].nuclides["Pb214"])                          # atoms of Pb214 after 4 hours
+```
+
+![The activity of Rn-222 and its daughters](docs/images/radon_chain.png)
+
+The full script with the plot: [examples/python/radon_chain.py](examples/python/radon_chain.py).
+
+## Example: fission products
+
+Start with the fission products of 10<sup>20</sup> fissions of U-235, then let them decay for 1000 years.
+NIS follows almost 1000 nuclides. Their decay heat agrees with the Way-Wigner approximation:
+
+![The decay heat of the U-235 fission products](docs/images/fission_burst_heat.png)
+
+The animation at the top of this page comes from the same calculation.
+The script: [examples/python/fission_burst.py](examples/python/fission_burst.py).
+
+## More
+
+- The documentation has [short examples](docs/examples.md) and a guide to the simple API:
+  [calculations](docs/guide/calculations.md), [nuclear data](docs/guide/library.md) and
+  [changes and comparisons](docs/guide/what-if.md).
+- [examples/python/tungsten_14mev.py](examples/python/tungsten_14mev.py) and
+  [examples/python/api_plots.py](examples/python/api_plots.py): the simple API, with plots.
+- [examples/python/tritium_decay.py](examples/python/tritium_decay.py): decay data made by hand, no data files.
+- [Neutron activation](#example) and [fission yields](#fission-yields) with the `nis` program.
+- [Change the nuclear data with the core functions](#change-the-nuclear-data-python-api), and solve irradiation and
+  cooling steps.
+- [Benchmarks](#benchmarks) against measurements.
+
+# For developers
 
 ## Dependencies
 
@@ -32,11 +207,11 @@ make -j4
 
 ### python bindings
 
-There are 2 ways to build the python module `pynis`. Use only one of them.
+There are 2 ways to build the python module `nispy`. Use only one of them.
 
 #### Way 1: uv (recommended)
 
-[uv](https://docs.astral.sh/uv/) builds `pynis` and installs it, with numpy, scipy, pytest and matplotlib,
+[uv](https://docs.astral.sh/uv/) builds `nispy` and installs it, with numpy, scipy, pytest and matplotlib,
 into the folder `.venv` of this project. You do not run CMake, and you do not set `PYTHONPATH`.
 
 1. Build and install (run it again after each change to the C++ code):
@@ -45,14 +220,14 @@ into the folder `.venv` of this project. You do not run CMake, and you do not se
     uv sync
     ```
 
-    `uv sync` builds `pynis` again when a file in `src/` (`.cpp`, `.hpp`, `CMakeLists.txt`) changes, or `pyproject.toml`.
-    To make it build again in all cases: `uv sync --reinstall-package pynis`.
+    `uv sync` builds `nispy` again when a file in `src/` (`.cpp`, `.hpp`, `CMakeLists.txt`) changes, or `pyproject.toml`.
+    To make it build again in all cases: `uv sync --reinstall-package nispy`.
     `uv sync` does not build the `nis` program (`build/bin/nis`) or the C++ tests. For them, use CMake (Way 2).
 
 2. Run python with `uv run`:
 
     ```bash
-    uv run python                                   # a python shell, "import pynis" works
+    uv run python                                   # a python shell, "import nispy" works
     uv run pytest src/tests/python/testsuite.py     # the tests
     # a script, for example the benchmarks (see "Benchmarks" below)
     uv run python scripts/bench.py run fns \
@@ -63,18 +238,18 @@ into the folder `.venv` of this project. You do not run CMake, and you do not se
 
     ```bash
     source .venv/bin/activate
-    python -c "import pynis"
+    python -c "import nispy"
     ```
 
-**Important:** `pynis` is only in `.venv`. If you type `python3` without `uv run` and without activating `.venv`,
-you get your system python, and `import pynis` gives `ModuleNotFoundError`.
+**Important:** `nispy` is only in `.venv`. If you type `python3` without `uv run` and without activating `.venv`,
+you get your system python, and `import nispy` gives `ModuleNotFoundError`.
 
 **Python version:** uv uses the version in [.python-version](.python-version) (3.14). It downloads that version
 if you do not have it. Your system python does not change. To use another version:
 
 ```bash
 uv python pin 3.13     # writes 3.13 to .python-version
-uv sync                # makes .venv again, and builds pynis for 3.13
+uv sync                # makes .venv again, and builds nispy for 3.13
 ```
 
 If numpy or pytest fail to import (for example "unknown slot ID" or "name 'frozendict' is not defined"),
@@ -107,7 +282,7 @@ The module is then in `build/bin/python3`. Add that folder to `PYTHONPATH`, and 
 
 ```bash
 export PYTHONPATH=$PWD/bin/python3
-python3 -c "import pynis"
+python3 -c "import nispy"
 ```
 
 `-DBUILD_TOOLS=OFF` builds only the library and the python module, not the `nis` programs.
@@ -119,7 +294,7 @@ python3 -c "import pynis"
 benchmark for each library and compare the results. It needs only Python 3.9 or newer (and the build tools).
 
 ```bash
-python3 workflow.py setup      # the C++ dependencies, NIS (CMake) and pynis (uv)
+python3 workflow.py setup      # the C++ dependencies, NIS (CMake) and nispy (uv)
 python3 workflow.py data       # the decay data, and the reaction data of each library (NJOY and PREPRO: hours the first time)
 python3 workflow.py bench      # run the FNS benchmark for each reaction library, all with the same decay data
 python3 workflow.py compare    # results/fns-stats.txt and results/fns-summary.png
@@ -156,13 +331,18 @@ all the output, line by line. `NO_COLOR=1` stops the colours.
 
 ## Nuclear data
 
-The nuclear data is not in git. [processing/process.py](processing/process.py) downloads it from the
+The nuclear data is not in git. The quickest way to get it is `nispy.data.download`, see
+[Get the nuclear data](#get-the-nuclear-data): it gets the files of the
+[nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1), which the workflow
+[data.yml](.github/workflows/data.yml) makes with `processing/process.py`.
+
+To make the files yourself: [processing/process.py](processing/process.py) downloads them from the
 NEA data bank (data.oecd-nea.org) and the NNDC (www.nndc.bnl.gov), checks the MD5 of each file, and writes the
 NIS data files into `data/`. It needs only Python 3.9 or newer (no other packages).
 
 ```bash
 python3 processing/process.py bootstrap --no-reactions   # the decay data and the fission yields, a few minutes
-python3 processing/process.py bootstrap                  # and data/jeff4.reac too, some hours (NJOY and PREPRO)
+python3 processing/process.py bootstrap                  # and data/jeff4.reac too, about 10 minutes on 4 cores
 ```
 
 `bootstrap` gets the files that the tests and the examples use:
@@ -172,10 +352,10 @@ python3 processing/process.py bootstrap                  # and data/jeff4.reac t
 | `data/jeff311.dec` | JEFF-3.1.1 decay data | NEA |
 | `data/endfbvii1.dec` | ENDF/B-VII.1 decay data | NNDC |
 | `data/jeff311.nfy`, `data/jeff311.sfy` | JEFF-3.1.1 neutron induced and spontaneous fission yields | NEA |
-| `data/jeff4.reac` | JEFF-4.0 neutron cross sections in 1102 groups, made from the raw ENDF files with NJOY and PREPRO | NEA |
+| `data/jeff4.reac` | JEFF-4.0 neutron cross sections in 1102 groups, made from the raw ENDF files with rustjoy (NJOY and PREPRO) | NEA |
 
-`bootstrap` builds rustjoy (NJOY) and PREPRO first if they are not there (it needs git, cargo and gfortran, see
-[processing/README.md](processing/README.md)). A file that is already in `data/` is not made again (`--force` makes it again).
+For `data/jeff4.reac`, install rustjoy (NJOY and PREPRO) first: `pip install 'rustjoy>=0.7,<0.8'` (Python 3.10 or
+newer, see [processing/README.md](processing/README.md)). A file that is already in `data/` is not made again (`--force` makes it again).
 
 You can get other libraries too:
 
@@ -195,11 +375,13 @@ python3 processing/process.py tendl --year 2025        # data/tendl2025.reac
 | `endfbviii0` (ENDF/B-VIII.0) | yes | | |
 | TENDL (`tendl` command) | | | yes |
 
-The reaction data files have the version of the processing in their first line (`nisdata 3`). A file or a
-processed folder (`processing/out/<library>`) of an older version is made again. Version 3 adds the products of
-MT=5 (n,anything), which the files of version 1 do not have (version 2 had an error in them, and is never used).
-For TENDL, MT=5 starts at 30 MeV, so a version 1 file gives the same results for a spectrum below 30 MeV (FNS):
-`--allow-old` (of `process.py` and of `workflow.py`) uses it as it is. For JEFF-4.0, MT=5 starts lower (Mn55: 0.6 MeV).
+The reaction data files have the version of the processing in their first line (`nisdata 4`). A file or a
+processed folder (`processing/out/<library>`) of an older version is made again. Version 4 corrects the SIXPAK input:
+before, SIXPAK processed no MF6 data, so the files of versions 1 to 3 have no isomer production (MF9) from MF6 data.
+Version 3 added the products of MT=5 (n,anything) (version 2 had an error in them). The files of versions 2 and 3
+are never used. A file of version 1 (no version in its first line) has neither. `--allow-old` (of `process.py` and
+of `workflow.py`) uses such a file as it is, but its isomer results are wrong for all nuclides that have MF6 data.
+(For TENDL, MT=5 starts at 30 MeV; for JEFF-4.0 it starts lower, Mn55: 0.6 MeV.)
 `tendl` uses the unpacked folder `processing/raw/TENDL-<year>-n/` if the archive is not there (no new download).
 
 Some files need small changes before ENDFtk can read them. The program makes them, and they do not change the data that NIS uses:
@@ -239,7 +421,7 @@ To make it from the raw ENDF files of a library (for example the latest TENDL), 
 cores, see [processing/README.md](processing/README.md):
 
 ```bash
-python3 processing/process.py tools                   # build rustjoy (NJOY) and PREPRO
+pip install 'rustjoy>=0.7,<0.8'                       # NJOY and PREPRO
 python3 processing/process.py tendl --year 2025       # data/tendl2025.reac and data/tendl2025.nisreac
 ```
 
@@ -275,6 +457,64 @@ With more than one step, the output gives the nuclides, activity and decay heat 
 `step <n>` line with the time since the start and the flux.
 
 Note, you need the nuclear data in `data/` first (see [Nuclear data](#nuclear-data)).
+
+### JSON input, and checks before a run
+
+`nis` also reads an input in JSON, the same format as the input of the server. So you can run the input of a
+server run offline. NIS finds the format from the file: JSON starts with `{`.
+
+```json
+{
+  "nuclides": {"Co59": 1e22},
+  "steps": [{"dt": 3600, "flux": 1e14}, {"dt": 60, "flux": 0}],
+  "spectrum": {"energies": [1e-5, 1, 2e7], "values": [0.5, 2.5]},
+  "threshold": 1e10
+}
+```
+
+The units are the same as in the text format. `spectrum` and `threshold` are optional. A step with no `flux` uses
+the spectrum as it is given. `-t` wins over the `threshold` of the file.
+
+```bash
+./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i run.json
+```
+
+`nis` can check the input before a run: `--check` only checks it (no run, no data needed), and `--validate` checks it,
+then runs if it has no error. These write each warning and each error to stderr. By default, `nis` does not check the
+input, so a run is the same as before.
+
+- An **error** stops the run (exit code 2). For example: an unknown nuclide, negative atoms, a `dt` of 0 or less,
+  a flux with no spectrum, spectrum energies that do not go up, or more or fewer spectrum values than groups.
+- A **warning** does not stop the run. For example: a step flux above 1e19 n/m^2/s (1e15 n/cm^2/s). Check the units:
+  the step flux is in n/m^2/s, the spectrum in n/cm^2/s. `--high-flux` changes the limit, and `--strict` stops the run for a warning too.
+
+Other options:
+
+```bash
+./build/bin/nis -i run.json --check                    # only check the input, no run and no data needed
+./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i run.json --validate   # check, then run
+./build/bin/nis -i run.json --write-input run.inp      # change JSON to the text format (or .json for text to JSON)
+```
+
+If a step fails (the solver fails, or gives atoms that are nan or inf), the message gives the number of the step,
+its `dt` and its flux. `--on-failure` decides what to do:
+
+- `keep` (the default, as before this option): a solver error stops the run, and a result with nan or inf is used as it is.
+- `error`: stop with the error, no output (exit code 1).
+- `stop`: the output of the steps before the failed step, then the error (exit code 1).
+- `continue`: set the atoms that are nan or inf to 0, give a warning, and go on. If the solver fails, it is the same as `stop`.
+
+In Python, `nis.core.model_from_json`, `nis.core.model_to_json` and `nis.core.check_input` do the same.
+
+`nis.core.read_input_file(filename)` gives `(model, threshold)` from a text or JSON input file, and
+`nis.core.write_input_file(model, filename, threshold=None)` writes one (JSON if the name ends in `.json`).
+`model_from_text` and `model_to_text` do the same for the text format. They use the same code as the `nis`
+program, so a case made in Python runs with `nis -i`, and the results are the same
+(see `src/tests/python/paritytests.py`).
+`compute_steps(..., on_failure=f)` calls `f(failure)` when a step fails. `failure` is a `StepFailure` (`kind`,
+`step`, `steps`, `time_step`, `not_finite`, `message`), and `f` gives a `FailureAction`: `Throw` (a `RuntimeError`),
+`Stop` (the results of the steps before), `Continue` (set the nan and inf atoms to 0) or `Keep` (use the result as it
+is). With no `on_failure`, nothing changes: the error of the solver is raised as it is, and nan or inf is used as it is.
 
 ### Fission yields
 
@@ -320,7 +560,7 @@ by hand, and then make the matrices from it:
 | Fission yields | `FissionYieldData`: a dict of `FissionYields` by parent ZAI | `fission_yields_from_file` | (given to the two functions above) |
 
 ```python
-import pynis as nis
+import nispy as nis
 core = nis.core
 co60 = nis.zai.get_from_name("Co60")
 
@@ -363,6 +603,9 @@ Notes:
 - A half-life of infinity (or 0) is stable. `DecayNuclide.decay_constant` can be read and set too.
 - NIS does not check the branching ratios. `DecayNuclide.total_branching_ratio` gives their sum.
 - Only nuclides in `nis.data.ALL_ZAIS()` are in the matrices. A product that is not tracked goes to the sink.
+- In the results, the atoms in the sink have the name `SINK`.
+- `compute_steps` and `compute_inventory` give a Python warning for a nuclide name that NIS does not know (for example
+  `U-235`), as its atoms are not used.
 
 To solve irradiation and cooling steps, use `compute_steps`. Each step starts from the result of the step before,
 and it gives one result for each step. The flux of a step is in n/m^2/s, like in the input files:
@@ -379,6 +622,59 @@ results = core.compute_steps(model, decay_mat, reaction_mat)   # no reaction_mat
 
 The flux of a step scales the reaction matrix by `flux_scale(step, spectrum_total)`. By default, `spectrum_total` is the total of
 `model.spectrum`. You can also give `spectrum_total` and `solver` (default `solver_cram48`).
+
+### Gradients (adjoint method)
+
+For the simple API, `nis.sensitivity` does this for you and gives the values in % per % (see the
+[sensitivity guide](docs/guide/what-if.md)). The core functions below are for other results and for optimisation.
+
+`compute_model_gradient` solves the same steps, and gives the gradient of one result `J = weights . n(end)`
+with respect to all the inputs. It uses one forward and one adjoint solve for each step, so the cost does not
+depend on the number of inputs. The inputs are the atoms at the start, the length and the flux of each step,
+the flux in each group of the spectrum, each cross section value and the decay matrix entries.
+Choose the weights for your result: `vector_from_inventory({"Au197": 1.0})` gives the atoms of Au197.
+Decay constant times decay energy gives the decay heat.
+
+```python
+weights = core.vector_from_inventory({"Au197": 1.0})
+g = core.compute_model_gradient(model, decay_mat, reaction_data, weights, fission_yields=None)
+g.steps.value          # J
+g.steps.d_n0           # dJ/d(atoms at the start), for each nuclide
+g.steps.d_flux         # dJ/d(flux) of each step (n/m^2/s), cooling steps too
+g.steps.d_dt           # dJ/d(length) of each step (s)
+g.d_spectrum           # dJ/d(flux) of each group of model.spectrum
+g.d_xs_values[i]       # dJ/d(values) of reaction_data[i], in 1/barn
+```
+
+- The gradient is of the CRAM48 result itself, so it agrees with a finite difference to the rounding error.
+- A step with a flux normalises the spectrum, so only its shape matters: `g.d_spectrum` includes that.
+- `compute_steps_gradient` (with a reaction matrix) and `solver_cram48_gradient` (one solve) are the lower levels.
+- `reachable_only=True` solves only the nuclides that are needed: those that the start can reach, and their
+  daughters in all the matrix entries. The results are the same, and it is much faster for a full library. Only
+  `d_n0` of a nuclide that is left out is then 0.
+- C++: [src/nis/cram_adjoint.hpp](src/nis/cram_adjoint.hpp) (one solve), [src/nis/steps_gradient.hpp](src/nis/steps_gradient.hpp)
+  (the steps), [src/nis/gradient.hpp](src/nis/gradient.hpp) (the model) and
+  [src/nis/data/reaction_gradient.cpp](src/nis/data/reaction_gradient.cpp) (the reaction matrix).
+- Other solvers: only the solve of one step and its gradient depend on the solver. A new solver gives these with a
+  small type, a template argument of `compute_steps_gradient` and `compute_model_gradient` (the interface is in
+  [src/nis/step_adjoint.hpp](src/nis/step_adjoint.hpp); CRAM48 is the default). In C++ the steps and the chain rule
+  to the nuclear data then work with it, with no change. The Python functions (and `nis.sensitivity`) use CRAM48:
+  a new solver needs a binding, or an option to choose it, there.
+
+Example: [examples/python/gold.py](examples/python/gold.py) finds the neutron spectrum that makes the most stable
+gold (Au197) from 1 kg of natural mercury, with an optimiser and `g.d_spectrum`. Then it gives the sensitivity
+of the gold to each cross section. It downloads the JEFF-4.0 data (`nis.data.download`) and uses the cross sections of the
+Hg, Au and Pt isotopes. With 1e18 n/m²/s for 30 days and 30 days of cooling, the result is:
+
+| Spectrum | Au197 (mg) |
+| --- | --- |
+| Thermal (Maxwellian) | 747 |
+| Fission (Watt) | 0.27 |
+| D-T 14 MeV | 63 |
+| Optimised (79 % at 14–20 MeV, 21 % at 3e-5–1e-4 eV) | 1380 |
+
+The optimiser needs 44 model runs (14 s). The optimised spectrum uses both routes: Hg196 (n,γ) with slow neutrons and
+Hg198 (n,2n) with fast neutrons, and it keeps Au197 (n,γ) low.
 
 For a full example that needs no data files, see [examples/python/tritium_decay.py](examples/python/tritium_decay.py).
 It makes the H3 decay data by hand, then gives the inventory, activity and decay heat for 5 half-lives:
@@ -419,7 +715,7 @@ There are two methods. Use both, because each one shows something that the other
   standard deviation, so you can see if there are enough samples. The standard error is for independent samples:
   for Latin hypercube samples it is an upper limit, and for Sobol samples it does not apply (compare runs with
   other seeds). With no seed, each run uses a random seed, so each run has other samples. The output gives the
-  seed (`seed` after `samples` in the `nis` output, `result.seed` in pynis): give it to repeat a run exactly.
+  seed (`seed` after `samples` in the `nis` output, `result.seed` in nispy): give it to repeat a run exactly.
 
 If the two methods do not agree, the result is not linear in the data. Then use the Monte Carlo result.
 
@@ -428,17 +724,17 @@ positive semi-definite, a correlation larger than 1, or the same pair of reactio
 not used (for example the uncertainty of a reaction that is not in the reaction data) gives a warning: the program
 writes it to stderr, and in Python it is in `result.warnings`.
 
-**The `nis` program.** By default, `nis` uses the linear method, because it is much quicker than Monte Carlo.
-The time of the linear method increases with the number of uncertain parameters: with only decay data, it is about
-the same time as the values only, but with fission yields there are thousands of parameters, and it can take some
-seconds (i.e. for Cf252 and U235 with spontaneous fission yields there are 3611 parameters, and with 4 cores the
-linear method takes about 8 times the time of the values only). To get the values only, use `method none`.
+**The `nis` program.** `nis` gives the uncertainties only for a deck with an `uncertainty` section. A deck with no
+section gives the values only, the same output as before. In a section, the linear method is the default, because it
+is much quicker than Monte Carlo. The time of the linear method increases with the number of uncertain parameters:
+with only decay data, it is about the same time as the values only, but with fission yields there are thousands of
+parameters, and it can take some seconds (i.e. for Cf252 and U235 with spontaneous fission yields there are 3611
+parameters, and with 4 cores the linear method takes about 8 times the time of the values only). `method none` gives
+the values only.
 
-The output with uncertainties is not the same as before: it starts with an `uncertainty` section (the method and
-the number of parameters), and each value has its standard deviation after it. A program that reads the output of
-`nis` must allow for this, or the deck must have `method none`. If a deck has no `uncertainty` section and the
-uncertainty can not be found because data is not correct, `nis` gives a warning and the values only, as before.
-With an `uncertainty` section, that is an error. Other errors of the uncertainty propagation always stop `nis`.
+The output with uncertainties is not the same as the values only: it starts with an `uncertainty` section (the method
+and the number of parameters), and each value has its standard deviation after it. An error in the data or in the
+section stops `nis` (exit code 2 for an error in the input). `--on-failure` is not used for the uncertainty run.
 
 The uncertainty settings are in the input deck, in an `uncertainty` section. All the settings are optional:
 
@@ -493,10 +789,10 @@ has no ERRORR yet. Give them in one of these ways:
   reactions of a nuclide. This is the format of ERRORR (MF=33, MF=40). NIS collapses it with the spectrum and the
   cross section, so the covariance groups can be coarser than the 1102 groups of the cross sections.
 
-In Python (`pynis.uncertainty`):
+In Python (`nispy.uncertainty`):
 
 ```python
-import pynis as nis
+import nispy as nis
 core, unc = nis.core, nis.uncertainty
 co59 = nis.zai.get_from_name("Co59")
 
@@ -567,7 +863,7 @@ The tests:
 | File | What it tests | Needs |
 |---|---|---|
 | [scripttests.py](src/tests/python/scripttests.py) | the benchmark format and tools: read and check case files, the decks are made from the case files, units, results files, statistics, the `bench.py` commands, when the reaction cache is made again | nothing |
-| [processingtests.py](src/tests/python/processingtests.py) | the data processing: ENDF headers, the NJOY and PREPRO inputs, joining files; with NJOY and PREPRO, two nuclides through all the steps and read by NIS | NJOY and PREPRO (`processing/process.py tools`) for some tests |
+| [processingtests.py](src/tests/python/processingtests.py) | the data processing: ENDF headers, the NJOY and PREPRO inputs, joining files; with NJOY and PREPRO, two nuclides through all the steps and read by NIS | rustjoy and the NJOY2016 test files (`processing/process.py testfiles`) for some tests |
 | [integrationtests.py](src/tests/python/integrationtests.py) | decay with JEFF-3.1.1 and ENDF/B-VII.1 | decay data |
 | [solvertests.py](src/tests/python/solvertests.py) | CRAM48 against a 60 digit matrix exponential (mpmath) for random decay matrices, with and without loops | nothing (mpmath, a dev dependency) |
 | [datatests.py](src/tests/python/datatests.py) | the decay matrix and decay energies of JEFF-3.1.1 and ENDF/B-VII.1: signs, branching ratios, mass number, known half-lives, isomers, alpha and proton emission, the two libraries against each other | decay data |
@@ -580,6 +876,7 @@ The tests:
 | [fissionheattests.py](src/tests/python/fissionheattests.py) | the fission decay heat benchmark: the 44 cases load, the reference has all of them; regression against [nis_reference.csv](benchmarks/fission_decay_heat/results/nis_reference.csv) and C/E limits | the regression: decay data and the yield files |
 | [uncertaintytests.py](src/tests/python/uncertaintytests.py) | the uncertainties: read from ENDF, linear against the exact answer and against a 60 digit matrix exponential (mpmath), correlated reactions and group covariances, Monte Carlo against the exact lognormal moments, the same derivatives in both methods for each type of parameter, both methods agree, the `nis` program and the benchmark engines | nothing (mpmath, the `nis` program for one test) |
 | [nisprogramtests.py](src/tests/python/nisprogramtests.py) (slow) | the `nis` program: 3 FNS decks give the same as the reference, decay only steps, errors for bad input | decay and reaction data, the `nis` program |
+| [gradienttests.py](src/tests/python/gradienttests.py) | the gradients (one CRAM48 solve, the steps, the spectrum, the cross sections, the flux and the step length) against finite differences, and the gold example (gradient and optimiser) | nothing |
 
 "Decay data", "reaction data" and "the yield files" are the files in `data/` from
 `python3 processing/process.py bootstrap` (see [Nuclear data](#nuclear-data)). A test that needs a file that is not there
@@ -600,10 +897,10 @@ uv run python scripts/bench.py run fns --decay-data data/jeff311.dec --reaction-
 and on each pull request:
 
 - it builds NIS and runs the C++ tests, on Linux and macOS,
-- it builds `pynis` with uv, gets the decay data and the fission yields (`bootstrap --no-reactions`, cached),
+- it builds `nispy` with uv, gets the decay data and the fission yields (`bootstrap --no-reactions`, cached),
   and runs the fast Python tests, on Linux.
 
-CI does not make the reaction data (it takes hours), so the tests that need it are skipped there.
+CI does not make the reaction data (about 10 minutes), so the tests that need it are skipped there.
 Run them on your machine before you push a change to the physics.
 
 ### Releases
@@ -613,8 +910,15 @@ The tag must match `.VERSION`. The release has:
 
 - the programs `nis`, `nis_cache` and `input_writer`, for Linux (x86_64, aarch64), Windows (x86_64)
   and macOS (arm64, x86_64),
-- the `pynis` wheels for CPython 3.12 to 3.15 on the same platforms (see `[tool.cibuildwheel]` in `pyproject.toml`),
+- the `nispy` wheels for CPython 3.12 to 3.15 on the same platforms (see `[tool.cibuildwheel]` in `pyproject.toml`),
 - `SHA256SUMS.txt`.
+
+The same wheels go to PyPI, as the package `nispy`:
+
+```bash
+pip install nispy
+python -c "import nispy"
+```
 
 To make a release, change `.VERSION`, merge to `main`, then tag `main`:
 
@@ -624,6 +928,18 @@ git push origin v1.0.0
 ```
 
 To check the builds without a release, run the workflow by hand (Actions, release, Run workflow).
+
+### Nuclear data releases
+
+[.github/workflows/data.yml](.github/workflows/data.yml) makes the nuclear data release that
+`nispy.data.download` uses: the `.dec`, `.nfy`, `.sfy` and `jeff4.reac` files, compressed with xz, and
+`SHA256SUMS`. The credit and the licences are in [processing/data_release.md](processing/data_release.md), the
+text of the release. Run the workflow by hand (Actions, data, Run workflow) with the tag of the release, which
+must be `DATA_RELEASE` in [src/python/nispy/_data.py](src/python/nispy/_data.py). Without "publish", the files
+are only artifacts of the run. The run takes about 15 minutes.
+
+Make a new data release (`data-v2`, ...) when the processing or a library changes, and change `DATA_RELEASE`
+in the same pull request. A data release is never changed: the files of a `nispy` version stay the same.
 
 ## Benchmarks
 
@@ -642,7 +958,7 @@ the spectrum, the measured values and the results of other codes) and a NIS inpu
 One program, [scripts/bench.py](scripts/bench.py), does all the work for all the benchmarks. These steps use uv
 (see [python bindings](#python-bindings)), and the nuclear data (see [Nuclear data](#nuclear-data)).
 
-1. Build and install `pynis` into `.venv`:
+1. Build and install `nispy` into `.venv`:
 
     ```bash
     uv sync
@@ -725,7 +1041,7 @@ is older than the ENDF file, or is of another cache version.
 
 **With the `nis` program:** each deck is a normal NIS input, so you can run one with the `nis` program. uv does not
 build `nis`, so build it with CMake first (see [Build](#build)). `run --engine nis` runs all the decks with the
-`nis` program in place of `pynis`, and gives the same results:
+`nis` program in place of `nispy`, and gives the same results:
 
 ```bash
 ./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i benchmarks/fns/Co/2000exp_5min.inp   # one deck
@@ -764,7 +1080,7 @@ optionally, their `_RR_UNC.pdf` listings (the cross sections that IRDFF-II calcu
 browser into one folder. The measured values are in
 [benchmarks/irdff2/measured.csv](benchmarks/irdff2/measured.csv), copied from Tables 18 and 20 of the IRDFF-II paper
 (A. Trkov et al., Nuclear Data Sheets 163 (2020) 1). Each case is one reaction in one spectrum, so it tests the
-reaction data of one reaction (and its isomer data). The cases have no deck: run them with pynis.
+reaction data of one reaction (and its isomer data). The cases have no deck: run them with nispy.
 
 ```bash
 uv run python scripts/bench.py convert irdff2 --source path/to/irdff
@@ -782,7 +1098,7 @@ For EXFOR at 14 MeV, the original files are the EXFOR tables of the IAEA (github
 case is one reaction of a nuclide of the FNS foils (e.g. `Fe56/Mn56`), with all its EXFOR data sets from 13.5 to
 15 MeV: 1162 reactions, 6800 data sets, 14800 values. The values are used as EXFOR gives them; the rules to select
 the data sets, and how to get the files, are in [benchmarks/README.md](benchmarks/README.md#exfor14). NIS gives the
-cross section at the energy of each value (the value of its group). The cases have no deck: run them with pynis.
+cross section at the energy of each value (the value of its group). The cases have no deck: run them with nispy.
 
 ```bash
 uv run python scripts/bench.py convert exfor14 --source path/to/exfortables_py --decay-data data/jeff311.dec

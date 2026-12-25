@@ -2,12 +2,15 @@ set(CPP_UNIT_TESTS_NAME nistests)
 
 set(CPP_UNIT_TESTS_SOURCES
   test_cram_accuracy.cpp
+  test_cram_adjoint.cpp
+  test_gradient.cpp
   test_decayheat.cpp
   test_maths.cpp
   test_solver.cpp
   test_spectrum.cpp
   test_steps.cpp
   test_util.cpp
+  test_abundances.cpp
   test_zai.cpp
   data/test_decay_data.cpp
   data/test_reaction_data.cpp
@@ -16,6 +19,7 @@ set(CPP_UNIT_TESTS_SOURCES
   endf/test_reaction.cpp
   io/test_benchmark_decks.cpp
   io/test_helpers.cpp
+  io/test_json_validate.cpp
   test_reference_equivalence.cpp
   test_integration_mini.cpp
   test_uncertainty.cpp

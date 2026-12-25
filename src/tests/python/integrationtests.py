@@ -3,7 +3,7 @@ import math
 import random as rd
 import unittest
 
-import pynis as nis
+import nispy as nis
 
 from .testdata import ENDFBVII_DECAY, JEFF311_DECAY, has_data
 

@@ -79,7 +79,7 @@ namespace nis {
                     return z;
                 }
                 if(options.sampling == "sobol"){
-                    throw std::invalid_argument("Sobol sampling is only in Python (pynis): give the samples, or use lhs or random");
+                    throw std::invalid_argument("Sobol sampling is only in Python (nispy): give the samples, or use lhs or random");
                 }
                 if(options.sampling != "lhs"){
                     throw std::invalid_argument("The sampling must be lhs or random, not " + options.sampling);

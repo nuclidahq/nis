@@ -59,8 +59,8 @@ namespace reference {
         std::map<std::string, double> inv;
         const auto reversed = util::invert_map<int, int>(data::ZAI_MAP);
         for(int i=0; i<vec.size(); ++i){
-            const int zai = (reversed.count(i) == 0) ? -1 : reversed.at(i);
-            const std::string name = zai::get_name_from(zai);
+            // the index with no ZAI is the sink
+            const std::string name = (reversed.count(i) == 0) ? "SINK" : zai::get_name_from(reversed.at(i));
             if(vec(i) > threshold){
                 inv.insert(std::make_pair(name, vec(i)));
             }

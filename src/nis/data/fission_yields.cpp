@@ -61,11 +61,7 @@ namespace nis {
                 if(group_rates[g] <= 0.0){
                     continue;
                 }
-                // the middle of the group in lethargy, or in energy for a group from 0
-                const double low = bounds[g];
-                const double high = bounds[g+1];
-                const double mid = (low > 0.0) ? std::sqrt(low*high) : 0.5*high;
-                const auto w = energy_weights(yields.energies, mid);
+                const auto w = energy_weights(yields.energies, group_mid_energy(bounds[g], bounds[g+1]));
                 for(std::size_t k = 0; k < w.size(); ++k){
                     weights[k] += group_rates[g]*w[k];
                 }
