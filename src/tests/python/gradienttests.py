@@ -74,7 +74,8 @@ class GradientTest(unittest.TestCase):
         g = core.solver_cram48_gradient(decay, n0, HG197_HALF_LIFE, self.weights)
         # half of the Hg197 is gold after one half-life
         self.assertAlmostEqual(g.value/1e20, 0.5, delta=1e-12)
-        self.assertTrue(np.array_equal(g.nt, core.solver_cram48(decay, n0, HG197_HALF_LIFE)))
+        # the same steps as solver_cram48, but another order of the nuclides in the LU, so not the same rounding
+        np.testing.assert_allclose(g.nt, core.solver_cram48(decay, n0, HG197_HALF_LIFE), rtol=1e-13, atol=0)
         # dJ/ddt = lambda Hg197(t)
         lam = math.log(2.0)/HG197_HALF_LIFE
         self.assertAlmostEqual(g.d_dt/(lam*0.5e20), 1.0, delta=1e-10)
