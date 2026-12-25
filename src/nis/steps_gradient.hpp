@@ -5,6 +5,8 @@
 // Each step is one CRAM48 solve (nis/cram_adjoint.hpp). The adjoint goes back through the steps: the dJ/dn0 of
 // one step is the weights of the step before it.
 
+#include <cstddef>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -77,10 +79,10 @@ namespace nis {
 
                 // the gradients with the value 0, in the patterns of the matrices
                 Eigen::SparseMatrix<T> zero_decay_gradient() const {
-                    return decay_pattern_*T(0);
+                    return with_values<T>(decay_pattern_, T(0));
                 }
                 Eigen::SparseMatrix<T> zero_reaction_gradient() const {
-                    return reaction_pattern_*T(0);
+                    return with_values<T>(reaction_pattern_, T(0));
                 }
 
                 // Adds dJ/d(matrix of the step) to dJ/d(decay_mat) and dJ/d(reaction_mat), and gives dJ/dscale of the
@@ -91,9 +93,9 @@ namespace nis {
                     if(!has_reactions_){
                         return T(0);
                     }
-                    const Eigen::SparseMatrix<T> d_reaction = d_mat.cwiseProduct(reaction_pattern_);
-                    d_reaction_mat += d_reaction*scales_[step];
-                    return reaction_mat_.cwiseProduct(d_reaction).sum();
+                    d_reaction_mat += d_mat.cwiseProduct(reaction_pattern_)*scales_[step];
+                    // the product with reaction_mat also takes only the entries of its pattern
+                    return reaction_mat_.cwiseProduct(d_mat).sum();
                 }
 
             private:
@@ -125,43 +127,75 @@ namespace nis {
                 return nbar;
             }
 
-            // the inventory at the start and at the end of each step
+            // The forward solves keep their LU factors for the adjoint, as long as all that is kept is below this
+            // memory. A step that is not kept is factorised again in the adjoint.
+            constexpr std::size_t MAX_KEPT_BYTES = std::size_t(512) << 20;
+
+            // the factors and the y_k of the forward solve of one step, for its adjoint
+            struct KeptSolve {
+                std::unique_ptr<const core::cram48::detail::PoleFactors> factors;
+                core::cram48::detail::PoleVectors y;
+            };
+
+            // the inventory at the start and at the end of each step, and the kept solves (empty if not kept)
             template<typename T>
-            struct StepInventories {
+            struct ForwardSteps {
                 std::vector<Eigen::VectorX<T>> starts;
                 std::vector<Eigen::VectorX<T>> ends;
+                std::vector<KeptSolve> kept;
             };
 
             // the forward steps: each from the cleaned end of the step before
             template<typename T, typename Clean>
-            StepInventories<T> forward_steps(const std::vector<core::TimeStep<T>>& steps, const StepMatrices<T>& matrices,
-                                             Eigen::VectorX<T> n0, const Clean& clean){
-                StepInventories<T> inventories;
-                inventories.starts.reserve(steps.size());
-                inventories.ends.reserve(steps.size());
-                inventories.starts.push_back(std::move(n0));
+            ForwardSteps<T> forward_steps(const std::vector<core::TimeStep<T>>& steps, const StepMatrices<T>& matrices,
+                                          Eigen::VectorX<T> n0, const Clean& clean, std::size_t max_kept_bytes){
+                ForwardSteps<T> forward;
+                forward.starts.reserve(steps.size());
+                forward.ends.reserve(steps.size());
+                forward.kept.resize(steps.size());
+                forward.starts.push_back(std::move(n0));
+                std::size_t kept_bytes = 0;
                 for(std::size_t s=0; s<steps.size(); ++s){
-                    inventories.ends.push_back(matrices.with_matrix(s, [&](const Eigen::SparseMatrix<T>& mat){
-                        return core::cram48::solve<T>(mat, inventories.starts.back(), steps[s].dt);
-                    }));
+                    matrices.with_matrix(s, [&](const Eigen::SparseMatrix<T>& mat){
+                        auto factors = std::make_unique<const core::cram48::detail::PoleFactors>(mat, steps[s].dt);
+                        core::cram48::detail::PoleVectors y;
+                        forward.ends.push_back(core::cram48::detail::forward<T>(*factors, forward.starts.back(), y));
+                        const std::size_t bytes = factors->bytes() + static_cast<std::size_t>(y.size())*sizeof(core::cram48::Coeff_t);
+                        if(kept_bytes + bytes <= max_kept_bytes){
+                            kept_bytes += bytes;
+                            forward.kept[s] = KeptSolve{std::move(factors), std::move(y)};
+                        }
+                    });
                     if(s + 1 < steps.size()){
-                        inventories.starts.push_back(clean(inventories.ends.back()));
+                        forward.starts.push_back(clean(forward.ends.back()));
                     }
                 }
-                return inventories;
+                return forward;
             }
 
-            // The forward steps, then the adjoint back through them. Each step is solved again in the adjoint, so the
-            // memory is that of one step. clean is the cleaning of the inventory between two steps, and clean_adjoint
-            // its adjoint.
+            // The gradient of one step, with its kept forward solve if there is one. The kept solve is freed.
+            template<typename T>
+            core::cram48::Gradient<T> step_gradient(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& start,
+                                                    double dt, const Eigen::VectorX<T>& w, KeptSolve& kept){
+                if(kept.factors == nullptr){
+                    return core::cram48::solve_with_gradient<T>(mat, start, dt, w);
+                }
+                core::cram48::Gradient<T> g = core::cram48::detail::adjoint<T>(*kept.factors, kept.y, mat, start, dt, w);
+                kept = KeptSolve{};
+                return g;
+            }
+
+            // The forward steps, then the adjoint back through them. clean is the cleaning of the inventory between two
+            // steps, and clean_adjoint its adjoint. The forward solves are kept up to max_kept_bytes.
             template<typename T, typename Clean, typename CleanAdjoint>
             StepsGradient<T> steps_gradient(const std::vector<core::TimeStep<T>>& steps, const StepMatrices<T>& matrices,
                                             T spectrum_total, Eigen::VectorX<T> n0, const Eigen::VectorX<T>& w,
-                                            const Clean& clean, const CleanAdjoint& clean_adjoint){
-                StepInventories<T> inventories = forward_steps<T>(steps, matrices, std::move(n0), clean);
+                                            const Clean& clean, const CleanAdjoint& clean_adjoint,
+                                            std::size_t max_kept_bytes = MAX_KEPT_BYTES){
+                ForwardSteps<T> forward = forward_steps<T>(steps, matrices, std::move(n0), clean, max_kept_bytes);
 
                 StepsGradient<T> g;
-                g.value = w.dot(inventories.ends.back());
+                g.value = w.dot(forward.ends.back());
                 g.d_dt.assign(steps.size(), T(0));
                 g.d_scale.assign(steps.size(), T(0));
                 g.d_flux.assign(steps.size(), T(0));
@@ -171,7 +205,7 @@ namespace nis {
                 Eigen::VectorX<T> nbar = w;
                 for(std::size_t s=steps.size(); s-- > 0;){
                     core::cram48::Gradient<T> step = matrices.with_matrix(s, [&](const Eigen::SparseMatrix<T>& mat){
-                        return core::cram48::solve_with_gradient<T>(mat, inventories.starts[s], steps[s].dt, nbar);
+                        return step_gradient<T>(mat, forward.starts[s], steps[s].dt, nbar, forward.kept[s]);
                     });
                     g.d_dt[s] = step.d_dt;
                     g.d_scale[s] = matrices.add_gradient(s, step.d_mat, g.d_decay_mat, g.d_reaction_mat);
@@ -180,7 +214,7 @@ namespace nis {
                     nbar = (s > 0) ? clean_adjoint(std::move(step.d_n0)) : std::move(step.d_n0);
                 }
                 g.d_n0 = std::move(nbar);
-                g.nt = std::move(inventories.ends);
+                g.nt = std::move(forward.ends);
                 return g;
             }
 
@@ -310,7 +344,8 @@ namespace nis {
         //
         // dJ/dflux is 0 for a step with no flux (the spectrum as it is given), and for a cooling step when
         // spectrum_total is 0; use d_scale for them. A step of length 0 is allowed (dJ/ddt is then w . mat^T n).
-        // Each step is solved again in the adjoint, so the memory is that of one step.
+        // The LU factors of each step are kept for the adjoint up to detail::MAX_KEPT_BYTES; a step after that is
+        // factorised again in the adjoint.
         //
         // reachable_only solves only the nuclides that are needed (see detail::needed_nuclides). This is much faster
         // for a full library. All the results are the same (a parent with no atoms has a gradient of exactly 0 for all

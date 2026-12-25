@@ -295,6 +295,31 @@ TEST_CASE( "compute_steps_gradient: the result is the same as compute_steps" ) {
     REQUIRE_THAT( g.value, WithinRel(final_atoms(results, "Co60"), 1e-12) );
 }
 
+TEST_CASE( "compute_steps_gradient: the kept forward solves give the same result as solving again" ) {
+    const double spectrum_total = 1e10;
+    const std::vector<core::TimeStep<double>> steps = {{3600.0, 2e14}, {86400.0, 0.0}, {600.0, 5e14}};
+    core::BasicModel<double> model;
+    model.nuclides = {{"Co59", 1e20}};
+    const Eigen::VectorX<double> n0 = io::helpers::vector_from_inventory<double>(model.nuclides);
+    const Eigen::SparseMatrix<double> decay = co_decay();
+    const Eigen::SparseMatrix<double> reaction = co_reaction();
+    const solver::detail::StepMatrices<double> matrices(decay, reaction, steps, spectrum_total);
+    const auto clean = [](const Eigen::VectorX<double>& n){ return io::helpers::clean_between_steps<double>(n); };
+    const auto clean_adjoint = [](Eigen::VectorX<double> nbar){ return solver::detail::clean_adjoint<double>(std::move(nbar)); };
+    const auto gradient = [&](std::size_t max_kept_bytes){
+        return solver::detail::steps_gradient<double>(steps, matrices, spectrum_total, n0, unit("Co60"), clean,
+                                                      clean_adjoint, max_kept_bytes);
+    };
+    const auto kept = gradient(solver::detail::MAX_KEPT_BYTES);
+    const auto solved_again = gradient(0);
+    REQUIRE( kept.value == solved_again.value );
+    REQUIRE( kept.d_n0 == solved_again.d_n0 );
+    REQUIRE( kept.d_dt == solved_again.d_dt );
+    REQUIRE( kept.d_scale == solved_again.d_scale );
+    REQUIRE( Eigen::MatrixXd(kept.d_decay_mat - solved_again.d_decay_mat).norm() == 0.0 );
+    REQUIRE( Eigen::MatrixXd(kept.d_reaction_mat - solved_again.d_reaction_mat).norm() == 0.0 );
+}
+
 TEST_CASE( "compute_steps_gradient: one step is the same as solve_with_gradient" ) {
     const double spectrum_total = 1e10;
     core::BasicModel<double> model;

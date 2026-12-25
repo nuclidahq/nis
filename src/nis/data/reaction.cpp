@@ -160,21 +160,20 @@ namespace nis {
             };
             std::map<int, GroupRates> fission_rates;
 
-            internal::GridFlux grid_flux(in_spectrum);
-            const auto collapse = [&](const CrossSection& xs){
-                return grid_flux.collapse(xs);
-            };
-
-            for(const auto& xs: reaction_data){
+            internal::GridFlux grid_flux(reaction_data, in_spectrum);
+            for(std::size_t i = 0; i < reaction_data.size(); ++i){
+                const CrossSection& xs = reaction_data[i];
+                // the rate of this cross section
+                const auto collapse = [&](){ return grid_flux.collapse(i, xs); };
                 if(xs.mt_number == INELASTIC_MT){
                     if(xs.final_state > 0){
-                        inelastic_rates[{xs.parent_zai, internal::inelastic_product(xs)}] += collapse(xs);
+                        inelastic_rates[{xs.parent_zai, internal::inelastic_product(xs)}] += collapse();
                     }
                     continue;
                 }
                 if(xs.mt_number == ANYTHING_MT){
                     if(xs.product_za > 0){
-                        anything_rates[{xs.parent_zai, internal::anything_product(xs)}] += collapse(xs);
+                        anything_rates[{xs.parent_zai, internal::anything_product(xs)}] += collapse();
                     }
                     continue;
                 }
@@ -184,7 +183,7 @@ namespace nis {
                 }
                 if(internal::uses_yields(xs, fission_yields)){
                     internal::check_cross_section(xs.energies, xs.values);
-                    const std::vector<double>& flux = grid_flux.on(xs.energies);
+                    const std::vector<double>& flux = grid_flux.of_cross_section(i);
                     GroupRates& f = fission_rates[xs.parent_zai];
                     f.bounds = xs.energies;
                     f.rates.assign(flux.size(), 0.0);
@@ -193,7 +192,7 @@ namespace nis {
                     }
                     continue;
                 }
-                const double rate = collapse(xs);
+                const double rate = collapse();
                 internal::ReactionRates& r = rates[{xs.parent_zai, xs.mt_number}];
                 if(xs.final_state == ALL_STATES){
                     r.total += rate;

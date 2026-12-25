@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <map>
+#include <optional>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -98,29 +99,75 @@ namespace nis {
                 }
             };
 
-            // The flux of each group on each energy grid of the data. The data has only a few grids, so the spectrum
-            // is converted once for each.
-            class GridFlux {
+            // The energy grids of the data, by number. The data has only a few grids, so each cross section gets the
+            // number of its grid once (one lookup), and then all that is made for a grid is found by its number.
+            class EnergyGrids {
             public:
-                explicit GridFlux(const core::Spectrum<double>& spectrum) : spectrum_(spectrum) {}
-
-                const std::vector<double>& on(const std::vector<double>& energies){
-                    auto it = flux_.find(energies);
-                    if(it == flux_.end()){
-                        it = flux_.emplace(energies, core::convert_by_lethargy<double>(spectrum_, energies).ycopy()).first;
+                explicit EnergyGrids(const ReactionData& reaction_data){
+                    std::map<std::vector<double>, std::size_t> number_of;
+                    grid_of_.reserve(reaction_data.size());
+                    for(const auto& xs: reaction_data){
+                        const auto [it, is_new] = number_of.try_emplace(xs.energies, energies_.size());
+                        if(is_new){
+                            energies_.push_back(&xs.energies);
+                        }
+                        grid_of_.push_back(it->second);
                     }
-                    return it->second;
                 }
 
-                // the rate of one cross section in cm^2 (times the flux)
-                double collapse(const CrossSection& xs){
+                std::size_t size() const {
+                    return energies_.size();
+                }
+
+                // the number of the grid of cross section xs_index of the data
+                std::size_t of(std::size_t xs_index) const {
+                    return grid_of_[xs_index];
+                }
+
+                const std::vector<double>& energies(std::size_t grid) const {
+                    return *energies_[grid];
+                }
+
+            private:
+                // points into the data, which must stay in place
+                std::vector<const std::vector<double>*> energies_;
+                std::vector<std::size_t> grid_of_;
+            };
+
+            // The flux of each group on each energy grid of the data. The spectrum is converted once for each grid,
+            // when the grid is first used.
+            class GridFlux {
+            public:
+                GridFlux(const ReactionData& reaction_data, const core::Spectrum<double>& spectrum)
+                    : spectrum_(spectrum), grids_(reaction_data), flux_(grids_.size()) {}
+
+                const EnergyGrids& grids() const {
+                    return grids_;
+                }
+
+                const std::vector<double>& on(std::size_t grid){
+                    std::optional<std::vector<double>>& flux = flux_[grid];
+                    if(!flux.has_value()){
+                        flux = core::convert_by_lethargy<double>(spectrum_, grids_.energies(grid)).ycopy();
+                    }
+                    return flux.value();
+                }
+
+                // the flux on the grid of cross section xs_index
+                const std::vector<double>& of_cross_section(std::size_t xs_index){
+                    return on(grids_.of(xs_index));
+                }
+
+                // the rate of cross section xs_index in cm^2 (times the flux)
+                double collapse(std::size_t xs_index, const CrossSection& xs){
                     check_cross_section(xs.energies, xs.values);
-                    return collapse_on_groups(on(xs.energies), xs.values);
+                    return collapse_on_groups(of_cross_section(xs_index), xs.values);
                 }
 
             private:
                 const core::Spectrum<double>& spectrum_;
-                std::map<std::vector<double>, std::vector<double>> flux_;
+                const EnergyGrids grids_;
+                std::vector<std::optional<std::vector<double>>> flux_;
             };
         }
     }

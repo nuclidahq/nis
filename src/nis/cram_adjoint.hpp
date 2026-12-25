@@ -32,7 +32,9 @@
 
 #include <array>
 #include <complex>
+#include <cstddef>
 #include <stdexcept>
+#include <utility>
 
 #include <Eigen/Core>
 #include <Eigen/Sparse>
@@ -99,14 +101,23 @@ namespace nis {
 
                     // (A - theta_k I)^-1 rhs
                     template<typename Rhs>
-                    Eigen::VectorX<Coeff_t> solve(int k, const Rhs& rhs){
+                    Eigen::VectorX<Coeff_t> solve(int k, const Rhs& rhs) const {
                         return lu_[k].solve(rhs);
                     }
 
                     // (A - theta_k I)^-T rhs, the plain transpose (not the conjugate transpose)
                     template<typename Rhs>
-                    Eigen::VectorX<Coeff_t> solve_transpose(int k, const Rhs& rhs){
+                    Eigen::VectorX<Coeff_t> solve_transpose(int k, const Rhs& rhs) const {
                         return lu_[k].transpose().solve(rhs);
+                    }
+
+                    // about the memory of the factors, in bytes: a value and an index for each entry of L and U
+                    std::size_t bytes() const {
+                        std::size_t entries = 0;
+                        for(const auto& lu: lu_){
+                            entries += static_cast<std::size_t>(lu.nnzL() + lu.nnzU());
+                        }
+                        return entries*(sizeof(Coeff_t) + sizeof(int));
                     }
 
                 private:
@@ -123,12 +134,13 @@ namespace nis {
                         }
                     }
 
-                    std::array<LU, N_COEFF> lu_;
+                    // mutable only because Eigen's SparseLU::transpose() is not const: no solve changes the factors
+                    mutable std::array<LU, N_COEFF> lu_;
                 };
 
                 // The forward solve, the same steps as cram48::solve: gives n(t), and y_k of each pole in y.
                 template<typename T>
-                Eigen::VectorX<T> forward(PoleFactors& factors, const Eigen::VectorX<T>& n0, PoleVectors& y){
+                Eigen::VectorX<T> forward(const PoleFactors& factors, const Eigen::VectorX<T>& n0, PoleVectors& y){
                     y.resize(n0.size(), N_COEFF);
                     Eigen::VectorX<T> x = n0*ALPHA_0;
                     for(int k=0; k<N_COEFF; ++k){
@@ -140,7 +152,7 @@ namespace nis {
 
                 // The adjoint solve, back from xbar = w = dJ/dn(t): gives dJ/dn0, and alpha_k z_k of each pole in alpha_z.
                 template<typename T>
-                Eigen::VectorX<T> backward(PoleFactors& factors, const Eigen::VectorX<T>& w, PoleVectors& alpha_z){
+                Eigen::VectorX<T> backward(const PoleFactors& factors, const Eigen::VectorX<T>& w, PoleVectors& alpha_z){
                     alpha_z.resize(w.size(), N_COEFF);
                     Eigen::VectorX<T> xbar = w;
                     for(int k=N_COEFF-1; k>=0; --k){
@@ -176,6 +188,19 @@ namespace nis {
                     }
                     return mat.cwiseProduct(d_mat).sum() / static_cast<T>(dt);
                 }
+
+                // The adjoint part of solve_with_gradient, from the factors and the y_k of the forward solve of mat from
+                // n0: dJ/dn0, dJ/dmat and dJ/ddt (not nt and value).
+                template<typename T>
+                Gradient<T> adjoint(const PoleFactors& factors, const PoleVectors& y, const Eigen::SparseMatrix<T>& mat,
+                                    const Eigen::VectorX<T>& n0, double dt, const Eigen::VectorX<T>& w){
+                    PoleVectors alpha_z;
+                    Gradient<T> g;
+                    g.d_n0 = backward<T>(factors, w, alpha_z);
+                    g.d_mat = matrix_gradient<T>(pattern_of(mat), y, alpha_z, dt);
+                    g.d_dt = d_dt_from_d_mat<T>(mat, g.d_mat, dt, n0, w);
+                    return g;
+                }
             }
 
             // n(t) = CRAM48(mat, n0, dt), and the gradient of J = w . n(t).
@@ -188,15 +213,12 @@ namespace nis {
                 if((mat.rows() != n0.size()) || (w.size() != n0.size())){
                     throw std::invalid_argument("CRAM48 gradient: the matrix and the weights must have the size of n0.\n");
                 }
-                detail::PoleFactors factors(mat, dt);
+                const detail::PoleFactors factors(mat, dt);
                 detail::PoleVectors y;
-                detail::PoleVectors alpha_z;
-                Gradient<T> g;
-                g.nt = detail::forward<T>(factors, n0, y);
-                g.value = w.dot(g.nt);
-                g.d_n0 = detail::backward<T>(factors, w, alpha_z);
-                g.d_mat = detail::matrix_gradient<T>(detail::pattern_of(mat), y, alpha_z, dt);
-                g.d_dt = detail::d_dt_from_d_mat<T>(mat, g.d_mat, dt, n0, w);
+                Eigen::VectorX<T> nt = detail::forward<T>(factors, n0, y);
+                Gradient<T> g = detail::adjoint<T>(factors, y, mat, n0, dt, w);
+                g.value = w.dot(nt);
+                g.nt = std::move(nt);
                 return g;
             }
 
