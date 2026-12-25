@@ -95,6 +95,11 @@ namespace {
         }
     };
     static_assert(core::is_step_adjoint_v<DenseExponential>);
+    // a type that is not a step adjoint is false, not a compile error in the check
+    struct NoKept {};
+    struct NoBytes { struct Kept {}; };
+    static_assert(!core::is_step_adjoint_v<NoKept>);
+    static_assert(!core::is_step_adjoint_v<NoBytes>);
 
     // central finite difference of f at x, with a relative step
     double central_difference(const std::function<double(double)>& f, double x, double relative_step=1e-6){

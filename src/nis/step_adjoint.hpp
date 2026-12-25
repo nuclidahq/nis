@@ -56,12 +56,24 @@ namespace nis {
             T d_dt = T(0);
         };
 
+        namespace detail {
+            template<typename S, typename = void>
+            struct is_step_adjoint : std::false_type {};
+
+            // a type that has no Kept or no Kept::bytes() is false here, not an error in this check
+            template<typename S>
+            struct is_step_adjoint<S, std::void_t<typename S::Kept,
+                                                  decltype(std::declval<const typename S::Kept&>().bytes())>>
+                : std::bool_constant<std::is_default_constructible_v<typename S::Kept>
+                                     && std::is_move_assignable_v<typename S::Kept>
+                                     && std::is_same_v<decltype(std::declval<const typename S::Kept&>().bytes()),
+                                                       std::size_t>> {};
+        }
+
         // A compile-time check of the parts of the interface that a type can show (the static functions are
         // templates, so they are checked where they are used).
         template<typename S>
-        constexpr bool is_step_adjoint_v = std::is_default_constructible_v<typename S::Kept>
-            && std::is_move_assignable_v<typename S::Kept>
-            && std::is_same_v<decltype(std::declval<const typename S::Kept&>().bytes()), std::size_t>;
+        constexpr bool is_step_adjoint_v = detail::is_step_adjoint<S>::value;
     }
 }
 
