@@ -159,8 +159,9 @@ def sensitivity(material, by: str = "heat", nuclides=None, spectrum=None, flux: 
     reactions = library.core_data("reactions") if groups is not None else core.ReactionData()
     yields = library.core_data("yields") if groups is not None and library.has_yields else None
     # only the nuclides that are needed are solved: the same results, much faster for a full library
+    pattern = library.reaction_pattern() if groups is not None else None
     gradient = core.compute_model_gradient(_model(material, steps, groups), library.decay_mat(), reactions, weights,
-                                           yields, reachable_only=True)
+                                           yields, reachable_only=True, reaction_pattern=pattern)
     if not gradient.steps.value > 0:
         raise ValueError(f"the {by} is 0 at the end, so there is no sensitivity in % per %")
     what = describe_spectrum(chosen_spectrum) if chosen_spectrum is not None else "decay"

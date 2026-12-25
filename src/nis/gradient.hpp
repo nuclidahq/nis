@@ -12,6 +12,7 @@
 // (data::reaction_matrix_gradient).
 
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -40,13 +41,22 @@ namespace nis {
 
         namespace detail {
 
-            // the reaction matrix with all the entries that the data can have, so that a reaction with no rate in
-            // this spectrum still gets a gradient
+            // The reaction matrix with all the entries that the data can have, so that a reaction with no rate in
+            // this spectrum still gets a gradient. The pattern depends only on the data: give it (reaction_pattern) to
+            // make it once for more than one gradient.
             inline Eigen::SparseMatrix<double> reaction_matrix_with_all_entries(const data::ReactionData& reaction_data,
                                                                                 const core::Spectrum<double>& spectrum,
-                                                                                const data::FissionYieldData* fission_yields){
-                return data::construct_reaction_matrix(reaction_data, spectrum, fission_yields)
-                       + data::reaction_matrix_pattern(reaction_data, fission_yields);
+                                                                                const data::FissionYieldData* fission_yields,
+                                                                                const Eigen::SparseMatrix<double>* reaction_pattern){
+                const Eigen::SparseMatrix<double> reaction_mat = data::construct_reaction_matrix(reaction_data, spectrum,
+                                                                                                 fission_yields);
+                if(reaction_pattern == nullptr){
+                    return reaction_mat + data::reaction_matrix_pattern(reaction_data, fission_yields);
+                }
+                if((reaction_pattern->rows() != reaction_mat.rows()) || (reaction_pattern->cols() != reaction_mat.cols())){
+                    throw std::invalid_argument("The reaction pattern must have the size of the reaction matrix.\n");
+                }
+                return reaction_mat + *reaction_pattern;
             }
 
             // dJ/d(total of the spectrum), when the spectrum of each step with a flux is normalised to the total:
@@ -67,13 +77,16 @@ namespace nis {
         // No model.spectrum is decay only (the reaction gradients are then empty).
         // No spectrum_total uses the total of model.spectrum, the same as compute_steps in python.
         // reachable_only: only the nuclides that are needed are solved (see compute_steps_gradient).
+        // reaction_pattern: data::reaction_matrix_pattern(reaction_data, fission_yields), to make it once for more than
+        // one gradient. No pattern makes it here.
         inline ModelGradient compute_model_gradient(const core::BasicModel<double>& model,
                                                     const Eigen::SparseMatrix<double>& decay_mat,
                                                     const data::ReactionData& reaction_data,
                                                     const Eigen::VectorX<double>& w,
                                                     const data::FissionYieldData* fission_yields = nullptr,
                                                     std::optional<double> spectrum_total = std::nullopt,
-                                                    bool reachable_only = false){
+                                                    bool reachable_only = false,
+                                                    const Eigen::SparseMatrix<double>* reaction_pattern = nullptr){
             ModelGradient g;
             if(model.spectrum == nullptr){
                 g.steps = compute_steps_gradient<double>(model, decay_mat, Eigen::SparseMatrix<double>(), 0.0, w, reachable_only);
@@ -82,7 +95,7 @@ namespace nis {
             const core::Spectrum<double>& spectrum = *model.spectrum;
             const double total = spectrum_total_of(model, spectrum_total);
             const Eigen::SparseMatrix<double> reaction_mat =
-                detail::reaction_matrix_with_all_entries(reaction_data, spectrum, fission_yields);
+                detail::reaction_matrix_with_all_entries(reaction_data, spectrum, fission_yields, reaction_pattern);
             g.steps = compute_steps_gradient<double>(model, decay_mat, reaction_mat, total, w, reachable_only);
 
             data::ReactionGradient chain = data::reaction_matrix_gradient(reaction_data, spectrum,

@@ -7,6 +7,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -233,6 +235,31 @@ TEST_CASE( "compute_model_gradient: the forward and the backward (adjoint) resul
         REQUIRE_THAT( g.steps.d_n0.dot(n0), WithinRel(g.steps.value, 1e-13) );
     }
 }
+
+TEST_CASE( "compute_model_gradient: a given reaction pattern gives the same results" ) {
+    const auto yields = fission_yields();
+    const auto model = make_model(SPECTRUM, STEPS);
+    const auto made_here = solver::compute_model_gradient(model, decay_matrix(), reaction_data(), weights(), &yields);
+    const Eigen::SparseMatrix<double> pattern = data::reaction_matrix_pattern(reaction_data(), &yields);
+    const auto given = solver::compute_model_gradient(model, decay_matrix(), reaction_data(), weights(), &yields,
+                                                      std::nullopt, false, &pattern);
+    REQUIRE( given.steps.value == made_here.steps.value );
+    REQUIRE( given.d_spectrum == made_here.d_spectrum );
+    REQUIRE( given.d_xs_values == made_here.d_xs_values );
+    REQUIRE( given.steps.d_reaction_mat.nonZeros() == made_here.steps.d_reaction_mat.nonZeros() );
+
+    const Eigen::SparseMatrix<double> too_small(3, 3);
+    REQUIRE_THROWS_AS( solver::compute_model_gradient(model, decay_matrix(), reaction_data(), weights(), &yields,
+                                                      std::nullopt, false, &too_small), std::invalid_argument );
+}
+
+// StepMatrices keeps references to its matrices, so a temporary matrix must not compile
+static_assert(!std::is_constructible_v<solver::detail::StepMatrices<double>, Eigen::SparseMatrix<double>,
+                                       const Eigen::SparseMatrix<double>&, const std::vector<core::TimeStep<double>>&, double>);
+static_assert(!std::is_constructible_v<solver::detail::StepMatrices<double>, const Eigen::SparseMatrix<double>&,
+                                       Eigen::SparseMatrix<double>, const std::vector<core::TimeStep<double>>&, double>);
+static_assert(std::is_constructible_v<solver::detail::StepMatrices<double>, const Eigen::SparseMatrix<double>&,
+                                      const Eigen::SparseMatrix<double>&, const std::vector<core::TimeStep<double>>&, double>);
 
 TEST_CASE( "compute_model_gradient: reachable_only gives the same results" ) {
     const auto yields = fission_yields();

@@ -123,6 +123,18 @@ class GradientTest(unittest.TestCase):
             # the decays to the sink in the first step are not in J
             self.assertAlmostEqual(g.d_dt[0]/(-lam*1e20*expected), 1.0, delta=1e-10)
 
+    def test_reaction_pattern(self):
+        # a given reaction pattern gives the same results as the pattern made in the call
+        m = model(SPECTRUM, STEPS)
+        decay_mat = core.decay_mat(decay_data())
+        made_here = core.compute_model_gradient(m, decay_mat, reaction_data(), self.weights)
+        given = core.compute_model_gradient(m, decay_mat, reaction_data(), self.weights,
+                                            reaction_pattern=core.reaction_mat_pattern(reaction_data()))
+        self.assertEqual(given.steps.value, made_here.steps.value)
+        np.testing.assert_array_equal(given.d_spectrum, made_here.d_spectrum)
+        for a, b in zip(given.d_xs_values, made_here.d_xs_values):
+            np.testing.assert_array_equal(a, b)
+
     def test_reachable_only(self):
         # only the nuclides that are needed are solved: the same results, and dJ/dn0 is the same for the start atoms
         m = model(SPECTRUM, STEPS)

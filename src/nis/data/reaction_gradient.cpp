@@ -8,7 +8,6 @@
 //  - the flux on the energy grid of a cross section is linear in the spectrum (the conversion by lethargy).
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -92,6 +91,40 @@ namespace nis {
                 std::map<int, std::vector<double>> states;
             };
 
+            // The energy grids of the data. The data has only a few, so each cross section gets the number of its grid
+            // once (one lookup), and then the flux and the conversion terms of a grid are found by its number.
+            class EnergyGrids {
+            public:
+                explicit EnergyGrids(const ReactionData& reaction_data){
+                    std::map<std::vector<double>, std::size_t> number_of;
+                    grid_of_.reserve(reaction_data.size());
+                    for(const auto& xs: reaction_data){
+                        const auto [it, is_new] = number_of.try_emplace(xs.energies, energies_.size());
+                        if(is_new){
+                            energies_.push_back(&xs.energies);
+                        }
+                        grid_of_.push_back(it->second);
+                    }
+                }
+
+                std::size_t size() const {
+                    return energies_.size();
+                }
+
+                // the number of the grid of cross section xs_index
+                std::size_t of(std::size_t xs_index) const {
+                    return grid_of_[xs_index];
+                }
+
+                const std::vector<double>& energies(std::size_t grid) const {
+                    return *energies_[grid];
+                }
+
+            private:
+                std::vector<const std::vector<double>*> energies_;
+                std::vector<std::size_t> grid_of_;
+            };
+
             // The chain rule from dJ/dR back to the spectrum and the cross sections. Each method is the gradient of
             // one part of construct_reaction_matrix.
             class ReactionMatrixChainRule {
@@ -100,7 +133,7 @@ namespace nis {
                                         const Eigen::SparseMatrix<double>& d_reaction_mat,
                                         const FissionYieldData* fission_yields)
                     : reaction_data_(reaction_data), spectrum_(spectrum), d_mat_(d_reaction_mat),
-                      fission_yields_(fission_yields), grid_flux_(spectrum),
+                      fission_yields_(fission_yields), grids_(reaction_data), flux_(grids_.size()), terms_(grids_.size()),
                       row_has_gradient_(rows_with_gradient(d_reaction_mat)) {}
 
                 ReactionGradient compute(){
@@ -108,7 +141,7 @@ namespace nis {
                     ReactionGradient result;
                     result.d_xs_values.resize(reaction_data_.size());
                     // dJ/d(flux of each group) on each energy grid, for the parts that are linear in the flux
-                    std::map<std::vector<double>, std::vector<double>> d_grid_flux;
+                    std::vector<std::vector<double>> d_grid_flux(grids_.size());
                     for(std::size_t i=0; i<reaction_data_.size(); ++i){
                         const CrossSection& xs = reaction_data_[i];
                         result.d_xs_values[i].assign(xs.values.size(), 0.0);
@@ -116,9 +149,9 @@ namespace nis {
                         if(!d_rate.has_value()){
                             continue;
                         }
-                        add_values_gradient(xs, d_rate.value(), result.d_xs_values[i]);
+                        add_values_gradient(grids_.of(i), d_rate.value(), result.d_xs_values[i]);
                         if(!is_at_kink(xs, rate_gradients)){
-                            add_flux_gradient(xs, d_rate.value(), d_grid_flux[xs.energies]);
+                            add_flux_gradient(xs, d_rate.value(), d_grid_flux[grids_.of(i)]);
                         }
                     }
                     result.d_spectrum = spectrum_gradient(d_grid_flux);
@@ -192,11 +225,13 @@ namespace nis {
                 // 1. the rates of the reactions that are split by residual state, the same as construct_reaction_matrix
                 std::map<ReactionKey, ReactionRates> collapse_split_reactions(){
                     std::map<ReactionKey, ReactionRates> rates;
-                    for(const auto& xs: reaction_data_){
+                    for(std::size_t i=0; i<reaction_data_.size(); ++i){
+                        const CrossSection& xs = reaction_data_[i];
                         if(!internal::is_split_by_state(xs, fission_yields_) || !has_gradient(xs.parent_zai)){
                             continue;
                         }
-                        const double rate = grid_flux_.collapse(xs);
+                        internal::check_cross_section(xs.energies, xs.values);
+                        const double rate = internal::collapse_on_groups(flux_on(grids_.of(i)), xs.values);
                         ReactionRates& r = rates[{xs.parent_zai, xs.mt_number}];
                         if(xs.final_state == ALL_STATES){
                             r.total += rate;
@@ -370,9 +405,8 @@ namespace nis {
                 }
 
                 // rate_g = flux_g values_g, so dJ/d(values_g) = dJ/d(rate_g) flux_g
-                void add_values_gradient(const CrossSection& xs, const std::vector<double>& d_rate,
-                                         std::vector<double>& d_values){
-                    const std::vector<double>& flux = grid_flux_.on(xs.energies);
+                void add_values_gradient(std::size_t grid, const std::vector<double>& d_rate, std::vector<double>& d_values){
+                    const std::vector<double>& flux = flux_on(grid);
                     for(std::size_t g=0; g<d_rate.size(); ++g){
                         d_values[g] = d_rate[g]*flux[g]*BARN_TO_CM2;
                     }
@@ -388,10 +422,14 @@ namespace nis {
                 }
 
                 // 4. the flux on a grid is linear in the spectrum: flux = C y, so dJ/dy = C^T dJ/dflux
-                std::vector<double> spectrum_gradient(const std::map<std::vector<double>, std::vector<double>>& d_grid_flux){
+                std::vector<double> spectrum_gradient(const std::vector<std::vector<double>>& d_grid_flux){
                     std::vector<double> d_spectrum(spectrum_.y().size(), 0.0);
-                    for(const auto& [energies, d_flux]: d_grid_flux){
-                        for(const auto& term: terms_on(energies)){
+                    for(std::size_t grid=0; grid<d_grid_flux.size(); ++grid){
+                        const std::vector<double>& d_flux = d_grid_flux[grid];
+                        if(d_flux.empty()){
+                            continue;
+                        }
+                        for(const auto& term: terms_on(grid)){
                             d_spectrum[term.in] += term.weight*d_flux[term.out];
                         }
                     }
@@ -413,14 +451,14 @@ namespace nis {
                     const std::size_t n_groups = spectrum_.y().size();
                     GroupRates rates;
                     rates.total.assign(n_groups, 0.0);
-                    for(const auto& xs: reaction_data_){
-                        if((xs.parent_zai != key.first) || (xs.mt_number != key.second)
-                           || internal::uses_yields(xs, fission_yields_)){
+                    for(const std::size_t i: cross_sections_of(key)){
+                        const CrossSection& xs = reaction_data_[i];
+                        if(internal::uses_yields(xs, fission_yields_)){
                             continue;
                         }
                         std::vector<double>& rate_of_group = (xs.final_state == ALL_STATES)
                             ? rates.total : rates.states.try_emplace(xs.final_state, n_groups, 0.0).first->second;
-                        for(const auto& term: terms_on(xs.energies)){
+                        for(const auto& term: terms_on(grids_.of(i))){
                             rate_of_group[term.in] += term.weight*xs.values[term.out]*BARN_TO_CM2;
                         }
                     }
@@ -454,21 +492,40 @@ namespace nis {
                     return d;
                 }
 
-                // the conversion from the spectrum to an energy grid, made once for each grid
-                const std::vector<internal::ConversionTerm>& terms_on(const std::vector<double>& energies){
-                    auto it = grid_terms_.find(energies);
-                    if(it == grid_terms_.end()){
-                        it = grid_terms_.emplace(energies, internal::lethargy_conversion(spectrum_.x(), energies)).first;
+                // the indices of the cross sections of a reaction, found in one pass over the data the first time
+                const std::vector<std::size_t>& cross_sections_of(const ReactionKey& key){
+                    if(cross_sections_of_reaction_.empty()){
+                        for(std::size_t i=0; i<reaction_data_.size(); ++i){
+                            cross_sections_of_reaction_[{reaction_data_[i].parent_zai, reaction_data_[i].mt_number}].push_back(i);
+                        }
                     }
-                    return it->second;
+                    return cross_sections_of_reaction_.at(key);
+                }
+
+                // the flux on an energy grid, made once for each grid
+                const std::vector<double>& flux_on(std::size_t grid){
+                    if(!flux_[grid].has_value()){
+                        flux_[grid] = core::convert_by_lethargy<double>(spectrum_, grids_.energies(grid)).ycopy();
+                    }
+                    return flux_[grid].value();
+                }
+
+                // the conversion from the spectrum to an energy grid, made once for each grid
+                const std::vector<internal::ConversionTerm>& terms_on(std::size_t grid){
+                    if(!terms_[grid].has_value()){
+                        terms_[grid] = internal::lethargy_conversion(spectrum_.x(), grids_.energies(grid));
+                    }
+                    return terms_[grid].value();
                 }
 
                 const ReactionData& reaction_data_;
                 const core::Spectrum<double>& spectrum_;
                 const Eigen::SparseMatrix<double>& d_mat_;
                 const FissionYieldData* fission_yields_;
-                internal::GridFlux grid_flux_;
-                std::map<std::vector<double>, std::vector<internal::ConversionTerm>> grid_terms_;
+                const EnergyGrids grids_;
+                std::vector<std::optional<std::vector<double>>> flux_;
+                std::vector<std::optional<std::vector<internal::ConversionTerm>>> terms_;
+                std::map<ReactionKey, std::vector<std::size_t>> cross_sections_of_reaction_;
                 const std::vector<char> row_has_gradient_;
             };
         }

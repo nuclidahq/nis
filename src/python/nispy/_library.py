@@ -221,6 +221,16 @@ class Library:
             return core.reaction_mat(self.core_data("reactions"), spectrum)
         return self._cached_matrix("reaction_mat", parts, spectrum_key, make)
 
+    def reaction_pattern(self):
+        """all the entries that the reaction matrix can have (with the value 0), for the gradients"""
+        parts = ("reactions", "yields") if self.has_yields else ("reactions",)
+
+        def make():
+            if self.has_yields:
+                return core.reaction_mat_pattern(self.core_data("reactions"), self.core_data("yields"))
+            return core.reaction_mat_pattern(self.core_data("reactions"))
+        return self._cached_matrix("reaction_pattern", parts, None, make)
+
     # nuclides, chains and reactions --------------------------------------------------------------------------
 
     def nuclide(self, nuclide) -> "Nuclide":

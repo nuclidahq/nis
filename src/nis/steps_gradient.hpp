@@ -43,7 +43,8 @@ namespace nis {
             using core::cram48::detail::with_values;
 
             // The matrix of each step, decay_mat + scale reaction_mat, and the split of its gradient back to the two
-            // matrices. An empty reaction_mat (0 x 0) is no reactions. Keeps references to the two matrices.
+            // matrices. An empty reaction_mat (0 x 0) is no reactions. Keeps references to the two matrices, so a
+            // temporary matrix is refused at compile time.
             template<typename T>
             class StepMatrices {
             public:
@@ -57,14 +58,21 @@ namespace nis {
                         scales_.push_back(flux_scale(step, spectrum_total));
                     }
                 }
+                StepMatrices(const Eigen::SparseMatrix<T>&&, const Eigen::SparseMatrix<T>&,
+                             const std::vector<core::TimeStep<T>>&, T) = delete;
+                StepMatrices(const Eigen::SparseMatrix<T>&, const Eigen::SparseMatrix<T>&&,
+                             const std::vector<core::TimeStep<T>>&, T) = delete;
 
-                // A cooling step (scale 0) keeps the entries of reaction_mat with the value 0, so it gets a gradient
-                // too. So all the steps have the same pattern.
-                Eigen::SparseMatrix<T> matrix(std::size_t step) const {
+                // use(the matrix of the step). With no reactions that is decay_mat itself (no copy). A cooling step
+                // (scale 0) keeps the entries of reaction_mat with the value 0, so it gets a gradient too: all the
+                // steps have the same pattern.
+                template<typename Use>
+                auto with_matrix(std::size_t step, const Use& use) const {
                     if(!has_reactions_){
-                        return decay_mat_;
+                        return use(decay_mat_);
                     }
-                    return decay_mat_ + reaction_mat_*scales_[step];
+                    const Eigen::SparseMatrix<T> mat = decay_mat_ + reaction_mat_*scales_[step];
+                    return use(mat);
                 }
 
                 // the gradients with the value 0, in the patterns of the matrices
@@ -133,7 +141,9 @@ namespace nis {
                 inventories.ends.reserve(steps.size());
                 inventories.starts.push_back(std::move(n0));
                 for(std::size_t s=0; s<steps.size(); ++s){
-                    inventories.ends.push_back(core::cram48::solve<T>(matrices.matrix(s), inventories.starts.back(), steps[s].dt));
+                    inventories.ends.push_back(matrices.with_matrix(s, [&](const Eigen::SparseMatrix<T>& mat){
+                        return core::cram48::solve<T>(mat, inventories.starts.back(), steps[s].dt);
+                    }));
                     if(s + 1 < steps.size()){
                         inventories.starts.push_back(clean(inventories.ends.back()));
                     }
@@ -160,9 +170,9 @@ namespace nis {
 
                 Eigen::VectorX<T> nbar = w;
                 for(std::size_t s=steps.size(); s-- > 0;){
-                    core::cram48::Gradient<T> step = core::cram48::solve_with_gradient<T>(matrices.matrix(s),
-                                                                                          inventories.starts[s],
-                                                                                          steps[s].dt, nbar);
+                    core::cram48::Gradient<T> step = matrices.with_matrix(s, [&](const Eigen::SparseMatrix<T>& mat){
+                        return core::cram48::solve_with_gradient<T>(mat, inventories.starts[s], steps[s].dt, nbar);
+                    });
                     g.d_dt[s] = step.d_dt;
                     g.d_scale[s] = matrices.add_gradient(s, step.d_mat, g.d_decay_mat, g.d_reaction_mat);
                     g.d_flux[s] = flux_gradient(steps[s], g.d_scale[s], spectrum_total);

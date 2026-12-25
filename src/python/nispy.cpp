@@ -552,10 +552,21 @@ PYBIND11_MODULE(_nispy, m) {
         .def_property_readonly("steps", converted_once(&solver::ModelGradient::steps, "steps"))
         .def_property_readonly("d_spectrum", converted_once(&solver::ModelGradient::d_spectrum, "d_spectrum"))
         .def_property_readonly("d_xs_values", converted_once(&solver::ModelGradient::d_xs_values, "d_xs_values"));
-    m_core.def("compute_model_gradient", &solver::compute_model_gradient,
+    m_core.def("compute_model_gradient", [](const BasicModelPyType& model,
+                                            const Eigen::SparseMatrix<double>& decay_mat,
+                                            const data::ReactionData& reaction_data,
+                                            const Eigen::VectorX<double>& weights,
+                                            const data::FissionYieldData* fission_yields,
+                                            std::optional<double> spectrum_total,
+                                            bool reachable_only,
+                                            const std::optional<Eigen::SparseMatrix<double>>& reaction_pattern){
+                   return solver::compute_model_gradient(model, decay_mat, reaction_data, weights, fission_yields,
+                                                         spectrum_total, reachable_only,
+                                                         reaction_pattern.has_value() ? &reaction_pattern.value() : nullptr);
+               },
                py::arg("model"), py::arg("decay_mat"), py::arg("reaction_data"), py::arg("weights"),
                py::arg("fission_yields") = nullptr, py::arg("spectrum_total") = py::none(),
-               py::arg("reachable_only") = false,
+               py::arg("reachable_only") = false, py::arg("reaction_pattern") = py::none(),
                R"pbdoc(
                    The steps of the model with the reaction matrix made from reaction_data and model.spectrum, and the
                    gradient of J = weights . n(end) with respect to all the inputs: the inventory at the start, the
@@ -565,6 +576,8 @@ PYBIND11_MODULE(_nispy, m) {
                    reachable_only solves only the nuclides that are needed: those that the start can reach, and the
                    daughters of these in all the matrix entries (much faster for a full library). All the results are
                    the same, but dJ/dn0 is 0 for a nuclide that is left out.
+                   reaction_pattern is reaction_mat_pattern(reaction_data, fission_yields): give it to make it once for
+                   more than one gradient. No reaction_pattern makes it in each call.
                )pbdoc");
 
     py::module m_data = m.def_submodule("data");
