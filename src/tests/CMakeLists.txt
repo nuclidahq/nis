@@ -24,6 +24,7 @@ set(CPP_UNIT_TESTS_SOURCES
   endf/test_decay.cpp
   endf/test_fission_yields.cpp
   endf/test_reaction.cpp
+  endf/test_endf_tapes.cpp
   io/test_benchmark_decks.cpp
   io/test_helpers.cpp
   io/test_json_validate.cpp
