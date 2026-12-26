@@ -475,6 +475,14 @@ server run offline. NIS finds the format from the file: JSON starts with `{`.
 The units are the same as in the text format. `spectrum` and `threshold` are optional. A step with no `flux` uses
 the spectrum as it is given. `-t` wins over the `threshold` of the file.
 
+The optional `uncertainty` object is the uncertainty section of the text format. It has the same settings and the
+same checks, and `--write-input` keeps it in both formats. Each `reaction` is a list:
+
+```json
+"uncertainty": {"method": "monte-carlo", "flux": 0.05, "samples": 64,
+                "reaction": [["Co59", 102, 0.1], ["Co59", 16, 0.2, "Co58m"]]}
+```
+
 ```bash
 ./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i run.json
 ```

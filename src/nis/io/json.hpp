@@ -9,7 +9,9 @@
 //                                                 uses the spectrum as it is given)
 //   "spectrum": {"energies": [...], "values": [...]},   optional, group bounds in eV (ascending) and
 //                                                       one value per group in n/cm^2/s
-//   "threshold": 1e10                             optional, the threshold of the output
+//   "threshold": 1e10,                            optional, the threshold of the output
+//   "uncertainty": {"method": "linear", "flux": 0.05,     optional, the uncertainty section of the text
+//                   "reaction": [["Co59", 102, 0.1]]}     format: the same settings and the same checks
 // }
 //
 // The reader takes only what the input needs: objects, arrays, numbers, strings, true, false and null.
@@ -25,11 +27,13 @@
 #include <memory>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "nis/io/input.hpp"
 #include "nis/model.hpp"
 #include "nis/spectrum.hpp"
 
@@ -273,15 +277,65 @@ namespace nis{
                 return out;
             }
 
+            // a number or a string of the uncertainty section as the text of the text format
+            inline std::string setting_text(const Value& v, const std::string& where){
+                if(v.type == Value::Type::String){
+                    return v.string;
+                }
+                if(v.type == Value::Type::Number){
+                    return input::detail::exact_number(v.number);
+                }
+                throw std::invalid_argument(where + "must be a number or a string.\n");
+            }
+
+            // the "uncertainty" object: each key is a setting of the text format, and "reaction" is a list of
+            // [target, mt, relative uncertainty, (product)]
+            template<typename T>
+            core::UncertaintyInput<T> uncertainty_from_value(const Value& v){
+                if(v.type != Value::Type::Object){
+                    throw std::invalid_argument("JSON input: \"uncertainty\" must be an object, e.g. {\"method\": \"linear\"}.\n");
+                }
+                core::UncertaintyInput<T> uncertainty;
+                uncertainty.given = true;
+                std::set<std::string> given;
+                for(const auto& item: v.object){
+                    if(item.first == "reaction"){
+                        if(item.second.type != Value::Type::Array){
+                            throw std::invalid_argument("JSON input: uncertainty \"reaction\" must be a list of "
+                                                        "[target, mt, relative uncertainty, (product)].\n");
+                        }
+                        for(std::size_t i = 0; i < item.second.array.size(); ++i){
+                            const Value& reaction = item.second.array[i];
+                            const std::string where = "JSON input: uncertainty reaction " + std::to_string(i + 1) + ": ";
+                            if(reaction.type != Value::Type::Array){
+                                throw std::invalid_argument(where + "must be a list [target, mt, relative uncertainty, (product)].\n");
+                            }
+                            std::vector<std::string> words = {"reaction"};
+                            for(const auto& field: reaction.array){
+                                words.push_back(setting_text(field, where));
+                            }
+                            input::detail::read_uncertainty_words(uncertainty, given, words, where, static_cast<int>(i + 1));
+                        }
+                        continue;
+                    }
+                    const std::string where = "JSON input: uncertainty ";
+                    input::detail::read_uncertainty_words(uncertainty, given,
+                                                          {item.first, setting_text(item.second, where + item.first + " ")},
+                                                          where, 0);
+                }
+                return uncertainty;
+            }
+
             template<typename T=double>
             Input<T> input_from_value(const Value& root){
                 if(root.type != Value::Type::Object){
                     throw std::invalid_argument("JSON input: the input must be an object with \"nuclides\" and \"steps\".\n");
                 }
                 for(const auto& item: root.object){
-                    if(item.first != "nuclides" && item.first != "steps" && item.first != "spectrum" && item.first != "threshold"){
+                    if(item.first != "nuclides" && item.first != "steps" && item.first != "spectrum" && item.first != "threshold" &&
+                       item.first != "uncertainty"){
                         throw std::invalid_argument("JSON input: unknown key \"" + item.first +
-                                                    "\" (the keys are nuclides, steps, spectrum and threshold).\n");
+                                                    "\" (the keys are nuclides, steps, spectrum, threshold and uncertainty).\n");
                     }
                 }
 
@@ -343,6 +397,11 @@ namespace nis{
                 if(threshold != nullptr && threshold->type != Value::Type::Null){
                     input.threshold = static_cast<T>(number_of(*threshold, "threshold"));
                 }
+
+                const Value* uncertainty = root.find("uncertainty");
+                if(uncertainty != nullptr && uncertainty->type != Value::Type::Null){
+                    input.model.uncertainty = uncertainty_from_value<T>(*uncertainty);
+                }
                 return input;
             }
 
@@ -382,6 +441,54 @@ namespace nis{
                     }
                 }
                 os << '"';
+            }
+
+            // the uncertainty section as a JSON key (nothing if the input has none), the same as the text format
+            template<typename T>
+            void write_uncertainty(std::ostream& os, const core::UncertaintyInput<T>& input){
+                if(!input::detail::has_uncertainty(input)){
+                    return;
+                }
+                os << ",\n  \"uncertainty\": {\n    \"method\": ";
+                write_string(os, input.method);
+                // a JSON number is a double, so a seed larger than 2^53 is a string to keep each digit
+                const auto setting = [&os](const std::string& key){
+                    os << ",\n    ";
+                    write_string(os, key);
+                    os << ": ";
+                };
+                if(input.flux != T(0)){ setting("flux"); os << input::detail::exact_number(static_cast<double>(input.flux)); }
+                if(input.default_reaction != T(0)){
+                    setting("default_reaction");
+                    os << input::detail::exact_number(static_cast<double>(input.default_reaction));
+                }
+                if(!input.reactions.empty()){
+                    setting("reaction");
+                    os << "[";
+                    for(std::size_t i = 0; i < input.reactions.size(); ++i){
+                        os << (i == 0 ? "\n      [" : ",\n      [");
+                        for(std::size_t f = 0; f < input.reactions[i].fields.size(); ++f){
+                            os << (f == 0 ? "" : ", ");
+                            write_string(os, input.reactions[i].fields[f]);
+                        }
+                        os << "]";
+                    }
+                    os << "\n    ]";
+                }
+                if(input.budget){ setting("budget"); os << input.budget.value(); }
+                if(input.derivatives){ setting("derivatives"); write_string(os, input.derivatives.value()); }
+                if(input.samples){ setting("samples"); os << input.samples.value(); }
+                if(input.seed){
+                    setting("seed");
+                    if(input.seed.value() <= (1ULL << 53)){
+                        os << input.seed.value();
+                    } else {
+                        write_string(os, std::to_string(input.seed.value()));
+                    }
+                }
+                if(input.sampling){ setting("sampling"); write_string(os, input.sampling.value()); }
+                if(input.threads){ setting("threads"); os << input.threads.value(); }
+                os << "\n  }";
             }
 
             // writes the model as JSON, so it can be read again with input_from_string
@@ -434,6 +541,7 @@ namespace nis{
                     os << ",\n  \"threshold\": ";
                     write_number(os, static_cast<double>(threshold.value()));
                 }
+                write_uncertainty(os, model.uncertainty);
                 os << "\n}\n";
             }
 

@@ -30,6 +30,8 @@ namespace nis{
             // the line number in the input
             int line = 0;
             std::vector<std::string> fields;
+            // the start of an error text for this line, i.e. "input line 12: "; empty is "input line <line>: "
+            std::string where;
         };
 
         // the "uncertainty" section of the input. With no section, the uncertainties of the nuclear data are

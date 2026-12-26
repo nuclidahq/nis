@@ -34,7 +34,7 @@ namespace nis{
                     catch(const std::exception&){
                         used = 0;
                     }
-                    if((used != text.size()) || !std::isfinite(value) || (value < 0.0)){
+                    if(text.empty() || (used != text.size()) || !std::isfinite(value) || (value < 0.0)){
                         throw std::invalid_argument(where + key + " must be a number that is not negative, not " + text);
                     }
                     return value;
@@ -91,23 +91,18 @@ namespace nis{
                     return text;
                 }
 
-                // one line of the uncertainty section, "<setting> <value>" or "reaction <target> <mt> <value> [product]"
+                // one setting of the uncertainty section as words, {"<setting>", "<value>"} or
+                // {"reaction", "<target>", "<mt>", "<value>", ["<product>"]}. where starts each error text, and
+                // number is the line (or the place) of the setting in the input. The text and the JSON input use it.
                 template<typename T>
-                void read_uncertainty_line(core::UncertaintyInput<T>& input, std::set<std::string>& given,
-                                           const std::string& line, int number){
-                    std::istringstream iss(line);
-                    std::vector<std::string> words;
-                    std::string word;
-                    while(iss >> word){
-                        words.push_back(word);
-                    }
+                void read_uncertainty_words(core::UncertaintyInput<T>& input, std::set<std::string>& given,
+                                            const std::vector<std::string>& words, const std::string& where, int number){
                     if(words.empty()){
                         return;
                     }
-                    const std::string where = "input line " + std::to_string(number) + ": ";
                     const std::string& key = words[0];
                     if(key == "reaction"){
-                        input.reactions.push_back(core::ReactionUncertaintyLine{number, {words.begin() + 1, words.end()}});
+                        input.reactions.push_back(core::ReactionUncertaintyLine{number, {words.begin() + 1, words.end()}, where});
                         return;
                     }
                     const std::vector<std::string> settings = {"method", "flux", "default_reaction", "budget",
@@ -144,14 +139,32 @@ namespace nis{
                     }
                 }
 
+                // one line of the uncertainty section, "<setting> <value>" or "reaction <target> <mt> <value> [product]"
+                template<typename T>
+                void read_uncertainty_line(core::UncertaintyInput<T>& input, std::set<std::string>& given,
+                                           const std::string& line, int number){
+                    std::istringstream iss(line);
+                    std::vector<std::string> words;
+                    std::string word;
+                    while(iss >> word){
+                        words.push_back(word);
+                    }
+                    read_uncertainty_words(input, given, words, "input line " + std::to_string(number) + ": ", number);
+                }
+
+                // true if the input has an uncertainty section, or a setting that is not the default
+                template<typename T>
+                bool has_uncertainty(const core::UncertaintyInput<T>& input){
+                    const core::UncertaintyInput<T> defaults;
+                    return input.given || (input.method != defaults.method) || (input.flux != defaults.flux) ||
+                           (input.default_reaction != defaults.default_reaction) ||
+                           !input.reactions.empty() || input.budget || input.derivatives || input.samples || input.seed ||
+                           input.sampling || input.threads;
+                }
+
                 template<typename T>
                 void write_uncertainty(std::ostream& os, const core::UncertaintyInput<T>& input){
-                    const core::UncertaintyInput<T> defaults;
-                    const bool changed = (input.method != defaults.method) || (input.flux != defaults.flux) ||
-                                         (input.default_reaction != defaults.default_reaction) ||
-                                         !input.reactions.empty() || input.budget || input.derivatives || input.samples || input.seed ||
-                                         input.sampling || input.threads;
-                    if(!changed && !input.given){
+                    if(!has_uncertainty(input)){
                         return;
                     }
                     os << "\nuncertainty\n    method " << input.method << "\n";

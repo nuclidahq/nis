@@ -19,6 +19,7 @@ set(CPP_UNIT_TESTS_SOURCES
   endf/test_reaction.cpp
   io/test_benchmark_decks.cpp
   io/test_helpers.cpp
+  io/test_input.cpp
   io/test_json_validate.cpp
   test_reference_equivalence.cpp
   test_integration_mini.cpp

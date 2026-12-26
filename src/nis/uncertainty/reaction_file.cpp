@@ -151,7 +151,8 @@ namespace nis {
         ReactionCovarianceData reaction_uncertainties(const std::vector<core::ReactionUncertaintyLine>& lines){
             Reader reader("reaction <target> <mt> <relative_uncertainty> [product]");
             for(const auto& line: lines){
-                reader.add(line.fields, "input line " + std::to_string(line.line) + ": ", line.line);
+                reader.add(line.fields, line.where.empty() ? "input line " + std::to_string(line.line) + ": " : line.where,
+                           line.line);
             }
             return reader.data();
         }
