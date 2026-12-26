@@ -24,6 +24,7 @@ set(CPP_UNIT_TESTS_SOURCES
   test_reference_equivalence.cpp
   test_integration_mini.cpp
   test_uncertainty.cpp
+  uncertainty/test_linear.cpp
 )
 
 add_executable(${CPP_UNIT_TESTS_NAME} ${CPP_UNIT_TESTS_SOURCES})

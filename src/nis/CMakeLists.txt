@@ -12,6 +12,10 @@ set(NIS_CPP_SOURCES
     endf/reaction_cache.cpp
     solver.cpp
     uncertainty/linear.cpp
+    uncertainty/linear_adjoint.cpp
+    uncertainty/linear_forward.cpp
+    uncertainty/linear_problem.cpp
+    uncertainty/linear_results.cpp
     uncertainty/montecarlo.cpp
     uncertainty/parameters.cpp
     uncertainty/reaction_file.cpp
