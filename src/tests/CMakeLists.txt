@@ -14,6 +14,10 @@ set(CPP_UNIT_TESTS_SOURCES
   test_zai.cpp
   test_physics.cpp
   test_validate.cpp
+  data/test_decay_products.cpp
+  data/test_fission_yields_data.cpp
+  data/test_reaction_internal.cpp
+  data/test_reaction_gradient.cpp
   data/test_decay_data.cpp
   data/test_reaction_data.cpp
   endf/test_decay.cpp
