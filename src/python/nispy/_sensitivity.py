@@ -14,7 +14,7 @@ A sensitivity in % per % is (dJ/J) / (dx/x): +0.5 means that 1 % more of x gives
 
 from __future__ import annotations
 
-from collections import namedtuple
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -28,7 +28,11 @@ from ._spectra import describe_spectrum, spectrum as make_spectrum
 
 TOTAL_STATE = -1        # the final state of a cross section that is not split by state
 
-SensitivityRow = namedtuple("SensitivityRow", "name sensitivity")
+
+@dataclass(frozen=True)
+class SensitivityRow:
+    name: str
+    sensitivity: float
 
 
 class SensitivityTable(list):

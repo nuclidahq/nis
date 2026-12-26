@@ -57,11 +57,18 @@ namespace nis{
                     if (line.empty() || line[0] == '#') {
                         continue;
                     }
-                    if (line.substr(0, 2) == "dt") {
+                    if (line.size() >= 2 && line.compare(0, 2, "dt") == 0 &&
+                        (line.size() == 2 || std::isspace(static_cast<unsigned char>(line[2])))) {
                         // "dt <seconds> [flux]", one line for each step
+                        if (line.size() <= 3) {
+                            continue;
+                        }
                         iss.str(line.substr(3));
                         core::TimeStep<T> step;
-                        iss >> step.dt;
+                        if (!(iss >> step.dt)) {
+                            iss.clear();
+                            continue;
+                        }
                         T flux;
                         if(iss >> flux){
                             step.flux = flux;

@@ -25,7 +25,7 @@
 namespace nis {
     namespace data {
 
-        std::vector<internal::ConversionTerm> internal::lethargy_conversion(const std::vector<double>& in_bounds,
+        std::vector<detail::ConversionTerm> detail::lethargy_conversion(const std::vector<double>& in_bounds,
                                                                             const std::vector<double>& out_bounds){
             std::vector<ConversionTerm> terms;
             if((in_bounds.size() < 2) || (out_bounds.size() < 2)){
@@ -61,8 +61,8 @@ namespace nis {
 
         namespace {
 
-            using internal::ReactionKey;
-            using internal::ReactionRates;
+            using detail::ReactionKey;
+            using detail::ReactionRates;
 
             // dJ/d(rate) of the path of each residual state of one reaction: to the ground state, and to each state
             // in the MF=10 data
@@ -216,7 +216,7 @@ namespace nis {
                 return d;
             }
 
-            using internal::is_used;
+            using detail::is_used;
 
             // The paths through dJ/dR: dJ/d(rate) of each way that construct_reaction_matrix adds a rate to R.
             class ReactionPaths {
@@ -245,8 +245,8 @@ namespace nis {
 
                 // dJ/d(rate) of a cross section that is not fission with yields: the same for all its groups
                 double same_for_all_groups(const CrossSection& xs, const RateGradients& rate_gradients) const {
-                    if(internal::is_transfer_mt(xs.mt_number)){
-                        const std::optional<internal::Transfer> transfer = internal::transfer_of(xs);
+                    if(detail::is_transfer_mt(xs.mt_number)){
+                        const std::optional<detail::Transfer> transfer = detail::transfer_of(xs);
                         return transfer.has_value()
                             ? transfer_path(xs.parent_zai, transfer->product, transfer->parent_loss) : 0.0;
                     }
@@ -268,7 +268,7 @@ namespace nis {
                 std::vector<double> fission_by_group(const CrossSection& xs) const {
                     const std::size_t n_groups = xs.energies.size() - 1;
                     std::vector<double> d_rate(n_groups, 0.0);
-                    if(!internal::is_tracked(xs.parent_zai)){
+                    if(!detail::is_tracked(xs.parent_zai)){
                         return d_rate;
                     }
                     const int p = ZAI_MAP.at(xs.parent_zai);
@@ -310,32 +310,32 @@ namespace nis {
 
                 // dJ/d(rate) of add_reaction_rate: the parent loses the rate, each product (and secondary) gets it
                 double reaction_path(int parent_zai, int mt_number, int final_state) const {
-                    if(!internal::is_tracked(parent_zai)){
+                    if(!detail::is_tracked(parent_zai)){
                         return 0.0;
                     }
                     const int p = ZAI_MAP.at(parent_zai);
                     const auto [residual, secondaries] = compute_reaction_products(parent_zai, mt_number, final_state);
                     double g = -d_entry(p, p);
                     for(const int daughter_zai: secondaries){
-                        g += d_entry(p, internal::index_or_sink(daughter_zai));
+                        g += d_entry(p, detail::index_or_sink(daughter_zai));
                     }
-                    return g + d_entry(p, internal::index_or_sink(residual));
+                    return g + d_entry(p, detail::index_or_sink(residual));
                 }
 
                 // the path of one state of a reaction, a residual isomer that is not tracked goes to the ground state
                 double state_path(const ReactionKey& key, int state) const {
                     const auto [parent_zai, mt_number] = key;
-                    return reaction_path(parent_zai, mt_number, internal::tracked_final_state(parent_zai, mt_number, state));
+                    return reaction_path(parent_zai, mt_number, detail::tracked_final_state(parent_zai, mt_number, state));
                 }
 
                 // dJ/d(rate) of _add_transfer
                 double transfer_path(int parent_zai, int product_zai, bool parent_loss) const {
-                    if(!internal::is_tracked(parent_zai)){
+                    if(!detail::is_tracked(parent_zai)){
                         return 0.0;
                     }
                     const int p = ZAI_MAP.at(parent_zai);
                     const double loss = parent_loss ? -d_entry(p, p) : 0.0;
-                    return loss + d_entry(p, internal::index_or_sink(product_zai));
+                    return loss + d_entry(p, detail::index_or_sink(product_zai));
                 }
 
                 // the path of each yield set k without the loss of the parent: sum_p Y_kp dJ/dR(parent, p)
@@ -343,7 +343,7 @@ namespace nis {
                     std::vector<double> paths(yields.yields.size(), 0.0);
                     for(std::size_t k=0; k<paths.size(); ++k){
                         for(const auto& [product, y]: yields.yields[k]){
-                            paths[k] += y*d_entry(p, internal::index_or_sink(internal::tracked_or_ground(product)));
+                            paths[k] += y*d_entry(p, detail::index_or_sink(detail::tracked_or_ground(product)));
                         }
                     }
                     return paths;
@@ -365,7 +365,7 @@ namespace nis {
                       terms_(flux_.grids().size()) {
                     for(const auto& xs: reaction_data_){
                         if(is_used(xs)){
-                            internal::check_cross_section(xs.energies, xs.values);
+                            detail::check_cross_section(xs.energies, xs.values);
                         }
                     }
                 }
@@ -400,11 +400,11 @@ namespace nis {
                     std::map<ReactionKey, ReactionRates> rates;
                     for(std::size_t i=0; i<reaction_data_.size(); ++i){
                         const CrossSection& xs = reaction_data_[i];
-                        if(!internal::is_split_by_state(xs, fission_yields_) || !paths_.has_gradient(xs.parent_zai)){
+                        if(!detail::is_split_by_state(xs, fission_yields_) || !paths_.has_gradient(xs.parent_zai)){
                             continue;
                         }
                         rates[{xs.parent_zai, xs.mt_number}].add(xs.final_state,
-                                                                 internal::collapse_on_groups(flux_.of_cross_section(i), xs.values));
+                                                                 detail::collapse_on_groups(flux_.of_cross_section(i), xs.values));
                     }
                     return rates;
                 }
@@ -426,7 +426,7 @@ namespace nis {
                         return std::nullopt;
                     }
                     GroupRateGradient d_rate;
-                    if(internal::uses_yields(xs, fission_yields_)){
+                    if(detail::uses_yields(xs, fission_yields_)){
                         d_rate.by_group = paths_.fission_by_group(xs);
                     }
                     else{
@@ -440,7 +440,7 @@ namespace nis {
 
                 // a reaction at a kink is not linear in the flux: its spectrum gradient is in add_kinks_spectrum_gradient
                 bool is_at_kink(const CrossSection& xs, const RateGradients& rate_gradients) const {
-                    if(!internal::is_split_by_state(xs, fission_yields_)){
+                    if(!detail::is_split_by_state(xs, fission_yields_)){
                         return false;
                     }
                     const auto it = rate_gradients.find({xs.parent_zai, xs.mt_number});
@@ -529,7 +529,7 @@ namespace nis {
                     rates.total.assign(n_groups, 0.0);
                     for(const std::size_t i: cross_sections){
                         const CrossSection& xs = reaction_data_[i];
-                        if(internal::uses_yields(xs, fission_yields_)){
+                        if(detail::uses_yields(xs, fission_yields_)){
                             continue;
                         }
                         std::vector<double>& rate_of_group = (xs.final_state == ALL_STATES)
@@ -542,10 +542,10 @@ namespace nis {
                 }
 
                 // the conversion from the spectrum to an energy grid, made when the grid is first used
-                const std::vector<internal::ConversionTerm>& terms_on(std::size_t grid){
-                    std::optional<std::vector<internal::ConversionTerm>>& terms = terms_[grid];
+                const std::vector<detail::ConversionTerm>& terms_on(std::size_t grid){
+                    std::optional<std::vector<detail::ConversionTerm>>& terms = terms_[grid];
                     if(!terms.has_value()){
-                        terms = internal::lethargy_conversion(spectrum_.x(), flux_.grids().energies(grid));
+                        terms = detail::lethargy_conversion(spectrum_.x(), flux_.grids().energies(grid));
                     }
                     return terms.value();
                 }
@@ -554,8 +554,8 @@ namespace nis {
                 const core::Spectrum<double>& spectrum_;
                 const FissionYieldData* fission_yields_;
                 const ReactionPaths paths_;
-                internal::GridFlux flux_;
-                std::vector<std::optional<std::vector<internal::ConversionTerm>>> terms_;
+                detail::GridFlux flux_;
+                std::vector<std::optional<std::vector<detail::ConversionTerm>>> terms_;
             };
         }
 

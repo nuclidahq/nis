@@ -13,7 +13,7 @@ The nuclear data as a library: nuclides, decay chains and reactions, and changes
 from __future__ import annotations
 
 import warnings
-from collections import namedtuple
+from dataclasses import dataclass
 from pathlib import Path
 
 from ._data import LIBRARIES, download
@@ -287,7 +287,11 @@ class Library:
         return added
 
 
-DecayBranch = namedtuple("DecayBranch", "mode daughter branching")
+@dataclass(frozen=True)
+class DecayBranch:
+    mode: str
+    daughter: str
+    branching: float
 
 
 class Nuclide:
@@ -376,7 +380,12 @@ class Nuclide:
         return f"{self.name}: half-life {format_time(self.half_life)}, {modes}"
 
 
-DecayLink = namedtuple("DecayLink", "parent daughter mode branching")
+@dataclass(frozen=True)
+class DecayLink:
+    parent: str
+    daughter: str
+    mode: str
+    branching: float
 
 
 class DecayChain:

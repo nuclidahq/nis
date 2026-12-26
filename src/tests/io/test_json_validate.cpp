@@ -20,6 +20,8 @@
 #include "nis/io/json.hpp"
 
 using namespace nis;
+using nis::io::input::operator<<;
+using nis::io::input::operator>>;
 
 namespace {
 

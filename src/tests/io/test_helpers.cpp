@@ -14,6 +14,10 @@
 
 using namespace nis;
 using namespace nis::io;
+using nis::io::input::operator<<;
+using nis::io::input::operator>>;
+using nis::io::output::operator<<;
+using nis::io::output::operator>>;
 
 TEST_CASE( "Vec to inventory", "[vector_from_inventory]" ) {
     const std::map<std::string, double> inv = {
@@ -187,4 +191,23 @@ TEST_CASE( "filter_nuclides keeps the type", "[filter_nuclides]" ) {
     const core::ModelResult<float> filtered = core::filter_nuclides<float>(result, 0.5f);
     REQUIRE( filtered.nuclides.size() == 1 );
     REQUIRE( filtered.nuclides.at("H1") == 1.0f );
+}
+
+TEST_CASE( "Input parser handles bare dt line safely", "[input]" ) {
+    std::istringstream is(
+        "dt\n"
+        "dtfoo 123\n"
+        "dt 60 0\n"
+        "\n"
+        "nuclides\n"
+        "    Co59 1e+20\n");
+    core::BasicModel<double> model;
+    REQUIRE_NOTHROW( is >> model );
+    REQUIRE( model.steps.size() == 1 );
+    REQUIRE( model.steps[0].dt == 60.0 );
+    REQUIRE( model.steps[0].flux == 0.0 );
+}
+
+TEST_CASE( "from_file throws on missing file", "[helpers]" ) {
+    REQUIRE_THROWS_AS( (helpers::from_file<double, core::BasicModel>("no_such_file.inp")), std::runtime_error );
 }

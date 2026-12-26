@@ -25,45 +25,34 @@ list(GET VERSION_LIST 2 VERSION_PATCH)
 set(NIS_PROJECT_VERSION "${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH}")
 message ( STATUS "CMake build configuration for NIS ${NIS_PROJECT_VERSION}" )
 
-# C++ flags
-set( CMAKE_CXX_STANDARD 17 )
-set( CMAKE_CXX_STANDARD_REQUIRED YES )
-if(MSVC)
-    # Windows (Visual Studio): standard C++ mode, large object files (ENDFtk) and UTF-8 sources
-    set( CMAKE_CXX_FLAGS "/W3 /EHsc /permissive- /bigobj /utf-8 /Zc:__cplusplus" )
-    set( CMAKE_CXX_FLAGS_DEBUG "/Od /Zi" )
-    set( CMAKE_CXX_FLAGS_RELEASE "/O2" )
-else()
-    set( CMAKE_CXX_FLAGS "-Wall -Wextra -Wpedantic -Wno-unused-parameter" )# -Werror" )
-    # range-v3 0.11 does not compile with GCC 13 or later without this ("changes meaning" error)
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13)
-        string(APPEND CMAKE_CXX_FLAGS " -Wno-changes-meaning")
-    endif()
-    set( CMAKE_CXX_FLAGS_DEBUG "-O0 -g" )
-    set( CMAKE_CXX_FLAGS_RELEASE "-O3" )
-endif()
-set( CMAKE_EXE_LINKER_FLAGS " ${CMAKE_EXE_LINKER_FLAGS}")# -static-libgcc -static-libstdc++ -static")
+# C++ standard
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED YES)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(LINK_SEARCH_START_STATIC TRUE)
-set(LINK_SEARCH_END_STATIC TRUE)
+# Third-party header-only include paths
+set(CLI_INCLUDES ${THIRD_PARTY_DIR}/CLI11/include)
+set(ENDFTK_INCLUDES ${THIRD_PARTY_DIR}/ENDFtk/src)
+set(FASTFLOAT_INCLUDES ${THIRD_PARTY_DIR}/fast_float/include)
+set(RANGE_INCLUDES ${THIRD_PARTY_DIR}/range-v3/include)
+set(TOOLS_INCLUDES ${THIRD_PARTY_DIR}/tools/src)
+set(SPDLOG_INCLUDES ${THIRD_PARTY_DIR}/spdlog/include)
+set(EIGEN_INCLUDES ${THIRD_PARTY_DIR}/eigen/)
 
-# set the output directories
+# Set the output directories
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY lib)
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY lib)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY bin)
 
-# CLI is header only
-set (CLI_INCLUDES ${THIRD_PARTY_DIR}/CLI11/include)
-set (ENDFTK_INCLUDES ${THIRD_PARTY_DIR}/ENDFtk/src)
-set (FASTFLOAT_INCLUDES ${THIRD_PARTY_DIR}/fast_float/include)
-set (RANGE_INCLUDES ${THIRD_PARTY_DIR}/range-v3/include)
-set (TOOLS_INCLUDES ${THIRD_PARTY_DIR}/tools/src)
-set (SPDLOG_INCLUDES ${THIRD_PARTY_DIR}/spdlog/include)
-set (EIGEN_INCLUDES ${THIRD_PARTY_DIR}/eigen/)
+set(LINK_SEARCH_START_STATIC TRUE)
+set(LINK_SEARCH_END_STATIC TRUE)
 
 if(BUILD_TESTS)
-    # find_package(Catch2 3 REQUIRED)
-    add_subdirectory(${THIRD_PARTY_DIR}/Catch2)
+    if(USE_SYSTEM_CATCH2)
+        find_package(Catch2 3 REQUIRED)
+    else()
+        add_subdirectory(${THIRD_PARTY_DIR}/Catch2)
+    endif()
 endif(BUILD_TESTS)
 
 # find python
@@ -82,16 +71,6 @@ if(BUILD_PY_API)
     # python output directory
     set(PY_OUTPUT_DIR ${NIS_BUILD_DIR}/bin/python3)
 endif()
-
-# set includes
-include_directories(${CLI_INCLUDES}
-                    ${FASTFLOAT_INCLUDES}
-                    ${TOOLS_INCLUDES}
-                    ${SPDLOG_INCLUDES}
-                    ${RANGE_INCLUDES}
-                    ${EIGEN_INCLUDES}
-                    ${ENDFTK_INCLUDES}
-                    ${SOURCE_DIR_BASE})
 
 # sources
 add_subdirectory(src)

@@ -8,7 +8,7 @@ set(PY_API_SOURCES
 pybind11_add_module(${NIS_PY_NAME} MODULE ${PY_API_SOURCES})
 
 if(APPLE)
-    set ( CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -undefined dynamic_lookup")
+    target_link_options(${NIS_PY_NAME} PRIVATE -undefined dynamic_lookup)
 endif()
 
 link_directories (${NIS_BUILD_DIR}/lib)
@@ -38,7 +38,9 @@ set(NISPY_FILES ${CMAKE_CURRENT_SOURCE_DIR}/nispy/__init__.py ${CMAKE_CURRENT_SO
     ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_materials.py ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_reactions.py
     ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_library.py ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_results.py
     ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_inventory.py
-    ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_sensitivity.py)
+    ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_sensitivity.py
+    ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_nispy.pyi
+    ${CMAKE_CURRENT_SOURCE_DIR}/nispy/py.typed)
 set(NISDATA_DIR ${CMAKE_SOURCE_DIR}/processing/nisdata)
 set(NISPY_NISDATA_FILES ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_nisdata/__init__.py
     ${NISDATA_DIR}/endf.py ${NISDATA_DIR}/fetch.py ${NISDATA_DIR}/libraries.py)

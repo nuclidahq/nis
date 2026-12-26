@@ -20,7 +20,7 @@
 
 namespace nis {
     namespace data {
-        namespace internal {
+        namespace detail {
 
             void check_cross_section(const std::vector<double>& xs_energies, const std::vector<double>& xs_values);
 

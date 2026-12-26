@@ -9,7 +9,7 @@ The results of a calculation: a Snapshot for each time, in a Result, and the sam
 from __future__ import annotations
 
 import math
-from collections import namedtuple
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -31,7 +31,12 @@ def check_quantity(by: str, allowed=tuple(QUANTITY_UNITS)) -> str:
 # ---------------------------------------------------------------------------------------------------------------
 # tables
 
-Row = namedtuple("Row", "nuclide value fraction half_life")
+@dataclass(frozen=True)
+class Row:
+    nuclide: str
+    value: float
+    fraction: float
+    half_life: float
 
 
 class Table(list):
@@ -49,7 +54,11 @@ class Table(list):
         return "\n".join(lines)
 
 
-ComparisonRow = namedtuple("ComparisonRow", "nuclide values ratios")
+@dataclass(frozen=True)
+class ComparisonRow:
+    nuclide: str
+    values: dict[str, float | None]
+    ratios: dict[str, float | None]
 
 
 class ComparisonTable(list):
@@ -97,7 +106,7 @@ class Snapshot:
     {nuclide: atoms}, sink: the atoms of the products that NIS does not follow, from the start.
     """
 
-    def __init__(self, label: str, time: float, atoms: dict, library, energy=None, cooling: float = None,
+    def __init__(self, label: str, time: float, atoms: dict, library, energy=None, cooling: float | None = None,
                  sink: float = 0.0):
         self.label, self.time, self.atoms, self.library = label, time, atoms, library
         self.cooling, self.sink = cooling, sink

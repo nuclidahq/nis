@@ -14,30 +14,34 @@ namespace nis {
         constexpr std::uint32_t CACHE_VERSION = 2;
         constexpr std::uint32_t CACHE_BYTE_ORDER = 0x01020304;
 
-        template<typename T>
-        void _write(std::ofstream& out, const T& value){
-            out.write(reinterpret_cast<const char*>(&value), sizeof(T));
-        }
+        namespace detail {
 
-        void _write(std::ofstream& out, const double* values, std::uint64_t size){
-            out.write(reinterpret_cast<const char*>(values), static_cast<std::streamsize>(size*sizeof(double)));
-        }
-
-        template<typename T>
-        T _read(std::ifstream& in){
-            T value;
-            in.read(reinterpret_cast<char*>(&value), sizeof(T));
-            if(!in){
-                throw std::runtime_error("The reaction cache ends too soon");
+            template<typename T>
+            void write_value(std::ofstream& out, const T& value){
+                out.write(reinterpret_cast<const char*>(&value), sizeof(T));
             }
-            return value;
-        }
 
-        void _read(std::ifstream& in, double* values, std::uint64_t size){
-            in.read(reinterpret_cast<char*>(values), static_cast<std::streamsize>(size*sizeof(double)));
-            if(!in){
-                throw std::runtime_error("The reaction cache ends too soon");
+            void write_array(std::ofstream& out, const double* values, std::uint64_t size){
+                out.write(reinterpret_cast<const char*>(values), static_cast<std::streamsize>(size*sizeof(double)));
             }
+
+            template<typename T>
+            T read_value(std::ifstream& in){
+                T value;
+                in.read(reinterpret_cast<char*>(&value), sizeof(T));
+                if(!in){
+                    throw std::runtime_error("The reaction cache ends too soon");
+                }
+                return value;
+            }
+
+            void read_array(std::ifstream& in, double* values, std::uint64_t size){
+                in.read(reinterpret_cast<char*>(values), static_cast<std::streamsize>(size*sizeof(double)));
+                if(!in){
+                    throw std::runtime_error("The reaction cache ends too soon");
+                }
+            }
+
         }
 
         void write_reaction_cache(const ReactionData& reaction_data, const std::string& filename){
@@ -56,16 +60,16 @@ namespace nis {
             }
 
             out.write(CACHE_MAGIC, sizeof(CACHE_MAGIC));
-            _write(out, CACHE_VERSION);
-            _write(out, CACHE_BYTE_ORDER);
+            detail::write_value(out, CACHE_VERSION);
+            detail::write_value(out, CACHE_BYTE_ORDER);
 
-            _write(out, static_cast<std::uint64_t>(grids.size()));
+            detail::write_value(out, static_cast<std::uint64_t>(grids.size()));
             for(const auto* grid: grids){
-                _write(out, static_cast<std::uint64_t>(grid->size()));
-                _write(out, grid->data(), grid->size());
+                detail::write_value(out, static_cast<std::uint64_t>(grid->size()));
+                detail::write_array(out, grid->data(), grid->size());
             }
 
-            _write(out, static_cast<std::uint64_t>(reaction_data.size()));
+            detail::write_value(out, static_cast<std::uint64_t>(reaction_data.size()));
             for(const auto& xs: reaction_data){
                 if(xs.values.size() != xs.energies.size()){
                     throw std::invalid_argument("A cross section must have the same number of energies and values");
@@ -80,14 +84,14 @@ namespace nis {
                     --last;
                 }
 
-                _write(out, static_cast<std::int32_t>(xs.parent_zai));
-                _write(out, static_cast<std::int32_t>(xs.mt_number));
-                _write(out, static_cast<std::int32_t>(xs.final_state));
-                _write(out, static_cast<std::int32_t>(xs.product_za));
-                _write(out, grid_index.at(xs.energies));
-                _write(out, first);
-                _write(out, last - first);
-                _write(out, xs.values.data() + first, last - first);
+                detail::write_value(out, static_cast<std::int32_t>(xs.parent_zai));
+                detail::write_value(out, static_cast<std::int32_t>(xs.mt_number));
+                detail::write_value(out, static_cast<std::int32_t>(xs.final_state));
+                detail::write_value(out, static_cast<std::int32_t>(xs.product_za));
+                detail::write_value(out, grid_index.at(xs.energies));
+                detail::write_value(out, first);
+                detail::write_value(out, last - first);
+                detail::write_array(out, xs.values.data() + first, last - first);
             }
 
             if(!out){
@@ -113,34 +117,34 @@ namespace nis {
             if(!in || (std::memcmp(magic, CACHE_MAGIC, sizeof(CACHE_MAGIC)) != 0)){
                 throw std::runtime_error("'" + filename + "' is not a reaction cache");
             }
-            if(_read<std::uint32_t>(in) != CACHE_VERSION){
+            if(detail::read_value<std::uint32_t>(in) != CACHE_VERSION){
                 throw std::runtime_error("'" + filename + "' is a reaction cache of another version, make it again");
             }
-            if(_read<std::uint32_t>(in) != CACHE_BYTE_ORDER){
+            if(detail::read_value<std::uint32_t>(in) != CACHE_BYTE_ORDER){
                 throw std::runtime_error("'" + filename + "' was made on a machine with another byte order, make it again");
             }
 
-            std::vector<std::vector<double>> grids(_read<std::uint64_t>(in));
+            std::vector<std::vector<double>> grids(detail::read_value<std::uint64_t>(in));
             for(auto& grid: grids){
-                grid.resize(_read<std::uint64_t>(in));
-                _read(in, grid.data(), grid.size());
+                grid.resize(detail::read_value<std::uint64_t>(in));
+                detail::read_array(in, grid.data(), grid.size());
             }
 
-            ReactionData reaction_data(_read<std::uint64_t>(in));
+            ReactionData reaction_data(detail::read_value<std::uint64_t>(in));
             for(auto& xs: reaction_data){
-                xs.parent_zai = _read<std::int32_t>(in);
-                xs.mt_number = _read<std::int32_t>(in);
-                xs.final_state = _read<std::int32_t>(in);
-                xs.product_za = _read<std::int32_t>(in);
-                const auto grid = _read<std::uint32_t>(in);
-                const auto first = _read<std::uint64_t>(in);
-                const auto count = _read<std::uint64_t>(in);
+                xs.parent_zai = detail::read_value<std::int32_t>(in);
+                xs.mt_number = detail::read_value<std::int32_t>(in);
+                xs.final_state = detail::read_value<std::int32_t>(in);
+                xs.product_za = detail::read_value<std::int32_t>(in);
+                const auto grid = detail::read_value<std::uint32_t>(in);
+                const auto first = detail::read_value<std::uint64_t>(in);
+                const auto count = detail::read_value<std::uint64_t>(in);
                 if((grid >= grids.size()) || (first > grids[grid].size()) || (count > grids[grid].size() - first)){
                     throw std::runtime_error("The reaction cache '" + filename + "' is not valid");
                 }
                 xs.energies = grids[grid];
                 xs.values.assign(xs.energies.size(), 0.0);
-                _read(in, xs.values.data() + first, count);
+                detail::read_array(in, xs.values.data() + first, count);
             }
             return reaction_data;
         }

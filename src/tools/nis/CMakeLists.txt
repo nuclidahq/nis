@@ -8,6 +8,7 @@ set (NIS_EXE_SOURCES nis.cpp)
 link_directories (${NIS_BUILD_DIR}/lib)
 add_executable (${NIS_EXE_NAME} ${NIS_EXE_SOURCES})
 
+target_include_directories(${NIS_EXE_NAME} PRIVATE ${CLI_INCLUDES})
 target_link_libraries(${NIS_EXE_NAME} PRIVATE ${NIS_LIB_NAME})
 
 # Set the exe properties

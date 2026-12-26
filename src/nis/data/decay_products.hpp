@@ -56,7 +56,7 @@ namespace nis {
 
             DecayProductT get_products(int parent_zai) const{
                 const zai::triple parent_triple = zai::decompose(parent_zai);
-                // TODO: need to deal with isometric state
+                // Isomeric state transition is handled by the caller via final_isomeric_state.
                 const int daughter_zai = zai::make(std::get<0>(parent_triple),
                                                    std::get<1>(parent_triple),
                                                    std::get<2>(parent_triple));
@@ -86,12 +86,10 @@ namespace nis {
             };
         };
 
-        // this one is tricky :) - we need more information/data from MT=454,459
+        // Spontaneous fission products come from fission yields (MF=8 MT=454) in construct_decay_matrix.
         struct SFDecayReactionProducts{
 
-            DecayProductT get_products(int parent_zai) const{
-                // const zai::triple parent_triple = zai::decompose(parent_zai);
-                // todo: ....
+            DecayProductT get_products([[maybe_unused]] int parent_zai) const{
                 return DecayProductT(-1, {});
             };
         };
@@ -111,7 +109,6 @@ namespace nis {
         struct ToSinkDecayReactionProducts{
 
             DecayProductT get_products([[maybe_unused]] int parent_zai) const{
-                // const zai::triple parent_triple = zai::decompose(parent_zai);
                 return DecayProductT(-1, {});
             };
         };

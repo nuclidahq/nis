@@ -10,7 +10,8 @@ Calculations: irradiate a material, let it decay, or compare libraries.
 from __future__ import annotations
 
 import math
-from collections import namedtuple
+from dataclasses import dataclass
+from typing import Any
 
 from ._library import Library
 from ._materials import Material
@@ -72,7 +73,12 @@ def _library(library) -> Library:
 # ---------------------------------------------------------------------------------------------------------------
 # schedules
 
-Step = namedtuple("Step", "duration flux spectrum label")
+@dataclass(frozen=True)
+class Step:
+    duration: float
+    flux: float
+    spectrum: Any
+    label: str
 
 
 class Schedule:
@@ -82,16 +88,16 @@ class Schedule:
         nis.Schedule().irradiate("1 y", flux=1e14).cool("1 d").irradiate("1 w", flux=5e13).cool("1 y")
     """
 
-    def __init__(self):
-        self.steps = []
+    def __init__(self) -> None:
+        self.steps: list[Step] = []
 
-    def irradiate(self, time, flux: float, spectrum=None, label: str = None) -> "Schedule":
+    def irradiate(self, time, flux: float, spectrum=None, label: str | None = None) -> Schedule:
         """an irradiation for a length of time (a step of "1 d" is 1 day long), with a flux in n/cm²/s"""
         label = label or f"irradiate {_describe_time(time)}"
         self.steps.append(Step(_positive_duration(time), _positive_flux(flux), spectrum, label))
         return self
 
-    def cool(self, time, label: str = None) -> "Schedule":
+    def cool(self, time, label: str | None = None) -> Schedule:
         """no flux for a length of time: cool("1 d") then cool("1 d") gives 2 days of cooling"""
         self.steps.append(Step(_positive_duration(time), 0.0, None, label or f"cool {_describe_time(time)}"))
         return self
@@ -153,8 +159,8 @@ def _describe(material: Material, what: str, library: Library) -> str:
     return f"{material.name} ({material.mass:.4g} g), {what}, {library.title}"
 
 
-def irradiate(material, spectrum=None, flux: float = None, time=None, cooling=(), *, library="jeff4",
-              schedule: Schedule = None) -> Result:
+def irradiate(material, spectrum=None, flux: float | None = None, time=None, cooling=(), *, library="jeff4",
+              schedule: Schedule | None = None) -> Result:
     """
     Irradiate a material, then let it cool.
 

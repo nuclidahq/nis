@@ -88,13 +88,13 @@ namespace nis {
             return split;
         }
 
-        void internal::check_cross_section(const std::vector<double>& xs_energies, const std::vector<double>& xs_values){
+        void detail::check_cross_section(const std::vector<double>& xs_energies, const std::vector<double>& xs_values){
             if((xs_energies.size() < 2) || (xs_energies.size() != xs_values.size())){
                 throw std::invalid_argument("Cross section must have at least 2 points and the same number of energies and values");
             }
         }
 
-        double internal::collapse_on_groups(const std::vector<double>& group_flux, const std::vector<double>& xs_values){
+        double detail::collapse_on_groups(const std::vector<double>& group_flux, const std::vector<double>& xs_values){
             // because it is INT=1 (constant) the last value has no bin, so we leave it out
             assert(group_flux.size() + 1 == xs_values.size());
             double d_product = 0;
@@ -107,9 +107,9 @@ namespace nis {
         double collapse_cross_section(const core::Spectrum<double>& in_spectrum,
                                       const std::vector<double>& xs_energies,
                                       const std::vector<double>& xs_values){
-            internal::check_cross_section(xs_energies, xs_values);
+            detail::check_cross_section(xs_energies, xs_values);
             const core::Spectrum<double> data_spectrum = core::convert_by_lethargy<double>(in_spectrum, xs_energies);
-            return internal::collapse_on_groups(data_spectrum.y(), xs_values);
+            return detail::collapse_on_groups(data_spectrum.y(), xs_values);
         }
 
         void add_reaction_rate(Eigen::SparseMatrix<double>& reaction_mat, const std::map<int, int>& zai_map,
@@ -160,7 +160,7 @@ namespace nis {
             // the rates of all the reactions, before they go into the matrix
             struct CollapsedRates {
                 // the reactions that are split by residual state
-                std::map<internal::ReactionKey, internal::ReactionRates> split;
+                std::map<detail::ReactionKey, detail::ReactionRates> split;
                 // fission of a parent with yields, by parent
                 std::map<int, FissionGroupRates> fission;
                 // MT=4 and MT=5. MF=3 MT=5 is not used, as it does not always agree with the sum in MF=10.
@@ -170,18 +170,18 @@ namespace nis {
             CollapsedRates collapse_reactions(const ReactionData& reaction_data, const core::Spectrum<double>& spectrum,
                                               const FissionYieldData* fission_yields){
                 CollapsedRates rates;
-                internal::GridFlux grid_flux(reaction_data, spectrum);
+                detail::GridFlux grid_flux(reaction_data, spectrum);
                 for(std::size_t i = 0; i < reaction_data.size(); ++i){
                     const CrossSection& xs = reaction_data[i];
-                    if(!internal::is_used(xs)){
+                    if(!detail::is_used(xs)){
                         continue;
                     }
-                    if(internal::is_transfer_mt(xs.mt_number)){
-                        const internal::Transfer transfer = internal::transfer_of(xs).value();
+                    if(detail::is_transfer_mt(xs.mt_number)){
+                        const detail::Transfer transfer = detail::transfer_of(xs).value();
                         rates.transfers[{xs.parent_zai, transfer.product, transfer.parent_loss}] += grid_flux.collapse(i, xs);
                     }
-                    else if(internal::uses_yields(xs, fission_yields)){
-                        internal::check_cross_section(xs.energies, xs.values);
+                    else if(detail::uses_yields(xs, fission_yields)){
+                        detail::check_cross_section(xs.energies, xs.values);
                         const std::vector<double>& flux = grid_flux.of_cross_section(i);
                         FissionGroupRates& f = rates.fission[xs.parent_zai];
                         f.bounds = xs.energies;
@@ -198,12 +198,12 @@ namespace nis {
             }
 
             void add_split_reactions(Eigen::SparseMatrix<double>& reaction_mat,
-                                     const std::map<internal::ReactionKey, internal::ReactionRates>& split){
+                                     const std::map<detail::ReactionKey, detail::ReactionRates>& split){
                 for(const auto& [key, r]: split){
                     const auto [parent_zai, mt_number] = key;
                     for(const auto& [state, rate]: split_rate_by_state(r.total, r.states)){
                         add_reaction_rate(reaction_mat, ZAI_MAP, parent_zai, mt_number, rate,
-                                          internal::tracked_final_state(parent_zai, mt_number, state));
+                                          detail::tracked_final_state(parent_zai, mt_number, state));
                     }
                 }
             }
@@ -216,14 +216,14 @@ namespace nis {
                     for(const auto r: f.rates){
                         total += r;
                     }
-                    if((total <= 0.) || !internal::is_tracked(parent_zai)){
+                    if((total <= 0.) || !detail::is_tracked(parent_zai)){
                         continue;
                     }
                     const int parent_index = ZAI_MAP.at(parent_zai);
                     reaction_mat.coeffRef(parent_index, parent_index) -= total;
                     for(const auto& [product, y]: weighted_yields(fission_yields.at(parent_zai), f.bounds, f.rates)){
                         // if we don't track this isomer, the atoms go to the ground state
-                        _add_transfer(reaction_mat, parent_zai, internal::tracked_or_ground(product), total*y, false);
+                        _add_transfer(reaction_mat, parent_zai, detail::tracked_or_ground(product), total*y, false);
                     }
                 }
             }
@@ -241,38 +241,38 @@ namespace nis {
                 const auto [residual, secondaries] = compute_reaction_products(parent_zai, mt_number, final_state);
                 entries.emplace_back(parent_index, parent_index, 0.0);
                 for(const int daughter_zai: secondaries){
-                    entries.emplace_back(parent_index, internal::index_or_sink(daughter_zai), 0.0);
+                    entries.emplace_back(parent_index, detail::index_or_sink(daughter_zai), 0.0);
                 }
-                entries.emplace_back(parent_index, internal::index_or_sink(residual), 0.0);
+                entries.emplace_back(parent_index, detail::index_or_sink(residual), 0.0);
             }
 
             // the entries that one cross section can add, for any spectrum and any values
             void add_entries_of(std::vector<Eigen::Triplet<double>>& entries, const CrossSection& xs,
                                 const FissionYieldData* fission_yields){
                 const int p = ZAI_MAP.at(xs.parent_zai);
-                if(internal::is_transfer_mt(xs.mt_number)){
-                    const internal::Transfer transfer = internal::transfer_of(xs).value();
+                if(detail::is_transfer_mt(xs.mt_number)){
+                    const detail::Transfer transfer = detail::transfer_of(xs).value();
                     if(transfer.parent_loss){
                         entries.emplace_back(p, p, 0.0);
                     }
-                    entries.emplace_back(p, internal::index_or_sink(transfer.product), 0.0);
+                    entries.emplace_back(p, detail::index_or_sink(transfer.product), 0.0);
                     return;
                 }
-                if(internal::uses_yields(xs, fission_yields)){
+                if(detail::uses_yields(xs, fission_yields)){
                     entries.emplace_back(p, p, 0.0);
                     for(const auto& set: fission_yields->at(xs.parent_zai).yields){
                         for(const auto& [product, y]: set){
-                            entries.emplace_back(p, internal::index_or_sink(internal::tracked_or_ground(product)), 0.0);
+                            entries.emplace_back(p, detail::index_or_sink(detail::tracked_or_ground(product)), 0.0);
                         }
                     }
                     return;
                 }
                 // split_rate_by_state can give a rate to the ground state for all the data, and to the state of xs
                 add_path_entries(entries, p, xs.parent_zai, xs.mt_number,
-                                 internal::tracked_final_state(xs.parent_zai, xs.mt_number, 0));
+                                 detail::tracked_final_state(xs.parent_zai, xs.mt_number, 0));
                 if(xs.final_state != ALL_STATES){
                     add_path_entries(entries, p, xs.parent_zai, xs.mt_number,
-                                     internal::tracked_final_state(xs.parent_zai, xs.mt_number, xs.final_state));
+                                     detail::tracked_final_state(xs.parent_zai, xs.mt_number, xs.final_state));
                 }
             }
         }
@@ -297,7 +297,7 @@ namespace nis {
             // from the paths of the data, not from the rates: a cross section with all its values 0 has entries too
             std::vector<Eigen::Triplet<double>> entries;
             for(const auto& xs: reaction_data){
-                if(internal::is_used(xs) && internal::is_tracked(xs.parent_zai)){
+                if(detail::is_used(xs) && detail::is_tracked(xs.parent_zai)){
                     add_entries_of(entries, xs, fission_yields);
                 }
             }
