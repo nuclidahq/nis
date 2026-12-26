@@ -22,6 +22,7 @@ from .minidatatests import *
 from .downloadtests import *
 from .paritytests import *
 from .apitests import *
+from .uncertaintytests import *
 
 
 def main():

@@ -21,6 +21,7 @@
 #include "nis/endf/reaction_cache.hpp"
 #include "nis/io/helpers.hpp"
 #include "nis/validate.hpp"
+#include "nis/uncertainty/uncertainty.hpp"
 
 using namespace nis;
 
@@ -43,18 +44,6 @@ namespace {
         std::string write_input = "";
         // what to do if a step fails: keep (the default, as before), error, stop or continue
         std::string on_failure = "keep";
-    };
-
-    struct DecayData {
-        Eigen::SparseMatrix<double> matrix;
-        core::DecayEnergyData<double> energy_data;
-    };
-
-    // the reaction matrix is linear in the flux, so make it once from the spectrum
-    // as it is given, then scale it for the flux of each step
-    struct ReactionData {
-        Eigen::SparseMatrix<double> matrix;
-        double spectrum_total = 0.0;
     };
 
     void add_options(CLI::App& app, Options& options){
@@ -82,8 +71,44 @@ namespace {
         app.add_option("--write-input", options.write_input, "Write the input to this file and do not run: JSON if the name ends in .json, else the text format");
     }
 
-    // read the decay tape once, for the matrix and the decay energies
-    // no value if no file is given
+    // the settings of the uncertainty section of the input that the method does not use
+    void warn_unused_settings(const core::UncertaintyInput<double>& input){
+        const auto warn = [](const std::string& message){ std::cerr << "warning: " << message << "\n"; };
+        if(input.method == "none"){
+            const bool other = (input.flux != 0.0) || (input.default_reaction != 0.0) || !input.reactions.empty() ||
+                               input.budget || input.derivatives || input.samples || input.seed || input.sampling ||
+                               input.threads;
+            if(other){
+                warn("the uncertainty method is none, so the other uncertainty settings are not used");
+            }
+            return;
+        }
+        if((input.method != "monte-carlo") && (input.samples || input.seed || input.sampling)){
+            warn("samples, seed and sampling are only for the uncertainty method monte-carlo, they are not used");
+        }
+        if((input.method != "linear") && input.budget){
+            warn("budget is only for the uncertainty method linear, it is not used");
+        }
+        if((input.method != "linear") && input.derivatives){
+            warn("derivatives is only for the uncertainty method linear, it is not used");
+        }
+    }
+
+    uncertainty::Options uncertainty_options(const core::UncertaintyInput<double>& input, double threshold){
+        uncertainty::Options options;
+        options.flux_uncertainty = input.flux;
+        options.default_reaction_uncertainty = input.default_reaction;
+        options.threshold = threshold;
+        options.budget_size = input.budget.value_or(0);
+        options.derivatives = input.derivatives.value_or(options.derivatives);
+        options.samples = input.samples.value_or(options.samples);
+        // empty: a random seed, which the output gives
+        options.seed = input.seed;
+        options.sampling = input.sampling.value_or(options.sampling);
+        options.threads = input.threads.value_or(options.threads);
+        return options;
+    }
+
     std::optional<data::FissionYieldData> read_yields(const std::string& filename){
         if(filename.empty()){
             return std::nullopt;
@@ -91,30 +116,29 @@ namespace {
         return endf::read_fission_yields_from_file(filename);
     }
 
-    DecayData read_decay_data(const std::string& filename, const std::optional<data::FissionYieldData>& sf_yields){
-        const data::DecayData decay_data = endf::read_decay_data_from_file(filename);
-        return DecayData{data::construct_decay_matrix(decay_data, sf_yields.has_value() ? &sf_yields.value() : nullptr),
-                         data::construct_decay_energy_data(decay_data)};
+    template<typename T>
+    const T* pointer(const std::optional<T>& value){
+        return value.has_value() ? &value.value() : nullptr;
     }
 
     // no value if the input has no spectrum
-    std::optional<ReactionData> read_reaction_data(const core::BasicModel<double>& model,
-                                                   const std::string& filename,
-                                                   const std::optional<data::FissionYieldData>& fission_yields){
+    std::optional<data::ReactionData> read_reactions(const core::BasicModel<double>& model, const std::string& filename){
         if(model.spectrum == nullptr){
             return std::nullopt;
         }
         if(filename.empty()){
             throw std::invalid_argument("The input has a spectrum, so reaction data (--reaction-data) is required.\n");
         }
+        return endf::read_reaction_data(filename);
+    }
 
-        ReactionData data;
-        data.matrix = endf::construct_reaction_matrix(endf::read_reaction_data(filename), *model.spectrum.get(),
-                                                      fission_yields.has_value() ? &fission_yields.value() : nullptr);
-        for(const auto v: model.spectrum->y()){
-            data.spectrum_total += v;
+    void print_step_header(const std::vector<core::TimeStep<double>>& steps, std::size_t i, double time,
+                           double spectrum_total){
+        if(steps.size() > 1){
+            const auto& step = steps[i];
+            const double scale = solver::flux_scale(step, spectrum_total);
+            std::cout << "\nstep " << i + 1 << "\n    time " << time << "\n    flux " << step.flux.value_or(scale * spectrum_total * 1e4) << "\n";
         }
-        return data;
     }
 
     void print_result(const core::ModelResult<double>& result,
@@ -127,6 +151,79 @@ namespace {
         const Eigen::VectorX<double> inventory = io::helpers::vector_from_inventory<double>(result.nuclides);
         std::cout << "\nactivity\n    total " << core::compute_activity<double>(energy_data, inventory) << "\n";
         std::cout << core::compute_decay_heat<double>(energy_data, inventory);
+    }
+
+    void print_budget(const std::string& title, const std::vector<uncertainty::Contribution>& budget){
+        if(budget.empty()){
+            return;
+        }
+        std::cout << "\n" << title << "\n";
+        for(const auto& c: budget){
+            std::cout << "    " << c.fraction << " " << c.name << "\n";
+        }
+    }
+
+    // the same as print_result, with the standard deviation after each value
+    void print_uncertainty(const uncertainty::StepUncertainty& step, int budget){
+        std::cout << "\nnuclides\n";
+        for(const auto& [name, e]: step.nuclides){
+            // the adjoint gives the values only for most nuclides (std is not a number)
+            std::cout << "    " << name << " " << e.value;
+            if(!std::isnan(e.std)){
+                std::cout << " " << e.std;
+            }
+            std::cout << "\n";
+        }
+        std::cout << "\nactivity\n    total " << step.activity.value << " " << step.activity.std << "\n";
+        std::cout << "\ndecay_heat\n";
+        std::cout << "    total " << step.heat.value << " " << step.heat.std << "\n";
+        std::cout << "    light_particle " << step.heat_light_particle.value << " " << step.heat_light_particle.std << "\n";
+        std::cout << "    electromagnetic " << step.heat_electromagnetic.value << " " << step.heat_electromagnetic.std << "\n";
+        std::cout << "    heavy_particle " << step.heat_heavy_particle.value << " " << step.heat_heavy_particle.std << "\n";
+        if(budget > 0){
+            print_budget("activity_budget", step.activity_budget);
+            print_budget("decay_heat_budget", step.heat_budget);
+        }
+    }
+
+    // the uncertainty run. It prints nothing if there is an error.
+    void run_uncertainty(const core::BasicModel<double>& model, const core::UncertaintyInput<double>& input,
+                         double threshold, const data::DecayData& decay_data,
+                         const std::optional<data::ReactionData>& reaction_data,
+                         const std::optional<data::FissionYieldData>& fission_yields,
+                         const std::optional<data::FissionYieldData>& sf_yields,
+                         const std::vector<core::TimeStep<double>>& steps, double spectrum_total){
+        const uncertainty::Options u_options = uncertainty_options(input, threshold);
+        std::optional<uncertainty::ReactionCovarianceData> covariances;
+        if(!input.reactions.empty()){
+            covariances = uncertainty::reaction_uncertainties(input.reactions);
+        }
+        const uncertainty::NuclearData nuclear_data{&decay_data, pointer(reaction_data), pointer(fission_yields),
+                                                    pointer(sf_yields), pointer(covariances)};
+        const auto result = input.method == "linear"
+            ? uncertainty::propagate_linear(model, nuclear_data, u_options)
+            : uncertainty::propagate_monte_carlo(model, nuclear_data, u_options);
+        for(const auto& warning: result.warnings){
+            std::cerr << "warning: " << warning << "\n";
+        }
+        std::cout << "uncertainty\n    method " << result.method << "\n    parameters " << result.parameters.size() << "\n";
+        if((result.method == "linear") && (u_options.derivatives == "adjoint")){
+            // the nuclides have the values only, but the budget nuclides
+            std::cout << "    derivatives adjoint\n";
+        }
+        if(result.method == "monte_carlo"){
+            std::cout << "    samples " << result.samples << "\n";
+            if(result.seed.has_value()){
+                // give it in the uncertainty section to repeat the run
+                std::cout << "    seed " << result.seed.value() << "\n";
+            }
+        }
+        double time = 0.0;
+        for(std::size_t i = 0; i < steps.size(); ++i){
+            time += steps[i].dt;
+            print_step_header(steps, i, time, spectrum_total);
+            print_uncertainty(result.steps[i], u_options.budget_size);
+        }
     }
 
     // prints the warnings and errors of the input to stderr, true if the run can go on
@@ -166,6 +263,12 @@ namespace {
         };
     }
 
+    void print_input_error(const std::exception& ex){
+        const std::string message = ex.what();
+        std::cerr << message << ((message.empty() || (message.back() != '\n')) ? "\n" : "")
+                  << "The input has errors, so NIS did not run.\n";
+    }
+
     // the exit code: 0 if done, 1 if a step failed (--on-failure stop), 2 if the input has an error
     int run(const Options& options){
         io::json::Input<double> input;
@@ -173,10 +276,20 @@ namespace {
             input = io::helpers::read_input_file<double>(options.input);
         }
         catch(const std::invalid_argument& ex){
-            std::cerr << ex.what() << "The input has errors, so NIS did not run.\n";
+            print_input_error(ex);
             return 2;
         }
         const auto& model = input.model;
+        // the reaction lines of the uncertainty section are input too
+        if(model.uncertainty.given && (model.uncertainty.method != "none") && !model.uncertainty.reactions.empty()){
+            try{
+                uncertainty::reaction_uncertainties(model.uncertainty.reactions);
+            }
+            catch(const std::invalid_argument& ex){
+                print_input_error(ex);
+                return 2;
+            }
+        }
 
         if(!options.write_input.empty()){
             io::helpers::write_input_file<double>(input, options.write_input);
@@ -195,33 +308,49 @@ namespace {
         // -t wins over the threshold of a JSON input
         const double threshold = (!options.threshold_given && input.threshold.has_value()) ? input.threshold.value() : options.threshold;
 
-        const DecayData decay = read_decay_data(options.decay_data, read_yields(options.sf_yields));
-        const std::optional<ReactionData> reaction = read_reaction_data(model, options.reaction_data,
-                                                                        read_yields(options.fission_yields));
-        const double spectrum_total = reaction.has_value() ? reaction->spectrum_total : 0.0;
+        const std::optional<data::FissionYieldData> sf_yields = read_yields(options.sf_yields);
+        const std::optional<data::FissionYieldData> fission_yields = read_yields(options.fission_yields);
+        const data::DecayData decay_data = endf::read_decay_data_from_file(options.decay_data);
+        const std::optional<data::ReactionData> reaction_data = read_reactions(model, options.reaction_data);
+        const double spectrum_total = solver::spectrum_total(model);
+        const auto steps = solver::time_steps(model);
+
+        // the uncertainties only for an input with an uncertainty section (and a method that is not none), so the
+        // output of the other inputs is the same as before
+        const auto& uncertainty_input = model.uncertainty;
+        if(uncertainty_input.given){
+            warn_unused_settings(uncertainty_input);
+            if(uncertainty_input.method != "none"){
+                if(options.on_failure != "keep"){
+                    std::cerr << "warning: --on-failure is not used for the uncertainty run, a failed step stops it\n";
+                }
+                run_uncertainty(model, uncertainty_input, threshold, decay_data, reaction_data, fission_yields,
+                                sf_yields, steps, spectrum_total);
+                return 0;
+            }
+        }
+
+        const Eigen::SparseMatrix<double> decay_mat = data::construct_decay_matrix(decay_data, pointer(sf_yields));
+        const core::DecayEnergyData<double> energy_data = data::construct_decay_energy_data(decay_data);
+        // the reaction matrix is linear in the flux, so make it once from the spectrum
+        // as it is given, then scale it for the flux of each step. An empty matrix is no reactions.
+        const Eigen::SparseMatrix<double> reaction_mat = reaction_data.has_value()
+            ? data::construct_reaction_matrix(reaction_data.value(), *model.spectrum.get(), pointer(fission_yields))
+            : Eigen::SparseMatrix<double>();
 
         // do computation using CRAM48 as default
         // permit other solvers in the future
         const solver::solver_func<double> solver_function = &core::cram48::solve<double>;
-        // an empty matrix is no reactions
-        const Eigen::SparseMatrix<double> no_reactions;
-        const Eigen::SparseMatrix<double>& reaction_mat = reaction.has_value() ? reaction->matrix : no_reactions;
         bool failed = false;
-        const auto results = solver::compute_steps<double>(model, decay.matrix, reaction_mat,
+        const auto results = solver::compute_steps<double>(model, decay_mat, reaction_mat,
                                                            spectrum_total, solver_function,
                                                            failure_callback(options, failed));
-
-        const auto steps = solver::time_steps(model);
         double time = 0.0;
         // with --on-failure stop, the results stop before the failed step
         for(std::size_t i = 0; i < results.size(); ++i){
-            const auto& step = steps[i];
-            time += step.dt;
-            if(steps.size() > 1){
-                const double scale = solver::flux_scale(step, spectrum_total);
-                std::cout << "\nstep " << i + 1 << "\n    time " << time << "\n    flux " << step.flux.value_or(scale * spectrum_total * 1e4) << "\n";
-            }
-            print_result(results[i], decay.energy_data, threshold);
+            time += steps[i].dt;
+            print_step_header(steps, i, time, spectrum_total);
+            print_result(results[i], energy_data, threshold);
         }
         return failed ? 1 : 0;
     }
@@ -245,7 +374,8 @@ int main(int argc, char **argv){
       code = run(options);
     }
     catch(const std::exception& ex){
-      std::cerr << ex.what();
+      const std::string message = ex.what();
+      std::cerr << message << ((message.empty() || (message.back() != '\n')) ? "\n" : "");
       return 1;
     }
     catch(...){

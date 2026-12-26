@@ -17,7 +17,7 @@ nispy: the Python module of NIS, a nuclear inventory solver.
 The core functions (nis.core) and the data files (nis.data.download) are there for more control.
 """
 
-from ._nispy import __version__, core, data, zai
+from ._nispy import __version__, core, data, uncertainty, zai
 from ._data import LIBRARIES, data_folder, download
 from ._library import DecayChain, Library, Nuclide
 from ._reactions import Reaction
@@ -34,4 +34,4 @@ data.LIBRARIES = LIBRARIES
 
 __all__ = ["Comparison", "ComparisonTable", "DecayChain", "Library", "Material", "Nuclide", "Reaction", "Result",
            "Schedule", "Sensitivity", "SensitivityTable", "Snapshot", "Table", "compare", "core", "data", "decay",
-           "irradiate", "sensitivity", "spectrum", "zai"]
+           "irradiate", "sensitivity", "spectrum", "uncertainty", "zai"]
