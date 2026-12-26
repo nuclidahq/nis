@@ -293,6 +293,9 @@ class DecayBranch:
     daughter: str
     branching: float
 
+    def __iter__(self):
+        return iter((self.mode, self.daughter, self.branching))
+
 
 class Nuclide:
     """The decay data of one nuclide in a library. Setting half_life changes the data of that library only."""
@@ -386,6 +389,9 @@ class DecayLink:
     daughter: str
     mode: str
     branching: float
+
+    def __iter__(self):
+        return iter((self.parent, self.daughter, self.mode, self.branching))
 
 
 class DecayChain:

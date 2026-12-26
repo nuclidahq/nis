@@ -34,6 +34,9 @@ class SensitivityRow:
     name: str
     sensitivity: float
 
+    def __iter__(self):
+        return iter((self.name, self.sensitivity))
+
 
 class SensitivityTable(list):
     """rows of SensitivityRow(name, sensitivity in % per %), printed as a table"""

@@ -80,6 +80,9 @@ class Step:
     spectrum: Any
     label: str
 
+    def __iter__(self):
+        return iter((self.duration, self.flux, self.spectrum, self.label))
+
 
 class Schedule:
     """

@@ -38,6 +38,9 @@ class Row:
     fraction: float
     half_life: float
 
+    def __iter__(self):
+        return iter((self.nuclide, self.value, self.fraction, self.half_life))
+
 
 class Table(list):
     """rows of (nuclide, value, fraction of the total, half-life in s), printed as a table"""
@@ -59,6 +62,9 @@ class ComparisonRow:
     nuclide: str
     values: dict[str, float | None]
     ratios: dict[str, float | None]
+
+    def __iter__(self):
+        return iter((self.nuclide, self.values, self.ratios))
 
 
 class ComparisonTable(list):
