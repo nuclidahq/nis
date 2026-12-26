@@ -20,6 +20,7 @@
 #include "nis/cram.hpp"
 #include "nis/cram_adjoint.hpp"
 #include "nis/decayheat.hpp"
+#include "nis/gradient.hpp"
 #include "nis/nuclides.hpp"
 #include "nis/solver.hpp"
 #include "nis/steps_gradient.hpp"
@@ -393,4 +394,29 @@ TEST_CASE( "compute_steps_gradient: reachable_only with no reactions is the same
     REQUIRE_THAT( part.d_n0(index("Ni60")), WithinRel(1.0, 1e-12) );
     REQUIRE_THAT( part.d_dt[1], WithinRel(lambda*1e10*std::exp(-2e8*lambda), 1e-10) );
     REQUIRE_THAT( part.d_dt[0], WithinRel(part.d_dt[1], 1e-10) );
+}
+
+TEST_CASE( "spectrum_total_gradient: only the steps with a flux are normalised to the total", "[gradient]" ) {
+    const std::vector<core::TimeStep<double>> steps = {{1.0, 2e14}, {1.0, 0.0}, {1.0, std::nullopt}, {1.0, 4e14}};
+    const std::vector<double> d_scale = {3.0, 5.0, 7.0, 11.0};
+    const double total = 1e10;
+    // scale = flux 1e-4 / total: 2 and 4, and d(scale)/d(total) = -scale/total
+    REQUIRE_THAT( solver::detail::spectrum_total_gradient(steps, d_scale, total),
+                  WithinRel(-(3.0*2.0 + 11.0*4.0)/total, 1e-14) );
+    REQUIRE( solver::detail::spectrum_total_gradient({}, {}, total) == 0.0 );
+}
+
+TEST_CASE( "reaction_matrix_with_all_entries: the rates and the 0 entries of the pattern", "[gradient]" ) {
+    // Co59 (n,g) with no rate in this spectrum (all the flux is below its first energy)
+    const data::ReactionData reaction_data = {{270590, 102, {10.0, 20.0}, {1.0, 1.0}}};
+    const core::Spectrum<double> spectrum({1.0, 5.0}, {1e10});
+    const Matrix mat = solver::detail::reaction_matrix_with_all_entries(reaction_data, spectrum, nullptr, nullptr);
+    REQUIRE( mat.nonZeros() == 2 );
+    REQUIRE( mat.cwiseAbs().sum() == 0.0 );
+    // the same with the pattern given
+    const Matrix pattern = data::reaction_matrix_pattern(reaction_data);
+    REQUIRE( solver::detail::reaction_matrix_with_all_entries(reaction_data, spectrum, nullptr, &pattern).nonZeros() == 2 );
+    const Matrix small(3, 3);
+    REQUIRE_THROWS_WITH( solver::detail::reaction_matrix_with_all_entries(reaction_data, spectrum, nullptr, &small),
+                         Equals("The reaction pattern must have the size of the reaction matrix.\n") );
 }
