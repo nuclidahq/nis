@@ -12,6 +12,8 @@ set(CPP_UNIT_TESTS_SOURCES
   test_util.cpp
   test_abundances.cpp
   test_zai.cpp
+  test_physics.cpp
+  test_validate.cpp
   data/test_decay_data.cpp
   data/test_reaction_data.cpp
   endf/test_decay.cpp

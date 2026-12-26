@@ -86,3 +86,14 @@ TEST_CASE( "name from ZAI", "[get_name_from]" ) {
     REQUIRE( get_name_from(882230) == "Ra223" );
     REQUIRE( get_name_from(882343) == "Ra234o" );
 }
+TEST_CASE( "name from ZAI with an unknown element or state", "[get_name_from]" ) {
+    // Z = 200 is not an element
+    REQUIRE( get_name_from(2002000) == "" );
+    // Z = 0 is not an element either
+    REQUIRE( get_name_from(0) == "" );
+}
+
+TEST_CASE( "ZAI from a name with spaces at the end, or no mass", "[get_from_name]" ) {
+    REQUIRE( get_from_name("Co60  ") == 270600 );
+    REQUIRE( get_from_name("   ") == -1 );
+}
