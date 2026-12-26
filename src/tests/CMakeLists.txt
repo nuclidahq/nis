@@ -12,14 +12,24 @@ set(CPP_UNIT_TESTS_SOURCES
   test_util.cpp
   test_abundances.cpp
   test_zai.cpp
+  test_physics.cpp
+  test_validate.cpp
+  test_steps_gradient.cpp
+  data/test_decay_products.cpp
+  data/test_fission_yields_data.cpp
+  data/test_reaction_internal.cpp
+  data/test_reaction_gradient.cpp
   data/test_decay_data.cpp
   data/test_reaction_data.cpp
   endf/test_decay.cpp
   endf/test_fission_yields.cpp
   endf/test_reaction.cpp
+  endf/test_endf_tapes.cpp
   io/test_benchmark_decks.cpp
   io/test_helpers.cpp
   io/test_json_validate.cpp
+  io/test_input_output.cpp
+  io/test_json.cpp
   test_reference_equivalence.cpp
   test_integration_mini.cpp
 )

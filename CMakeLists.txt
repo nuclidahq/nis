@@ -7,6 +7,7 @@ option(BUILD_TESTS "Build unit tests" ON)
 option(BUILD_PY_API "Build python bindings" OFF)
 option(BUILD_TOOLS "Build the nis programs" ON)
 option(USE_SYSTEM_CATCH2 "Use a pre-installed version of Catch2" OFF)
+option(ENABLE_COVERAGE "Build with gcov line coverage (GCC or Clang)" OFF)
 # Set release build by default
 set (CMAKE_BUILD_TYPE Release CACHE STRING "Select which configuration to build.")
 
@@ -41,6 +42,10 @@ else()
     endif()
     set( CMAKE_CXX_FLAGS_DEBUG "-O0 -g" )
     set( CMAKE_CXX_FLAGS_RELEASE "-O3" )
+    if(ENABLE_COVERAGE)
+        add_compile_options(--coverage)
+        add_link_options(--coverage)
+    endif()
 endif()
 set( CMAKE_EXE_LINKER_FLAGS " ${CMAKE_EXE_LINKER_FLAGS}")# -static-libgcc -static-libstdc++ -static")
 

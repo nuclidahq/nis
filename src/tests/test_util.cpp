@@ -1,5 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <list>
+#include <sstream>
+#include <string>
+#include <vector>
+
 #include "nis/util.hpp"
 
 using namespace nis::util;
@@ -59,4 +64,48 @@ TEST_CASE( "Rtrim string", "[string_rtrim]" ){
     REQUIRE( string_rtrim("dhask    a") == "dhask    a" );
     REQUIRE( string_rtrim("    dhask    a") == "    dhask    a" );
     REQUIRE( string_rtrim("   A  space     ") == "   A  space" );
+}
+TEST_CASE( "CompileTimeMap gives the value of a key, or the default", "[CompileTimeMap]" ){
+    constexpr CompileTimeMap<int, int, 3> m{{{{1, 10}, {2, 20}, {5, 50}}}};
+
+    REQUIRE( m[2] == 20 );
+    REQUIRE( m[1] == 10 );
+    REQUIRE( m[5] == 50 );
+    // a key that is not in the map gives the default value
+    REQUIRE( m[3] == 0 );
+}
+
+TEST_CASE( "Map from an empty array", "[make_map_index_lookup]" ){
+    constexpr std::array<int, 0> arr = {};
+    REQUIRE( make_map_index_lookup(arr).empty() );
+}
+
+TEST_CASE( "Split a line of a stream", "[string_split]" ){
+    std::istringstream ss("  1.0  2e3 abc\nnext line");
+    std::vector<std::string> tokens;
+    string_split<' '>(ss, tokens);
+    // the empty tokens between the spaces are left out
+    REQUIRE( tokens == std::vector<std::string>{"1.0", "2e3", "abc"} );
+
+    // only one line is read each time
+    std::vector<std::string> next;
+    string_split<' '>(ss, next);
+    REQUIRE( next == std::vector<std::string>{"next", "line"} );
+
+    // another delimiter, and a list
+    std::istringstream csv("a,b,,c");
+    std::list<std::string> parts;
+    string_split<','>(csv, parts);
+    REQUIRE( parts == std::list<std::string>{"a", "b", "c"} );
+
+    // an empty stream gives nothing
+    std::istringstream empty("");
+    std::vector<std::string> none;
+    string_split<' '>(empty, none);
+    REQUIRE( none.empty() );
+}
+
+TEST_CASE( "Rtrim of other whitespace", "[string_rtrim]" ){
+    REQUIRE( string_rtrim("abc\t\r\n") == "abc" );
+    REQUIRE( string_rtrim(" \t\r\n") == "" );
 }

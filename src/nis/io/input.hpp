@@ -6,6 +6,8 @@
 #include <sstream>
 #include <map>
 #include <memory>
+#include <stdexcept>
+#include <string>
 
 #include "nis/spectrum.hpp"
 #include "nis/model.hpp"
@@ -59,9 +61,11 @@ namespace nis{
                     }
                     if (line.substr(0, 2) == "dt") {
                         // "dt <seconds> [flux]", one line for each step
-                        iss.str(line.substr(3));
+                        iss.str(line.substr(2));
                         core::TimeStep<T> step;
-                        iss >> step.dt;
+                        if(!(iss >> step.dt)){
+                            throw std::invalid_argument("The input line '" + line + "' needs a time: dt <seconds> [flux].\n");
+                        }
                         T flux;
                         if(iss >> flux){
                             step.flux = flux;
@@ -78,7 +82,9 @@ namespace nis{
                                 break;
                             }
                             iss.str(line);
-                            iss >> key >> value;
+                            if(!(iss >> key >> value)){
+                                throw std::invalid_argument("The input line '" + line + "' needs a nuclide and its atoms.\n");
+                            }
                             data.nuclides[key] = std::stod(value);
                             iss.clear();
                         }
