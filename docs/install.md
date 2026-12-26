@@ -7,7 +7,8 @@ pip install nispy
 ```
 
 You need Python 3.12 or later. There are wheels for Linux (x86_64, aarch64), macOS (arm64, x86_64) and
-Windows (x86_64). `pip` also installs `numpy` and `scipy`.
+Windows (x86_64). `pip` also installs `numpy`, `scipy` and
+`rustjoy` (NJOY and PREPRO, to [process your own library](guide/nuclear-data.md#process-your-own-library)).
 
 Check the installation:
 

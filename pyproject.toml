@@ -7,14 +7,15 @@ name = "nispy"
 description = "Python bindings for NIS, a nuclear inventory solver"
 readme = "README.md"
 requires-python = ">=3.9"
-dependencies = ["numpy", "scipy"]
+# rustjoy (NJOY and PREPRO): for nispy.data.process, which makes cross sections from ENDF files
+dependencies = ["numpy", "scipy", "rustjoy>=0.7,<0.8; python_version >= '3.10'"]
 dynamic = ["version"]
 
 [project.optional-dependencies]
 # the FNS benchmark plots
 plot = ["matplotlib"]
-# NJOY and PREPRO for the reaction data processing (processing/process.py), Python 3.10 or newer
-processing = ["rustjoy>=0.7,<0.8; python_version >= '3.10'"]
+# rustjoy is a normal dependency now: this name stays so that "nispy[processing]" still installs
+processing = []
 
 [dependency-groups]
 dev = ["pytest", "matplotlib", "mpmath", "rustjoy>=0.7,<0.8; python_version >= '3.10'"]
@@ -50,6 +51,7 @@ cache-keys = [
     { file = "src/**/*.hpp" },
     { file = "src/python/nispy/**/*.py" },
     { file = "processing/nisdata/*.py" },
+    { file = "processing/nisdata/ukaea1102.txt" },
 ]
 
 # Wheels for a release (.github/workflows/release.yml). The C++ dependencies must be in

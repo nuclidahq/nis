@@ -75,11 +75,78 @@ reaction_data = core.reaction_data_from_file(str(cache))
 `reaction_data_from_file` reads both types of file. Make the cache again when the cross section file changes, or if a
 new version of NIS does not accept it. Use a cache only on the type of machine that made it.
 
+## Process your own library
+
+`nis.data.process` makes a NIS library from files in the ENDF-6 format: a library that NIS does not have, for example
+JENDL-5, or your own evaluations. Download the files, then process them one time:
+
+```python
+import nispy as nis
+
+report = nis.data.process("jendl5", ["jendl5-n.tar.gz", "jendl5-n_upd1.tar.gz", "jendl5-dec/", "jendl5-fpy/"],
+                          title="JENDL-5")
+```
+
+Then use the library by its name, as `"jeff4"`:
+
+```python
+lib = nis.Library("jendl5")
+tungsten = nis.Material("W", mass="1 kg")
+result = nis.irradiate(tungsten, spectrum="14 MeV", flux=1e14, time="1 y", library="jendl5")
+```
+
+**The sources** are a file, a folder or an archive (zip, tar, gz, bz2, xz), or a list of them. You do not need to unpack
+or sort the files:
+
+- NIS finds the type of the data (decay data, fission yields, cross sections) in each file.
+- If a nuclide is in more than one source, NIS uses the last one. Thus give the corrections of a library after the
+  library, in the correct order.
+- If a nuclide is two times in one source, with different data, NIS stops with an error.
+
+**The options:**
+
+| Option | Use |
+|---|---|
+| `title="JENDL-5"` | the name of the library in the results |
+| `only=["Fe56", "Co59"]` | make the cross sections of these nuclides only, for a quick test |
+| `temperature=600` | the temperature of the cross sections in K (the default is 293.6 K) |
+| `jobs=4` | the number of nuclides to process at the same time (the default is the number of cores) |
+
+**The time.** The decay data and the yields take seconds. The cross sections take from seconds to minutes for each
+nuclide. You can stop a run: the next run with the same sources continues. A new run processes only the nuclides
+that changed. A nuclide can use 1 GB of memory, so use a smaller `jobs` if the memory is not sufficient.
+
+:::{important}
+The library has the data of the sources of the last run. Give all the sources each time, not only the new ones.
+:::
+
+**Check the report.** NIS prints it at the end, and `process` returns it:
+
+```python
+print(report)
+report.ok          # False if a nuclide failed
+report.failed      # {part: {nuclide: error}}
+report.nuclides    # {"decay": 4071, "nfy": 31, "sfy": 10, "reactions": 795}
+```
+
+A nuclide that failed is **not in the library**. Compare the numbers of nuclides with the numbers of the publisher.
+The logs of the cross sections are in the folder `nuclides/logs` of the library.
+
+**The parts.** A library can have only some of the parts. Take the other parts from another library:
+
+```python
+lib = nis.Library(decay="jeff4", reactions="jendl5")
+```
+
+The library is in the folder `libraries/<name>` of `nis.data.data_folder()`. To remove it, delete this folder.
+
 ## Use other data
 
-- **Your own ENDF files.** The decay data and the fission yields must be ENDF-6 files, with all the nuclides in one
-  file. The cross sections must be group-wise (INT=1), for example from GROUPIE or GROUPR.
-- **Other libraries, for example TENDL.** The repository has a program that downloads and processes them. See
+- **One file that is ready.** The decay data and the fission yields must be ENDF-6 files, with all the nuclides in one
+  file. The cross sections must be group-wise (INT=1), for example from GROUPIE or GROUPR. Then use
+  `nis.Library(decay="my.dec", reactions="my.reac")`. Do not join ENDF files with `cat`: NIS gives an error for such
+  a file. Use `nis.data.process`.
+- **TENDL.** `nis.data.process` can read the archive of TENDL. The repository also has a program that downloads it. See
   [processing](https://github.com/nuclidahq/nis/blob/main/processing/README.md).
 - **Data made by hand.** See [Change the nuclear data](change-data.md).
 - **The original files.** `nis.data.download("jeff4", source="original")` gets the decay data and the fission yields

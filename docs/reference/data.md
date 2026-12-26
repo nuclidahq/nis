@@ -1,6 +1,6 @@
 # nispy.data
 
-The download of the nuclear data, and the list of the nuclides that NIS follows.
+The download and the processing of the nuclear data, and the list of the nuclides that NIS follows.
 
 :::{py:module} nispy.data
 :::
@@ -30,6 +30,58 @@ The folder of the downloads: `$NIS_DATA` if it is set, else `$XDG_CACHE_HOME/nis
 
 The libraries, and the parts of each: `{"jeff4": ["decay", "nfy", "sfy", "reactions"], ...}`.
 :::
+
+## Process
+
+::::{py:function} process(name, sources, *, title=None, only=None, temperature=293.6, jobs=None) -> Processed
+Make a library from ENDF-6 files: decay data, fission yields and neutron data. Then use it by its name:
+`nispy.Library(name)`. See [Process your own library](../guide/nuclear-data.md#process-your-own-library).
+
+:param name: the name of the library: letters, digits, `-`, `_` and `.`. Not a name in {py:data}`LIBRARIES`.
+:param sources: a file, a folder or an archive (zip, tar, gz, bz2, xz), or a list of them. If a nuclide is in more than
+  one source, the last one is used.
+:param title: the name in the results, for example `"JENDL-5"`. `None` is the name.
+:param only: the nuclides to make cross sections for, for example `["Fe56"]`. `None` is all the nuclides.
+:param temperature: the temperature of the cross sections in K.
+:param jobs: the number of nuclides to process at the same time. `None` is the number of cores.
+:raises ValueError: if an argument is not correct, if a nuclide is two times in one source with different data, or if
+  the sources have no data that NIS can use.
+:raises FileNotFoundError: if a source does not exist.
+::::
+
+::::{py:class} Processed
+The report of {py:func}`process`. `print(report)` gives all of it. A nuclide that failed is not in the library.
+
+:::{py:attribute} ok
+:type: bool
+
+`True` if no nuclide failed.
+:::
+
+:::{py:attribute} nuclides
+:type: dict[str, int]
+
+The number of nuclides of each part: `"decay"`, `"nfy"`, `"sfy"` and `"reactions"`.
+:::
+
+:::{py:attribute} files
+:type: dict[str, str]
+
+The path of the file of each part.
+:::
+
+:::{py:attribute} failed
+:type: dict[str, dict[str, str]]
+
+The errors: `{part: {nuclide: error}}`. The part `"files"` has the ENDF files that NIS cannot read.
+:::
+
+:::{py:attribute} ignored
+:type: list[str]
+
+The files of the sources that are not ENDF files.
+:::
+::::
 
 ## The nuclides
 

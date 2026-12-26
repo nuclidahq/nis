@@ -14,6 +14,8 @@ Commands:
     run        process ENDF files to 1102 group cross sections, one file for each nuclide (in parallel)
     combine    join the processed files into one reaction data file (and make the NIS cache)
     tendl      all of it for a TENDL release: fetch, run, combine
+    library    make a library from your own ENDF files (decay data, yields and neutron data), the same as
+               nispy.data.process in Python: data/libraries/<name>/
 
 Examples:
     python3 processing/process.py bootstrap
@@ -23,6 +25,7 @@ Examples:
     uv run python processing/process.py tendl --year 2025 --output data/tendl2025.reac
     uv run python processing/process.py run path/to/endf --output processing/out/mylib -j 16
     uv run python processing/process.py combine processing/out/mylib --output data/mylib.reac --title "My library"
+    uv run python processing/process.py library jendl5 jendl5-n.tar.gz jendl5-n_upd1.tar.gz jendl5-dec/ --title JENDL-5
 """
 
 import argparse
@@ -31,7 +34,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from nisdata import endf, fetch, libraries, testfiles, ui
+from nisdata import custom, endf, fetch, libraries, testfiles, ui
 from nisdata.pipeline import BAD_VERSIONS, VERSION
 from nisdata.runner import is_archive, process_all, process_archive, summary_line
 
@@ -251,6 +254,20 @@ def cmd_libraries(args) -> int:
     return 0
 
 
+def cmd_library(args) -> int:
+    try:
+        from nispy._process import count_nuclides
+    except ImportError:
+        count_nuclides = None
+        print("nispy is not installed, so the files are not checked with NIS", file=sys.stderr)
+    report = custom.process_library(args.name, args.sources, Path(args.data) / "libraries", title=args.title,
+                                    only=args.only or None, temperature=args.temperature, jobs=args.jobs,
+                                    progress=args.progress, count=count_nuclides)
+    print(report, file=sys.stderr)
+    print(f"to use it: NIS_DATA={args.data}, then nispy.Library({args.name!r})", file=sys.stderr)
+    return 0 if report.ok else 1
+
+
 def _make(args, part: str) -> int:
     for key in args.libraries:
         libraries.make(libraries.get(key), part, args.raw, args.data, args.force)
@@ -394,6 +411,19 @@ def main() -> int:
     _add_allow_old(p)
     _add_run_options(p)
     p.set_defaults(func=cmd_tendl)
+
+    p = commands.add_parser("library", help="make a library from your own ENDF files (as nispy.data.process)")
+    p.add_argument("name", help="the name of the library, e.g. jendl5")
+    p.add_argument("sources", nargs="+", type=Path,
+                   help="ENDF files, folders and archives: if a nuclide is in more than one, the last one is used")
+    p.add_argument("--title", default=None, help="the name in the results, e.g. JENDL-5 (default: the name)")
+    p.add_argument("--data", type=Path, default=DEFAULT_DATA, help="the library is in <data>/libraries/<name>/")
+    p.add_argument("--only", nargs="*", default=[], help="cross sections of these nuclides only, e.g. Fe56 Co59")
+    p.add_argument("--temperature", type=float, default=293.6, help="K")
+    p.add_argument("-j", "--jobs", type=int, default=None,
+                   help="nuclides at the same time (default: the number of cores)")
+    p.add_argument("--progress", choices=ui.PROGRESS_MODES, default="auto")
+    p.set_defaults(func=cmd_library)
 
     args = parser.parse_args()
     try:

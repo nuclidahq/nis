@@ -60,8 +60,11 @@ A part can also be a file in the NIS format (see [Nuclear data](nuclear-data.md)
 mine = nis.Library(decay="my_data/my.dec", reactions="jeff4", title="my data")
 ```
 
-The library names are in {py:data}`nispy.data.LIBRARIES`. Only `jeff4` has cross sections now: a library with no
-cross sections can only do decay calculations.
+To make a library from the ENDF files of any other library, for example JENDL-5, see
+[Process your own library](nuclear-data.md#process-your-own-library). Then `nis.Library("jendl5")` gives it.
+
+The names of the libraries to download are in {py:data}`nispy.data.LIBRARIES`. Only `jeff4` has cross sections now: a
+library with no cross sections can only do decay calculations.
 
 - NIS downloads a part the first time that you use it, and reads the file only one time.
 - Two `Library("jeff4")` objects share the same data in memory, until you change one of them.

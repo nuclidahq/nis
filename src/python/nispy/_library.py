@@ -16,7 +16,7 @@ import warnings
 from collections import namedtuple
 from pathlib import Path
 
-from ._data import LIBRARIES, download
+from ._data import LIBRARIES, download, processed_libraries
 from ._names import MT_NAMES, SINK, decay_mode_name, mt_of, name_of, tracked_zais, zai_of
 from ._nisdata import libraries as _libraries
 from ._nispy import core
@@ -52,6 +52,7 @@ class Library:
         nis.Library("jeff4")                                    # JEFF-4.0, all its parts
         nis.Library(decay="endfbviii0", reactions="jeff4")      # the parts from different libraries
         nis.Library(decay="my.dec", reactions="my.reac")        # your own files
+        nis.Library("jendl5")                                   # a library made with nis.data.process
 
     A library name is downloaded once (nis.data.download) and each file is read once, when it is first needed.
     The libraries: jeff4 (all the parts), jeff311 (decay data and yields), endfbvii1 and endfbviii0 (decay data).
@@ -60,34 +61,44 @@ class Library:
 
     def __init__(self, name: str = None, *, decay=None, reactions=None, yields=None, sf_yields=None,
                  title: str = None):
-        if name is not None and name not in LIBRARIES:
-            raise ValueError(f"no library {name!r}: the libraries are {', '.join(LIBRARIES)} "
-                             "(or give the files: Library(decay='file.dec', reactions='file.reac'))")
-        parts = LIBRARIES.get(name, [])
-        self._sources = {
-            "decay": decay if decay is not None else name,
-            "reactions": reactions if reactions is not None else (name if "reactions" in parts else None),
-            "yields": yields if yields is not None else (name if "nfy" in parts else None),
-            "sf_yields": sf_yields if sf_yields is not None else (name if "sfy" in parts else None),
-        }
+        given = {"decay": decay, "reactions": reactions, "yields": yields, "sf_yields": sf_yields}
+        processed = _find_processed([name, *given.values()])
+        if name is not None and name not in LIBRARIES and name not in processed:
+            names = [*LIBRARIES, *processed_libraries()]
+            raise ValueError(f"no library {name!r}: the libraries are {', '.join(names)} "
+                             "(or give the files: Library(decay='file.dec', reactions='file.reac'), or make a library "
+                             "from ENDF files: nis.data.process)")
+        self._titles, self._paths = {}, {}
+        self._sources = {}
+        for part, source in given.items():
+            if source is None and name is not None and (part == "decay" or _has_part(name, part, processed)):
+                source = name
+            self._sources[part] = source
         for part, source in self._sources.items():
             if source is False:
                 self._sources[part] = None
         if self._sources["decay"] is None:
             raise ValueError("a library needs decay data: Library('jeff4') or Library(decay=...)")
         for part, source in self._sources.items():
-            if _is_library_name(source) and _DOWNLOAD_PARTS[part] not in LIBRARIES[source]:
-                has = LIBRARIES[source]
+            if not _is_library_name(source) and source not in processed:
+                continue
+            if not _has_part(source, part, processed):
+                has = LIBRARIES[source] if _is_library_name(source) else list(processed[source]["files"])
                 raise ValueError(f"{source} has no {part} data (it has: {', '.join(has)}). For example "
-                                 f"Library(decay={source!r}, reactions='jeff4') for the JEFF-4.0 cross sections")
+                                 + (f"Library('jeff4', reactions={source!r}) for the JEFF-4.0 decay data"
+                                    if part == "decay" else
+                                    f"Library(decay={source!r}, reactions='jeff4') for the JEFF-4.0 cross sections"))
+            if source in processed:
+                self._titles[part] = processed[source]["title"]
+                self._paths[part] = Path(processed[source]["files"][_DOWNLOAD_PARTS[part]])
         self.title = title or self._default_title()
         self._changes = []          # (part, change) for each change, in order: copy() makes them again
         self._changed_data = {}     # {part: the core data with the changes} for the parts that this library changed
         self._matrices = {}         # the matrices made from the changed data
-        self._paths = {}
 
     def _default_title(self) -> str:
-        titles = {part: _libraries.get(source).title if _is_library_name(source) else Path(str(source)).name
+        titles = {part: self._titles.get(part) or (_libraries.get(source).title if _is_library_name(source)
+                                                   else Path(str(source)).name)
                   for part, source in self._sources.items() if source is not None}
         if len(set(titles.values())) == 1:
             return next(iter(titles.values()))
@@ -179,7 +190,7 @@ class Library:
         new = Library.__new__(Library)
         new._sources, new.title = dict(self._sources), title or self.title
         new._changes, new._changed_data, new._matrices = list(self._changes), {}, {}
-        new._paths = dict(self._paths)
+        new._paths, new._titles = dict(self._paths), dict(self._titles)
         return new
 
     # the matrices ------------------------------------------------------------------------------------------
@@ -436,3 +447,26 @@ class DecayChain:
 def _is_library_name(source) -> bool:
     """if a source is the name of a library to download (else it is a file)"""
     return isinstance(source, str) and source in LIBRARIES
+
+
+def _find_processed(sources: list) -> dict:
+    """the libraries of nis.data.process that have the name of one of the sources"""
+    names = {source for source in sources if isinstance(source, str) and source not in LIBRARIES}
+    if not names:
+        return {}
+    return {name: library for name, library in processed_libraries().items() if name in names}
+
+
+def _has_part(name: str, part: str, processed: dict) -> bool:
+    """if a library (to download, or processed) has a part"""
+    return _DOWNLOAD_PARTS[part] in (LIBRARIES[name] if name in LIBRARIES else processed[name]["files"])
+
+
+def forget_files(folder: Path) -> None:
+    """Forget the shared data and matrices that were made from the files in a folder: the files changed."""
+    def is_inside(paths) -> bool:
+        return any(Path(folder) in Path(path).parents for path in paths)
+    for key in [key for key in _SHARED_DATA if is_inside([key[1]])]:
+        del _SHARED_DATA[key]
+    for key in [key for key in _SHARED_MATRICES if is_inside(key[1])]:
+        del _SHARED_MATRICES[key]

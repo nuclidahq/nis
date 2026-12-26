@@ -34,14 +34,14 @@ namespace nis {
         // Same as data::construct_decay_matrix(read_decay_data_from_tape(tape), sf_yields).
         Eigen::SparseMatrix<double> construct_decay_matrix_from_tape(const njoy::ENDFtk::tree::Tape& tape,
                                                                      const FissionYieldData* sf_yields = nullptr);
-        // convience function to avoid calling ENDFtk fromFile
+        // convenience function, reads the file with read_tape_from_file
         Eigen::SparseMatrix<double> construct_decay_matrix_from_file(std::string filename,
                                                                      const FissionYieldData* sf_yields = nullptr);
 
         // decay constants and average decay energies for decay heat
         // Same as data::construct_decay_energy_data(read_decay_data_from_tape(tape)).
         core::DecayEnergyData<double> read_decay_energy_data_from_tape(const njoy::ENDFtk::tree::Tape& tape);
-        // convience function to avoid calling ENDFtk fromFile
+        // convenience function, reads the file with read_tape_from_file
         core::DecayEnergyData<double> read_decay_energy_data_from_file(std::string filename);
 
 

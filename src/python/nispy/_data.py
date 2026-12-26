@@ -8,7 +8,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from ._nisdata import fetch, libraries
+from ._nisdata import custom, fetch, libraries
 
 # The NIS data files, ready to use, are on a GitHub release of NIS (made by .github/workflows/data.yml).
 # A new data release (data-v2, ...) is made when the processing changes or a library is added.
@@ -42,6 +42,16 @@ def data_folder() -> Path:
         return Path(os.environ["NIS_DATA"]).expanduser()
     cache = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
     return Path(cache).expanduser() / "nis"
+
+
+def processed_folder() -> Path:
+    """The folder of the libraries that nis.data.process made."""
+    return data_folder() / "libraries"
+
+
+def processed_libraries() -> dict:
+    """The libraries that nis.data.process made: {name: {"title": ..., "files": {part: path}, ...}}."""
+    return custom.find_libraries(processed_folder())
 
 
 def _sha256(path: Path) -> str:
