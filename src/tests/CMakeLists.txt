@@ -22,6 +22,8 @@ set(CPP_UNIT_TESTS_SOURCES
   io/test_benchmark_decks.cpp
   io/test_helpers.cpp
   io/test_json_validate.cpp
+  io/test_input_output.cpp
+  io/test_json.cpp
   test_reference_equivalence.cpp
   test_integration_mini.cpp
 )
