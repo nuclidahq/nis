@@ -74,3 +74,12 @@ SKBUILD_CMAKE_ARGS = "-T;ClangCL"
 MACOSX_DEPLOYMENT_TARGET = "11.0"
 # ENDFtk needs much memory to compile: more jobs than cores make the macOS runners swap
 CMAKE_BUILD_PARALLEL_LEVEL = "3"
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+exclude = ["build*", ".venv", "dependencies", "benchmarks", "report"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+

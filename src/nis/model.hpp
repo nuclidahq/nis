@@ -26,7 +26,8 @@ namespace nis{
         template<typename T=double>
         struct BasicModel {
             // the step length for compute_inventory, the first step of the input
-            T dt;
+            // 0 (not valid, see validate.hpp) if the input gives no step
+            T dt = T(0);
             std::map<std::string, T> nuclides;
             // we use a pointer here so we can
             // leave it null for decay only

@@ -36,6 +36,8 @@ PYBIND11_MAKE_OPAQUE(std::vector<nis::data::DecayMode>);
 namespace py = pybind11;
 
 using namespace nis;
+using nis::io::input::operator<<;
+using nis::io::input::operator>>;
 
 namespace {
 

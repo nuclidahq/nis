@@ -91,7 +91,7 @@ jobs:
           else
             cp -L build/bin/{nis,nis_cache,input_writer} "$NAME/"
           fi
-          cp README.md "$NAME/"
+          cp README.md LICENSE "$NAME/"
           "$NAME/nis" --help
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             7z a "$NAME.zip" "$NAME"

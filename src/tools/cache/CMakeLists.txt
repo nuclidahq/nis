@@ -7,6 +7,7 @@ set (CACHE_EXE_NAME nis_cache)
 link_directories (${NIS_BUILD_DIR}/lib)
 add_executable (${CACHE_EXE_NAME} main.cpp)
 
+target_include_directories(${CACHE_EXE_NAME} PRIVATE ${CLI_INCLUDES})
 target_link_libraries(${CACHE_EXE_NAME} PRIVATE ${NIS_LIB_NAME})
 
 # Set the exe properties
