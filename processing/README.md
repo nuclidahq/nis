@@ -18,6 +18,14 @@ python3 processing/process.py yields jeff4   # data/jeff4.nfy and data/jeff4.sfy
 python3 processing/process.py reactions jeff4   # data/jeff4.reac (download, run, combine)
 ```
 
+**A library that is not in the list, or your own files:** use `nispy.data.process` in Python (see the
+[guide](../docs/guide/nuclear-data.md#process-your-own-library)), or the same as a command. It reads files, folders and
+archives of neutron data, decay data and fission yields, and makes `data/libraries/<name>/`:
+
+```bash
+uv run python processing/process.py library jendl5 jendl5-n.tar.gz jendl5-n_upd1.tar.gz jendl5-dec/ --title JENDL-5
+```
+
 The list of libraries, with the address and the MD5 of each file, is in [nisdata/libraries.py](nisdata/libraries.py).
 To add a library, add its files there. A download is in `processing/raw/<library>/`, and a file that is there is
 not downloaded again. If the MD5 is not correct, the file is renamed to `<name>.bad` and the command stops.
@@ -33,6 +41,7 @@ processing/
         testfiles.py    get the NJOY2016 test files (for the tests)
         fetch.py        download (with a progress bar, a stopped download continues), unpack
         libraries.py    the libraries that can be downloaded, and how to make the NIS data files from them
+        custom.py       a library from any ENDF files (nispy.data.process)
         ukaea1102.txt   the 1102 group bounds (eV)
     tools/              the NJOY2016 test files, from 'testfiles' (not in git)
     raw/                the raw ENDF files, from 'fetch' (not in git)
@@ -45,7 +54,7 @@ You need Python 3.10 or newer with the package rustjoy (the decay data and the f
 or newer, no other packages).
 
 ```bash
-pip install 'rustjoy>=0.7,<0.8'                           # NJOY and PREPRO (or: pip install 'nispy[processing]')
+pip install 'rustjoy>=0.7,<0.8'                           # NJOY and PREPRO (or: pip install nispy)
 python3 processing/process.py tendl --year 2025           # download, process all, join: data/tendl2025.reac
 ./build/bin/nis -d data/jeff311.dec -r data/tendl2025.nisreac -i examples/activate.inp
 ```

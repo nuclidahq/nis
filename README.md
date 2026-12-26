@@ -35,6 +35,18 @@ ready to use. They go into `~/.cache/nis` (or the folder in `NIS_DATA`), and the
 The other libraries are `jeff311`, `endfbvii1` and `endfbviii0`. To make the files yourself from the files of the
 NEA and the NNDC, see [Nuclear data](#nuclear-data).
 
+### Use your own library
+
+Any other library in the ENDF-6 format, for example JENDL-5: download its files, then process them one time:
+
+```python
+nis.data.process("jendl5", ["jendl5-n.tar.gz", "jendl5-n_upd1.tar.gz", "jendl5-dec/", "jendl5-fpy/"], title="JENDL-5")
+lib = nis.Library("jendl5")          # now it works as "jeff4"
+```
+
+NIS finds the type of each file, makes the cross sections with rustjoy (NJOY and PREPRO), and reports the nuclides that
+fail. See [Process your own library](docs/guide/nuclear-data.md#process-your-own-library).
+
 ### What is in the data release
 
 | Library | `"decay"` | `"nfy"`, `"sfy"` | `"reactions"` | Source and licence |
