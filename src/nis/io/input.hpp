@@ -6,6 +6,8 @@
 #include <sstream>
 #include <map>
 #include <memory>
+#include <stdexcept>
+#include <string>
 
 #include "nis/spectrum.hpp"
 #include "nis/model.hpp"
@@ -45,6 +47,30 @@ namespace nis{
                 }
             }
 
+            // The step of a "dt <seconds> [flux]" line, a comment (#) can follow. Any other line is an error:
+            // a step that is left out, or a flux that is not used, gives a wrong result with no message.
+            template<typename T=double>
+            inline core::TimeStep<T> parse_step(const std::string& line) {
+                const auto fail = [&line]() {
+                    throw std::invalid_argument("The input line \"" + util::string_rtrim(line) +
+                                                "\" is not valid, it must be \"dt <seconds> [flux]\".\n");
+                };
+                std::istringstream iss(line.substr(0, line.find('#')));
+                std::string key;
+                core::TimeStep<T> step{};
+                if (!(iss >> key >> step.dt) || key != "dt") {
+                    fail();
+                }
+                if (!(iss >> std::ws).eof()) {
+                    T flux{};
+                    if (!(iss >> flux) || !(iss >> std::ws).eof()) {
+                        fail();
+                    }
+                    step.flux = flux;
+                }
+                return step;
+            }
+
             template<typename T=double>
             static core::BasicModel<T> Deserialize(std::istream& is) {
                 core::BasicModel<T> data;
@@ -57,20 +83,13 @@ namespace nis{
                     if (line.empty() || line[0] == '#') {
                         continue;
                     }
-                    if (line.substr(0, 2) == "dt") {
-                        // "dt <seconds> [flux]", one line for each step
-                        iss.str(line.substr(3));
-                        core::TimeStep<T> step;
-                        iss >> step.dt;
-                        T flux;
-                        if(iss >> flux){
-                            step.flux = flux;
-                        }
+                    if (line.compare(0, 2, "dt") == 0) {
+                        // one line for each step
+                        const core::TimeStep<T> step = parse_step<T>(line);
                         if(data.steps.empty()){
                             data.dt = step.dt;
                         }
                         data.steps.push_back(step);
-                        iss.clear();
                     } else if (line == "nuclides") {
                         while (std::getline(is, line)) {
                             // a line with only whitespace ends the block too

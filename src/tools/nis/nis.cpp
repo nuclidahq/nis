@@ -23,6 +23,7 @@
 #include "nis/validate.hpp"
 
 using namespace nis;
+using nis::io::output::operator<<;
 
 namespace {
 

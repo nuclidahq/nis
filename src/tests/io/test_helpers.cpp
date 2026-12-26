@@ -14,6 +14,10 @@
 
 using namespace nis;
 using namespace nis::io;
+using nis::io::input::operator<<;
+using nis::io::input::operator>>;
+using nis::io::output::operator<<;
+using nis::io::output::operator>>;
 
 TEST_CASE( "Vec to inventory", "[vector_from_inventory]" ) {
     const std::map<std::string, double> inv = {
@@ -187,4 +191,42 @@ TEST_CASE( "filter_nuclides keeps the type", "[filter_nuclides]" ) {
     const core::ModelResult<float> filtered = core::filter_nuclides<float>(result, 0.5f);
     REQUIRE( filtered.nuclides.size() == 1 );
     REQUIRE( filtered.nuclides.at("H1") == 1.0f );
+}
+
+TEST_CASE( "a dt line that is not valid is an error", "[input]" ) {
+    for(const std::string line: {"dt", "dt ", "dt abc", "dt abc 0", "dt=60", "dtfoo 123", "dt 60s", "dt 60 abc", "dt 60 0 1"}){
+        INFO( line );
+        // between two good steps: it must not be left out
+        std::istringstream is("dt 3600 0\n" + line + "\ndt 600 0\n\nnuclides\n    Co59 1e+20\n");
+        core::BasicModel<double> model;
+        REQUIRE_THROWS_AS( is >> model, std::invalid_argument );
+    }
+}
+
+TEST_CASE( "the dt lines that are valid", "[input]" ) {
+    std::istringstream is("dt 3600 1e14\r\ndt\t60   0  \ndt 600\ndt 5 # a comment\ndt 6 2 # a comment\n\nnuclides\n    Co59 1e+20\n");
+    core::BasicModel<double> model;
+    is >> model;
+    REQUIRE( model.dt == 3600.0 );
+    REQUIRE( model.steps.size() == 5 );
+    REQUIRE( model.steps[0].flux == 1e14 );
+    REQUIRE( model.steps[1].dt == 60.0 );
+    REQUIRE( model.steps[1].flux == 0.0 );
+    REQUIRE( model.steps[2].dt == 600.0 );
+    REQUIRE_FALSE( model.steps[2].flux.has_value() );
+    REQUIRE( model.steps[3].dt == 5.0 );
+    REQUIRE_FALSE( model.steps[3].flux.has_value() );
+    REQUIRE( model.steps[4].flux == 2.0 );
+}
+
+TEST_CASE( "an input with no dt line has a dt of 0", "[input]" ) {
+    std::istringstream is("nuclides\n    Co59 1e+20\n");
+    core::BasicModel<double> model;
+    is >> model;
+    REQUIRE( model.steps.empty() );
+    REQUIRE( model.dt == 0.0 );
+}
+
+TEST_CASE( "from_file throws on missing file", "[helpers]" ) {
+    REQUIRE_THROWS_AS( (helpers::from_file<double, core::BasicModel>("no_such_file.inp")), std::runtime_error );
 }

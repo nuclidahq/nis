@@ -75,6 +75,19 @@ TEST_CASE( "ZAI from name", "[get_from_name]" ) {
     REQUIRE( get_from_name("ra223") == 882230 );
     REQUIRE( get_from_name("Ra234o") == 882343 );
     REQUIRE( get_from_name("") == -1 );
+    REQUIRE( get_from_name("   ") == -1 );
+    REQUIRE( get_from_name("Co") == -1 );
+    REQUIRE( get_from_name("Co0") == -1 );
+    REQUIRE( get_from_name("Co1000") == -1 );
+    REQUIRE( get_from_name("Xx60") == -1 );
+    REQUIRE( get_from_name("Co60x") == -1 );
+    REQUIRE( get_from_name("Co60mm") == -1 );
+    REQUIRE( get_from_name("U-235") == -1 );
+    REQUIRE( get_from_name("60Co") == -1 );
+    // g is the ground state
+    REQUIRE( get_from_name("Co58g") == 270580 );
+    REQUIRE( get_from_name("Am242g") == 952420 );
+    REQUIRE( get_from_name("Co58gm") == -1 );
 }
 
 TEST_CASE( "name from ZAI", "[get_name_from]" ) {
