@@ -7,6 +7,7 @@
 #include <sstream>
 #include <limits>
 #include <map>
+#include <stdexcept>
 
 #include <Eigen/Core>
 #include "nis/io/input.hpp"
@@ -15,9 +16,6 @@
 #include "nis/nuclides.hpp"
 #include "nis/util.hpp"
 #include "nis/zai.hpp"
-
-using namespace nis::io::input;
-using namespace nis::io::output;
 
 namespace nis{
     namespace io {
@@ -73,15 +71,17 @@ namespace nis{
             }
 
             template<typename T, template <typename> class Container>
-            Container<T> from_file(std::string filename){
+            Container<T> from_file(const std::string& filename){
                 Container<T> data;
 
                 std::ifstream file(filename);
                 if (!file) {
-                    std::cerr << "Error opening file: " << filename << std::endl;
-                    return data;
+                    throw std::runtime_error("Error opening file: " + filename);
                 }
 
+                // a model or a result
+                using input::operator>>;
+                using output::operator>>;
                 file >> data;
 
                 return data;
@@ -99,7 +99,7 @@ namespace nis{
                     return json::input_from_stream<T>(file);
                 }
                 json::Input<T> input;
-                file >> input.model;
+                input::operator>>(file, input.model);
                 return input;
             }
 
@@ -118,19 +118,21 @@ namespace nis{
                 else{
                     // full precision, so the input can be read again with the same values
                     file.precision(std::numeric_limits<T>::max_digits10);
-                    file << input.model;
+                    input::operator<<(file, input.model);
                 }
             }
 
             template<typename T, template <typename> class Container>
-            void to_file(const Container<T>& data, std::string filename){
+            void to_file(const Container<T>& data, const std::string& filename){
                 std::ofstream file(filename);
 
                 if (!file) {
-                    std::cerr << "Error opening file: " << filename << std::endl;
-                    return;
+                    throw std::runtime_error("Error opening file: " + filename);
                 }
 
+                // a model or a result
+                using input::operator<<;
+                using output::operator<<;
                 file << data;
             }
         }

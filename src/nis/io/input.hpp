@@ -8,6 +8,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "nis/spectrum.hpp"
 #include "nis/model.hpp"
@@ -47,74 +48,118 @@ namespace nis{
                 }
             }
 
+            // the line without its comment (#), the spaces around it and the end of a Windows line (\r)
+            inline std::string clean_line(const std::string& line) {
+                const std::string text = util::string_rtrim(line.substr(0, line.find('#')));
+                const std::size_t first = text.find_first_not_of(" \t\r\n");
+                return (first == std::string::npos) ? "" : text.substr(first);
+            }
+
+            // Reads the next line without its comment and spaces, false at the end of a block:
+            // an empty line, a line with only spaces or a comment, or the end of the input
+            inline bool next_block_line(std::istream& is, std::string& line) {
+                if (!std::getline(is, line)) {
+                    return false;
+                }
+                line = clean_line(line);
+                return !line.empty();
+            }
+
+            // A line that is not valid is an error: a line that is left out gives a wrong result with no message.
+            [[noreturn]] inline void invalid_line(const std::string& line, const std::string& expected) {
+                // a spectrum line can have more than 1000 numbers
+                const std::string start = (line.size() > 80) ? line.substr(0, 80) + "..." : line;
+                throw std::invalid_argument("The input line \"" + start + "\" is not valid, " + expected + ".\n");
+            }
+
+            inline std::vector<std::string> split_words(const std::string& line) {
+                std::istringstream iss(line);
+                std::vector<std::string> words;
+                std::string word;
+                while (iss >> word) {
+                    words.push_back(word);
+                }
+                return words;
+            }
+
+            // the whole word must be a number, so "1D20" is not 1
+            inline double parse_number(const std::string& word, const std::string& line) {
+                std::size_t used = 0;
+                double value = 0.0;
+                try {
+                    value = std::stod(word, &used);
+                }
+                catch (const std::logic_error&) {
+                    // not a number, or a number that does not fit in a double
+                    used = 0;
+                }
+                if (used != word.size()) {
+                    invalid_line(line, "\"" + word + "\" is not a number that NIS can use");
+                }
+                return value;
+            }
+
+            // the step of a "dt <seconds> [flux]" line
+            template<typename T=double>
+            inline core::TimeStep<T> parse_step(const std::string& line) {
+                const std::string expected = "it must be \"dt <seconds> [flux]\"";
+                std::istringstream iss(line);
+                std::string key;
+                core::TimeStep<T> step{};
+                if (!(iss >> key >> step.dt) || key != "dt") {
+                    invalid_line(line, expected);
+                }
+                if (!(iss >> std::ws).eof()) {
+                    T flux{};
+                    if (!(iss >> flux) || !(iss >> std::ws).eof()) {
+                        invalid_line(line, expected);
+                    }
+                    step.flux = flux;
+                }
+                return step;
+            }
+
             template<typename T=double>
             static core::BasicModel<T> Deserialize(std::istream& is) {
                 core::BasicModel<T> data;
 
                 std::string line;
-                std::string key, value;
-                std::istringstream iss;
-                
                 while (std::getline(is, line)) {
-                    if (line.empty() || line[0] == '#') {
+                    line = clean_line(line);
+                    if (line.empty()) {
                         continue;
                     }
-                    if (line.substr(0, 2) == "dt") {
-                        // "dt <seconds> [flux]", one line for each step
-                        iss.str(line.substr(2));
-                        core::TimeStep<T> step;
-                        if(!(iss >> step.dt)){
-                            throw std::invalid_argument("The input line '" + line + "' needs a time: dt <seconds> [flux].\n");
-                        }
-                        T flux;
-                        if(iss >> flux){
-                            step.flux = flux;
-                        }
+                    if (line.compare(0, 2, "dt") == 0) {
+                        // one line for each step
+                        const core::TimeStep<T> step = parse_step<T>(line);
                         if(data.steps.empty()){
                             data.dt = step.dt;
                         }
                         data.steps.push_back(step);
-                        iss.clear();
                     } else if (line == "nuclides") {
-                        while (std::getline(is, line)) {
-                            // a line with only whitespace ends the block too
-                            if (util::string_rtrim(line).empty() || line[0] == '#') {
-                                break;
+                        while (next_block_line(is, line)) {
+                            const auto words = split_words(line);
+                            // a dt line here is a step after a block with no empty line at its end
+                            if (words.size() != 2 || words[0] == "dt") {
+                                invalid_line(line, "a line of the nuclides must be \"<nuclide> <atoms>\", and an empty line ends the block");
                             }
-                            iss.str(line);
-                            if(!(iss >> key >> value)){
-                                throw std::invalid_argument("The input line '" + line + "' needs a nuclide and its atoms.\n");
-                            }
-                            data.nuclides[key] = std::stod(value);
-                            iss.clear();
+                            data.nuclides[words[0]] = parse_number(words[1], line);
                         }
                     } else if (line == "spectrum") {
+                        // the group bounds, then the values
                         std::vector<double> energies;
                         std::vector<double> values;
-                        int line_count = 0;
-                        while (std::getline(is, line)) {
-                            if (util::string_rtrim(line).empty() || line[0] == '#') {
+                        for (auto* numbers: {&energies, &values}) {
+                            if (!next_block_line(is, line)) {
                                 break;
                             }
-                            line_count++;
-                            iss.str(line);
-                            std::vector<std::string> contents;
-                            util::string_split<' '>(iss, contents);
-                            if(line_count == 1){
-                                for(auto s: contents){
-                                    energies.emplace_back(std::stod(s));
-                                }
+                            for (const auto& word: split_words(line)) {
+                                numbers->push_back(parse_number(word, line));
                             }
-                            if(line_count == 2){
-                                for(auto s: contents){
-                                    values.emplace_back(std::stod(s));
-                                }
-                                iss.clear();
-                                break;
-                            }
-                            iss.clear();
                         }
                         data.spectrum = std::make_shared<core::Spectrum<double>>(energies, values);
+                    } else {
+                        invalid_line(line, "it must be a \"dt\" line, \"nuclides\" or \"spectrum\" (an empty line or a comment ends a block)");
                     }
                 }
 

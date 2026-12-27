@@ -24,6 +24,10 @@
 
 using namespace nis;
 using namespace nis::io;
+using nis::io::input::operator<<;
+using nis::io::input::operator>>;
+using nis::io::output::operator<<;
+using nis::io::output::operator>>;
 
 using Catch::Matchers::ContainsSubstring;
 
@@ -89,12 +93,13 @@ TEST_CASE( "input::Serialize of a model with no steps writes dt", "[input]" ) {
 }
 
 TEST_CASE( "input::Deserialize skips comments and empty lines", "[input]" ) {
-    const auto model = model_from("# a comment\n\ndt 3 0\n#\nnuclides\n    U235 7\n# end of the nuclides\n    U238 8\n");
+    const auto model = model_from("# a comment\n\ndt 3 0\n#\nnuclides\n    U235 7\n# end of the nuclides\n");
     REQUIRE( model.dt == 3.0 );
     REQUIRE( model.steps.size() == 1 );
     REQUIRE( model.steps[0].flux == 0.0 );
-    // a comment ends the block of nuclides
     REQUIRE( model.nuclides == std::map<std::string, double>{{"U235", 7.0}} );
+    // a comment ends the block of nuclides, so a nuclide after it is an error, it is not left out
+    REQUIRE_THROWS_WITH( model_from("dt 3 0\n\nnuclides\n    U235 7\n# more\n    U238 8\n"), ContainsSubstring("U238 8") );
 }
 
 TEST_CASE( "input::Deserialize of an empty stream is an empty model", "[input]" ) {
@@ -117,7 +122,7 @@ TEST_CASE( "input::Deserialize: a comment ends the spectrum block", "[input]" ) 
     REQUIRE_THROWS_AS( model_from("spectrum\n    1 2\n# no values\n"), std::invalid_argument );
     // a spectrum with one energy too many is not valid
     REQUIRE_THROWS_AS( model_from("spectrum\n    1 2 3\n    1\n"), std::invalid_argument );
-    // the third line of the block is not read
+    // the block ends after its two lines
     const auto model = model_from("spectrum\n    1 2\n    5\nnuclides\n    H3 1\n");
     REQUIRE( model.spectrum->y() == std::vector<double>{5.0} );
     REQUIRE( model.nuclides.at("H3") == 1.0 );
@@ -138,7 +143,7 @@ TEST_CASE( "input::Deserialize: a dt line with no time gives an exception", "[in
     REQUIRE_THROWS_WITH( model_from("dt\n"), ContainsSubstring("dt") );
     REQUIRE_THROWS_AS( model_from("dt abc\n"), std::invalid_argument );
     // a dt with no space before the number
-    REQUIRE( model_from("dt3600\n").dt == 3600.0 );
+    REQUIRE_THROWS_WITH( model_from("dt3600\n"), ContainsSubstring("dt3600") );
 }
 
 TEST_CASE( "output::Serialize and Deserialize of a result", "[output]" ) {
@@ -210,11 +215,10 @@ TEST_CASE( "to_file and from_file write and read a model", "[helpers]" ) {
 }
 
 TEST_CASE( "from_file and to_file with a file that cannot be opened", "[helpers]" ) {
-    // an empty model, and nothing is thrown
-    const auto model = helpers::from_file<double, core::BasicModel>("no_such_dir/no_such_file.inp");
-    REQUIRE( model.nuclides.empty() );
-    REQUIRE( model.steps.empty() );
-    REQUIRE_NOTHROW( helpers::to_file<double, core::BasicModel>(core::BasicModel<double>{}, a_directory()) );
+    REQUIRE_THROWS_WITH( (helpers::from_file<double, core::BasicModel>("no_such_dir/no_such_file.inp")),
+                         ContainsSubstring("Error opening file: no_such_dir/no_such_file.inp") );
+    REQUIRE_THROWS_WITH( (helpers::to_file<double, core::BasicModel>(core::BasicModel<double>{}, a_directory())),
+                         ContainsSubstring("Error opening file") );
 }
 
 TEST_CASE( "read_input_file and write_input_file with bad file names", "[helpers]" ) {

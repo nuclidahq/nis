@@ -1,3 +1,5 @@
+#include <exception>
+#include <iostream>
 #include <memory>
 #include <vector>
 
@@ -34,6 +36,12 @@ int main(int argc, char **argv){
     data.spectrum = std::make_shared<Spectrum<double>>(std::move(std::vector<double>{0.0, 10, 20}),
                                                        std::move(std::vector<double>{0.5e16, 0.1e16}));
 
-    helpers::to_file<double, BasicModel>(data, filename);
+    try{
+        helpers::to_file<double, BasicModel>(data, filename);
+    }
+    catch(const std::exception& ex){
+        std::cerr << ex.what() << "\n";
+        return 1;
+    }
     return 0;
 }
