@@ -694,6 +694,15 @@ uv run python examples/python/tritium_decay.py
 They need no nuclear data. They test the solver, the steps of an input (irradiation and cooling), the input
 reader (also all the benchmark decks in `benchmarks/`), ENDF reading, the reaction matrix, fission yields and the reaction cache.
 
+To see the line coverage of `src/nis` (GCC or Clang, with [gcovr](https://gcovr.com)):
+
+```bash
+cmake -S . -B build-cov -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON -DBUILD_TOOLS=OFF
+cmake --build build-cov -j4 --target nistests
+./build-cov/bin/nistests
+gcovr -r . --filter 'src/nis/' --merge-lines build-cov
+```
+
 ### Python tests
 
 They need the python bindings (see [python bindings](#python-bindings)):

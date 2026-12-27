@@ -7,6 +7,7 @@ option(BUILD_TESTS "Build unit tests" ON)
 option(BUILD_PY_API "Build python bindings" OFF)
 option(BUILD_TOOLS "Build the nis programs" ON)
 option(USE_SYSTEM_CATCH2 "Use a pre-installed version of Catch2" OFF)
+option(ENABLE_COVERAGE "Build with gcov line coverage (GCC or Clang)" OFF)
 # Set release build by default
 set (CMAKE_BUILD_TYPE Release CACHE STRING "Select which configuration to build.")
 
@@ -33,6 +34,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Keep the assertions in a release build: CMake adds NDEBUG, which removes them. Without the size checks of Eigen,
 # a vector of the wrong size (e.g. from Python) gives a wrong result with no message.
 string(REGEX REPLACE "[/-]DNDEBUG" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+
+if(ENABLE_COVERAGE AND NOT MSVC)
+    add_compile_options(--coverage)
+    add_link_options(--coverage)
+endif()
 
 # Third-party header-only include paths
 set(CLI_INCLUDES ${THIRD_PARTY_DIR}/CLI11/include)
