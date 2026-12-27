@@ -31,11 +31,11 @@ namespace nis {
         };
 
         inline int get_z(int zai){
-            return std::floor(zai / 10000);
+            return zai / 10000;
         }
 
         inline int get_a(int zai){
-            int za = std::floor(zai / 10);
+            const int za = zai / 10;
             return za % 1000;
         }
 
@@ -58,7 +58,7 @@ namespace nis {
             return triple(z, a, i);
         }
 
-        int get_from_name(std::string name);
+        int get_from_name(const std::string& name);
         std::string get_name_from(int zai);
 
     }

@@ -75,6 +75,19 @@ TEST_CASE( "ZAI from name", "[get_from_name]" ) {
     REQUIRE( get_from_name("ra223") == 882230 );
     REQUIRE( get_from_name("Ra234o") == 882343 );
     REQUIRE( get_from_name("") == -1 );
+    REQUIRE( get_from_name("   ") == -1 );
+    REQUIRE( get_from_name("Co") == -1 );
+    REQUIRE( get_from_name("Co0") == -1 );
+    REQUIRE( get_from_name("Co1000") == -1 );
+    REQUIRE( get_from_name("Xx60") == -1 );
+    REQUIRE( get_from_name("Co60x") == -1 );
+    REQUIRE( get_from_name("Co60mm") == -1 );
+    REQUIRE( get_from_name("U-235") == -1 );
+    REQUIRE( get_from_name("60Co") == -1 );
+    // g is the ground state
+    REQUIRE( get_from_name("Co58g") == 270580 );
+    REQUIRE( get_from_name("Am242g") == 952420 );
+    REQUIRE( get_from_name("Co58gm") == -1 );
 }
 
 TEST_CASE( "name from ZAI", "[get_name_from]" ) {
@@ -85,4 +98,15 @@ TEST_CASE( "name from ZAI", "[get_name_from]" ) {
     REQUIRE( get_name_from(922357) == "U235s" );
     REQUIRE( get_name_from(882230) == "Ra223" );
     REQUIRE( get_name_from(882343) == "Ra234o" );
+}
+TEST_CASE( "name from ZAI with an unknown element or state", "[get_name_from]" ) {
+    // Z = 200 is not an element
+    REQUIRE( get_name_from(2002000) == "" );
+    // Z = 0 is not an element either
+    REQUIRE( get_name_from(0) == "" );
+}
+
+TEST_CASE( "ZAI from a name with spaces at the end, or no mass", "[get_from_name]" ) {
+    REQUIRE( get_from_name("Co60  ") == 270600 );
+    REQUIRE( get_from_name("   ") == -1 );
 }

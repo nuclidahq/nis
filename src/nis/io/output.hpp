@@ -5,6 +5,8 @@
 #include <fstream>
 #include <sstream>
 #include <map>
+#include <stdexcept>
+#include <string>
 
 #include "nis/model.hpp"
 #include "nis/util.hpp"
@@ -39,7 +41,9 @@ namespace nis{
                                 break;
                             }
                             iss.str(line);
-                            iss >> key >> value;
+                            if(!(iss >> key >> value)){
+                                throw std::invalid_argument("The line '" + line + "' needs a nuclide and its atoms.\n");
+                            }
                             data.nuclides[key] = std::stod(value);
                             iss.clear();
                         }

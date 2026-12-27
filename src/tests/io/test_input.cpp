@@ -218,13 +218,15 @@ TEST_CASE("input: the uncertainty section of a deck", "[input]"){
     }
     SECTION("a section with comments, it ends at an empty line"){
         const auto model = read_text(DECK + "uncertainty\n    # a comment\n    method monte-carlo\n#\n"
-                                            "    reaction Co59 102 0.1\n   \n    flux 0.5\n");
+                                            "    reaction Co59 102 0.1\n   \n");
         CHECK(model.uncertainty.given);
         CHECK(model.uncertainty.method == "monte-carlo");
         REQUIRE(model.uncertainty.reactions.size() == 1);
         CHECK(model.uncertainty.reactions[0].line == 11);
-        // flux is after the end of the section
-        CHECK(model.uncertainty.flux == 0.0);
+    }
+    SECTION("a setting after the empty line is not in the section, so it is an error"){
+        CHECK_THROWS_WITH(read_text(DECK + "uncertainty\n    method monte-carlo\n\n    flux 0.5\n"),
+                          ContainsSubstring("The input line \"flux 0.5\" is not valid"));
     }
     SECTION("an empty section is given"){
         const auto model = read_text(DECK + "uncertainty\n\n");

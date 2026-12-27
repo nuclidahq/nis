@@ -24,6 +24,7 @@
 #include "nis/uncertainty/uncertainty.hpp"
 
 using namespace nis;
+using nis::io::output::operator<<;
 
 namespace {
 

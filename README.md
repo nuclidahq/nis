@@ -858,6 +858,15 @@ They need no nuclear data. They test the solver, the steps of an input (irradiat
 reader (also all the benchmark decks in `benchmarks/`), ENDF reading, the reaction matrix, fission yields, the reaction
 cache and the uncertainty propagation.
 
+To see the line coverage of `src/nis` (GCC or Clang, with [gcovr](https://gcovr.com)):
+
+```bash
+cmake -S . -B build-cov -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON -DBUILD_TOOLS=OFF
+cmake --build build-cov -j4 --target nistests
+./build-cov/bin/nistests
+gcovr -r . --filter 'src/nis/' --merge-lines build-cov
+```
+
 ### Python tests
 
 They need the python bindings (see [python bindings](#python-bindings)):
@@ -1140,3 +1149,7 @@ Zr94(n,He3)Sr92). Two limits of the data make the largest differences:
 ```bash
 uv run python scripts/bench.py decks
 ```
+
+## Licence
+
+MIT, see [LICENSE](https://github.com/nuclidahq/nis/blob/main/LICENSE).
