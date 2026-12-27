@@ -283,6 +283,11 @@ namespace nis{
                     return v.string;
                 }
                 if(v.type == Value::Type::Number){
+                    // exact integers up to 2^53 as plain digits (exact_number uses scientific notation from 1e15)
+                    if(std::isfinite(v.number) && (v.number >= 0.0) &&
+                       (v.number <= static_cast<double>(1ULL << 53)) && (std::floor(v.number) == v.number)){
+                        return std::to_string(static_cast<unsigned long long>(v.number));
+                    }
                     return input::detail::exact_number(v.number);
                 }
                 throw std::invalid_argument(where + "must be a number or a string.\n");
@@ -457,10 +462,17 @@ namespace nis{
                     write_string(os, key);
                     os << ": ";
                 };
-                if(input.flux != T(0)){ setting("flux"); os << input::detail::exact_number(static_cast<double>(input.flux)); }
+                const auto write_exact = [&os](double v){
+                    if(!std::isfinite(v)){
+                        os << "null";
+                    } else {
+                        os << input::detail::exact_number(v);
+                    }
+                };
+                if(input.flux != T(0)){ setting("flux"); write_exact(static_cast<double>(input.flux)); }
                 if(input.default_reaction != T(0)){
                     setting("default_reaction");
-                    os << input::detail::exact_number(static_cast<double>(input.default_reaction));
+                    write_exact(static_cast<double>(input.default_reaction));
                 }
                 if(!input.reactions.empty()){
                     setting("reaction");

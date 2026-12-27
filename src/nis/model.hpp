@@ -34,8 +34,8 @@ namespace nis{
             std::string where;
         };
 
-        // the "uncertainty" section of the input. With no section, the uncertainties of the nuclear data are
-        // propagated with the linear method (it is quick); "method monte-carlo" samples them (slower), and
+        // the "uncertainty" section of the input. In a section with no method line, the uncertainties of the nuclear
+        // data are propagated with the linear method (it is quick); "method monte-carlo" samples them (slower), and
         // "method none" gives the values only. No value uses the default of uncertainty::Options.
         template<typename T=double>
         struct UncertaintyInput {

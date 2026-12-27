@@ -254,11 +254,21 @@ namespace nis {
             void _check(const ReactionCovariance& covariance){
                 const std::string name = reaction_name(covariance.first) + " and " + reaction_name(covariance.second);
                 const Eigen::MatrixXd& c = covariance.relative_covariance;
+                if(c.size() == 0){
+                    throw std::invalid_argument("The covariance of " + name + " must not be empty");
+                }
                 if(!c.allFinite()){
                     throw std::invalid_argument("The covariance of " + name + " has a value that is not finite");
                 }
-                for(std::size_t g = 1; g < covariance.energies.size(); ++g){
-                    if(!(covariance.energies[g] > covariance.energies[g-1])){
+                if(covariance.energies.size() == 1){
+                    throw std::invalid_argument("The energies of the covariance of " + name
+                                                + " must give at least two group bounds");
+                }
+                for(std::size_t g = 0; g < covariance.energies.size(); ++g){
+                    if(!std::isfinite(covariance.energies[g])){
+                        throw std::invalid_argument("The energies of the covariance of " + name + " must be finite");
+                    }
+                    if((g > 0) && !(covariance.energies[g] > covariance.energies[g-1])){
                         throw std::invalid_argument("The energies of the covariance of " + name + " must increase");
                     }
                 }
@@ -297,6 +307,12 @@ namespace nis {
                 detail::Setup build(){
                     if(data_.decay == nullptr){
                         throw std::invalid_argument("The uncertainty propagation needs the decay data");
+                    }
+                    if(!std::isfinite(options_.default_reaction_uncertainty) || (options_.default_reaction_uncertainty < 0.0)){
+                        throw std::invalid_argument("The default reaction uncertainty must be finite and not negative");
+                    }
+                    if(!std::isfinite(options_.flux_uncertainty) || (options_.flux_uncertainty < 0.0)){
+                        throw std::invalid_argument("The flux uncertainty must be finite and not negative");
                     }
                     setup_.decay_mat = data::construct_decay_matrix(*data_.decay, data_.sf_yields);
                     setup_.energy_data = data::construct_decay_energy_data(*data_.decay);
@@ -604,8 +620,18 @@ namespace nis {
                                                         + " must have one row and one column for each group");
                         }
                         const double value = w1.dot(covariance.relative_covariance*w2);
-                        covariances[{covariance.first, covariance.second}] = value;
-                        covariances[{covariance.second, covariance.first}] = value;
+                        if(covariance.first == covariance.second){
+                            const double scale = covariance.relative_covariance.cwiseAbs().maxCoeff();
+                            if(value < -COVARIANCE_TOLERANCE*scale){
+                                throw std::invalid_argument("The covariance of " + reaction_name(covariance.first)
+                                                            + " is not positive semi-definite (collapsed variance "
+                                                            + _number(value) + ")");
+                            }
+                            covariances[{covariance.first, covariance.first}] = std::max(value, 0.0);
+                        } else {
+                            covariances[{covariance.first, covariance.second}] = value;
+                            covariances[{covariance.second, covariance.first}] = value;
+                        }
                     }
                     for(const auto& key: missing){
                         setup_.warnings.push_back("The uncertainty of " + reaction_name(key)
@@ -660,7 +686,7 @@ namespace nis {
                         if((first != parameter_of.end()) && (second != parameter_of.end())){
                             variances_[{first->second, second->second}] = value;
                         }
-                        else if(value != 0.0){
+                        else if((value != 0.0) && (pair.first < pair.second)){
                             setup_.warnings.push_back("The covariance of " + reaction_name(pair.first) + " and "
                                                       + reaction_name(pair.second)
                                                       + " is not used: one of them has no uncertainty");
@@ -806,6 +832,9 @@ namespace nis {
                     return Eigen::MatrixXd::Constant(1, 1, std::sqrt(covariance(0, 0)));
                 }
                 const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(covariance);
+                if(solver.info() != Eigen::Success){
+                    throw std::runtime_error("Could not decompose the covariance matrix of " + name);
+                }
                 const Eigen::VectorXd& values = solver.eigenvalues();
                 const double largest = std::max(values.cwiseAbs().maxCoeff(), 0.0);
                 if(values.minCoeff() < -COVARIANCE_TOLERANCE*largest){

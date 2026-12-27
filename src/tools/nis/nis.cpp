@@ -73,25 +73,32 @@ namespace {
     }
 
     // the settings of the uncertainty section of the input that the method does not use
-    void warn_unused_settings(const core::UncertaintyInput<double>& input){
-        const auto warn = [](const std::string& message){ std::cerr << "warning: " << message << "\n"; };
+    std::vector<std::string> unused_uncertainty_warnings(const core::UncertaintyInput<double>& input){
+        std::vector<std::string> warnings;
         if(input.method == "none"){
             const bool other = (input.flux != 0.0) || (input.default_reaction != 0.0) || !input.reactions.empty() ||
                                input.budget || input.derivatives || input.samples || input.seed || input.sampling ||
                                input.threads;
             if(other){
-                warn("the uncertainty method is none, so the other uncertainty settings are not used");
+                warnings.push_back("the uncertainty method is none, so the other uncertainty settings are not used");
             }
-            return;
+            return warnings;
         }
         if((input.method != "monte-carlo") && (input.samples || input.seed || input.sampling)){
-            warn("samples, seed and sampling are only for the uncertainty method monte-carlo, they are not used");
+            warnings.push_back("samples, seed and sampling are only for the uncertainty method monte-carlo, they are not used");
         }
         if((input.method != "linear") && input.budget){
-            warn("budget is only for the uncertainty method linear, it is not used");
+            warnings.push_back("budget is only for the uncertainty method linear, it is not used");
         }
         if((input.method != "linear") && input.derivatives){
-            warn("derivatives is only for the uncertainty method linear, it is not used");
+            warnings.push_back("derivatives is only for the uncertainty method linear, it is not used");
+        }
+        return warnings;
+    }
+
+    void warn_unused_settings(const core::UncertaintyInput<double>& input){
+        for(const auto& message: unused_uncertainty_warnings(input)){
+            std::cerr << "warning: " << message << "\n";
         }
     }
 
@@ -238,6 +245,14 @@ namespace {
                 ok = false;
             }
         }
+        if(model.uncertainty.given){
+            for(const auto& message: unused_uncertainty_warnings(model.uncertainty)){
+                std::cerr << "warning: " << message << "\n";
+                if(options.strict){
+                    ok = false;
+                }
+            }
+        }
         return ok;
     }
 
@@ -320,7 +335,9 @@ namespace {
         // output of the other inputs is the same as before
         const auto& uncertainty_input = model.uncertainty;
         if(uncertainty_input.given){
-            warn_unused_settings(uncertainty_input);
+            if(!options.validate_input){
+                warn_unused_settings(uncertainty_input);
+            }
             if(uncertainty_input.method != "none"){
                 if(options.on_failure != "keep"){
                     std::cerr << "warning: --on-failure is not used for the uncertainty run, a failed step stops it\n";

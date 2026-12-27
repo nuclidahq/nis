@@ -79,7 +79,7 @@ namespace nis {
                     if(product < 0){
                         throw std::invalid_argument(where + "unknown product nuclide " + fields[3]);
                     }
-                    if((mt == data::INELASTIC_MT) && ((product/10 != target/10) || (product % 10 == 0))){
+                    if((mt == data::INELASTIC_MT) && ((product/10 != target/10) || (product % 10 == 0) || (product == target))){
                         throw std::invalid_argument(where + "the product of MT=4 must be an isomer of the target");
                     }
                 }
@@ -144,6 +144,9 @@ namespace nis {
                     fields.push_back(_trim(field));
                 }
                 reader.add(fields, source + " line " + std::to_string(number) + ": ", number);
+            }
+            if(input.bad()){
+                throw std::invalid_argument("Can not read the reaction uncertainty file " + source);
             }
             return reader.data();
         }

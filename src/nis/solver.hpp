@@ -210,15 +210,11 @@ namespace nis {
 
         // the spectrum total of a model: the given value, else the total of model.spectrum (0 with no spectrum)
         template<typename T>
-        T spectrum_total_of(const core::BasicModel<T>& model, std::optional<T> spectrum_total = std::nullopt){
-            if(spectrum_total.has_value()){
-                return spectrum_total.value();
+        T spectrum_total_of(const core::BasicModel<T>& model, std::optional<T> total = std::nullopt){
+            if(total.has_value()){
+                return total.value();
             }
-            if(model.spectrum == nullptr){
-                return T(0);
-            }
-            const auto& values = model.spectrum->y();
-            return std::accumulate(values.begin(), values.end(), T(0));
+            return spectrum_total(model);
         }
 
         // Solves each step of the model, each from the result of the step before.

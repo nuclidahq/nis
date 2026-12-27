@@ -33,14 +33,25 @@ namespace nis {
                     const double sum = total(variances);
                     std::vector<int> order(variances.size());
                     std::iota(order.begin(), order.end(), 0);
-                    // stable, so that blocks with the same variance keep their order
-                    std::stable_sort(order.begin(), order.end(), [&](int a, int b){ return variances[a] > variances[b]; });
+                    // stable, so that blocks with the same variance keep their order; NaNs sort last
+                    std::stable_sort(order.begin(), order.end(), [&](int a, int b){
+                        const double va = variances[a];
+                        const double vb = variances[b];
+                        if(std::isnan(va)){
+                            return false;
+                        }
+                        if(std::isnan(vb)){
+                            return true;
+                        }
+                        return va > vb;
+                    });
                     std::vector<Contribution> contributions;
                     for(const int b: order){
                         if((static_cast<int>(contributions.size()) >= size) || !(variances[b] > 0.0)){
                             break;
                         }
-                        contributions.push_back({blocks[b].name, variances[b], sum > 0.0 ? variances[b]/sum : 0.0});
+                        const double fraction = (std::isfinite(sum) && (sum > 0.0)) ? variances[b]/sum : 0.0;
+                        contributions.push_back({blocks[b].name, variances[b], fraction});
                     }
                     return contributions;
                 }
@@ -147,17 +158,24 @@ namespace nis {
 
                 StepUncertainty step_result(const Setup& setup, const ReducedProblem& problem, const Eigen::VectorXd& n,
                                             Sensitivities s, const std::optional<Eigen::VectorXd>& var_nuclides,
+                                            const Weights& w, const std::map<std::string, int>& positions,
                                             const Options& options){
                     add_direct_effects(s, setup.parameters, problem, n);
                     StepUncertainty step;
-                    set_totals(step, s, weights(problem), n, setup.blocks, options.budget_size);
+                    set_totals(step, s, w, n, setup.blocks, options.budget_size);
                     step.nuclides = nuclide_estimates(n, var_nuclides, setup.relevant, options.threshold);
-                    const auto positions = budget_positions(problem.position, options.budget_nuclides);
                     step.nuclide_budgets = nuclide_budgets(s, positions, setup.blocks, options.budget_size);
                     if(!var_nuclides.has_value()){
                         set_budget_nuclide_std(step.nuclides, s, positions, setup.relevant, setup.blocks);
                     }
                     return step;
+                }
+
+                StepUncertainty step_result(const Setup& setup, const ReducedProblem& problem, const Eigen::VectorXd& n,
+                                            Sensitivities s, const std::optional<Eigen::VectorXd>& var_nuclides,
+                                            const Options& options){
+                    return step_result(setup, problem, n, std::move(s), var_nuclides, weights(problem),
+                                       budget_positions(problem.position, options.budget_nuclides), options);
                 }
             }
         }

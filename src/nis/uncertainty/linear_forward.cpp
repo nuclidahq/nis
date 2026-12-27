@@ -37,7 +37,10 @@ namespace nis {
                     changes.reserve(problem.yield_sets.size());
                     for(const auto& set: problem.yield_sets){
                         Eigen::VectorXcd change = Eigen::VectorXcd::Zero(problem.size);
-                        subtract_entries(change, set.production, -(set.reaction ? reaction_dt : dt), x);
+                        const double factor = set.reaction ? reaction_dt : dt;
+                        if(factor > 0.0){
+                            subtract_entries(change, set.production, -factor, x);
+                        }
                         changes.push_back(std::move(change));
                     }
                     return changes;
@@ -103,7 +106,7 @@ namespace nis {
                         n = forward_step(problem, n, dn, step.dt, scale, pool, buffers);
                         clear_indices(cleaned_indices(setup.relevant, n), n, &dn);
                         result.steps.push_back(step_result(setup, problem, n, forward_sensitivities(w, dn, positions),
-                                                           nuclide_variances(dn, setup.blocks), options));
+                                                           nuclide_variances(dn, setup.blocks), w, positions, options));
                     }
                     return result;
                 }

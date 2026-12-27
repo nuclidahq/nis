@@ -866,6 +866,35 @@ class ProgramTests(unittest.TestCase):
         none = self.run_deck("    method none\n    flux 0.1\n")
         self.assertIn("warning: the uncertainty method is none", none.stderr)
 
+        # --check and --check --strict catch unused uncertainty settings, and --on-failure warns in uncertainty runs
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            deck = Path(directory) / "deck.inp"
+            deck.write_text((ROOT / "benchmarks" / "fns" / "Co" / "2000exp_5min.inp").read_text().rstrip("\n")
+                            + "\n\nuncertainty\n    method linear\n    samples 4\n")
+            checked = subprocess.run([str(NIS_BIN), "-i", str(deck), "--check"], capture_output=True, text=True)
+            self.assertEqual(checked.returncode, 0, msg=checked.stderr)
+            self.assertIn("warning: samples, seed and sampling are only for the uncertainty method monte-carlo",
+                          checked.stderr)
+            strict = subprocess.run([str(NIS_BIN), "-i", str(deck), "--check", "--strict"],
+                                    capture_output=True, text=True)
+            self.assertEqual(strict.returncode, 2, msg=strict.stderr)
+            on_fail = subprocess.run([str(NIS_BIN), "-d", str(MINI_DIR / "decay.dec"),
+                                      "-r", str(MINI_DIR / "reactions.reac"), "-i", str(deck),
+                                      "--on-failure", "stop"], capture_output=True, text=True)
+            self.assertEqual(on_fail.returncode, 0, msg=on_fail.stderr)
+            self.assertIn("warning: --on-failure is not used for the uncertainty run", on_fail.stderr)
+
+    def test_python_binding_guards(self) -> None:
+        with self.assertRaises(ValueError):
+            unc.sobol_normal_samples(-1, 0)
+        with self.assertRaises(ValueError):
+            unc.sobol_normal_samples(4, -1)
+        key = unc.ReactionKey(zai("Co59"), 102)
+        with self.assertRaises(AttributeError):
+            key.mt_number = 16
+
 
 if __name__ == "__main__":
     unittest.main()

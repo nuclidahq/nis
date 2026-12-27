@@ -50,7 +50,9 @@ namespace nis {
                         // the same product can be given more than once, add them
                         products[product] += y[i][0];
                         // the uncertainties of a product given more than once are independent
-                        uncertainties[product] = std::hypot(uncertainties[product], y[i][1]);
+                        if(std::isfinite(y[i][1]) && (y[i][1] > 0.0)){
+                            uncertainties[product] = std::hypot(uncertainties[product], y[i][1]);
+                        }
                     }
                     yields.energies.push_back(entry.E());
                     yields.yields.push_back(std::move(products));

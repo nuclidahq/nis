@@ -318,6 +318,15 @@ TEST_CASE("linear budget", "[linear]"){
     CHECK(budget[1].name == "a");
     CHECK(budget[2].name == "d");
     CHECK(budget[0].variance == 3.0);
+    CHECK(budget[0].fraction == 0.0);
+
+    // NaNs anywhere in the vector must still satisfy strict weak ordering
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const auto with_nans = L::budget({nan, 1.0, nan, 3.0, 1.0}, blocks, 10);
+    REQUIRE(with_nans.size() == 3);
+    CHECK(with_nans[0].name == "d");
+    CHECK(with_nans[1].name == "b");
+    CHECK(with_nans[2].name == "e");
 
     const auto fractions = L::budget({1.0, 3.0}, {blocks[0], blocks[1]}, 10);
     CHECK(fractions[0].fraction == 0.75);
