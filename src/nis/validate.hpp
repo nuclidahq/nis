@@ -9,6 +9,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "nis/model.hpp"
@@ -58,19 +59,65 @@ namespace nis {
             return names;
         }
 
-        // The errors of the nuclide names: the atoms of these nuclides would be left out of a run with no message
+        // The pairs of names that are the same nuclide (e.g. Co59 and co59), as a run uses the atoms of only one of them
         template<typename T=double>
-        std::vector<std::string> nuclide_name_errors(const std::map<std::string, T>& inventory){
-            std::vector<std::string> errors;
+        std::vector<std::pair<std::string, std::string>> same_nuclides(const std::map<std::string, T>& inventory){
+            std::vector<std::pair<std::string, std::string>> pairs;
             std::map<int, std::string> names;
             for(const auto& n: inventory){
                 if(!known_nuclide(n.first)){
-                    errors.push_back("Unknown nuclide \"" + n.first + "\" (write it as e.g. Co60 or Ag110m).");
                     continue;
                 }
                 const auto added = names.emplace(zai::get_from_name(n.first), n.first);
                 if(!added.second){
-                    errors.push_back("\"" + added.first->second + "\" and \"" + n.first + "\" are the same nuclide, give it one time.");
+                    pairs.emplace_back(added.first->second, n.first);
+                }
+            }
+            return pairs;
+        }
+
+        // The errors of the nuclides at the start: no nuclides, an incorrect name or incorrect atoms
+        template<typename T=double>
+        std::vector<std::string> nuclide_errors(const std::map<std::string, T>& inventory){
+            std::vector<std::string> errors;
+            if(inventory.empty()){
+                errors.push_back("The input has no nuclides.");
+            }
+            for(const auto& name: unknown_nuclides(inventory)){
+                errors.push_back("Unknown nuclide \"" + name + "\" (write it as e.g. Co60 or Ag110m).");
+            }
+            for(const auto& names: same_nuclides(inventory)){
+                errors.push_back("\"" + names.first + "\" and \"" + names.second + "\" are the same nuclide, give it one time.");
+            }
+            for(const auto& n: inventory){
+                const double atoms = static_cast<double>(n.second);
+                if(!std::isfinite(atoms) || atoms < 0){
+                    errors.push_back("The atoms of " + n.first + " must be a number of 0 or more, not " + format_number(atoms) + ".");
+                }
+            }
+            return errors;
+        }
+
+        // The errors that stop a run of the nis program also with no --validate: without them, the result is empty or
+        // wrong with no message. A negative dt is not one of these: it is a calculation back in time
+        // (examples/reverse_ra223.inp). check() gives an error for it, as it is usually a mistake.
+        template<typename T=double>
+        std::vector<std::string> run_errors(const core::BasicModel<T>& model){
+            std::vector<std::string> errors = nuclide_errors(model.nuclides);
+            std::vector<core::TimeStep<T>> steps = model.steps;
+            if(steps.empty()){
+                steps.push_back(core::TimeStep<T>{model.dt, std::nullopt});
+            }
+            for(std::size_t i = 0; i < steps.size(); ++i){
+                const std::string where = "Step " + std::to_string(i + 1);
+                const double dt = static_cast<double>(steps[i].dt);
+                if(!std::isfinite(dt) || dt == 0){
+                    errors.push_back(where + ": the time (dt) must not be " + format_number(dt) + " s.");
+                }
+                // a run uses a negative flux as 0
+                const double flux = static_cast<double>(steps[i].flux.value_or(T()));
+                if(!std::isfinite(flux) || flux < 0){
+                    errors.push_back(where + ": the flux must be a number of 0 or more, not " + format_number(flux) + ".");
                 }
             }
             return errors;
@@ -83,19 +130,13 @@ namespace nis {
             const auto warning = [&issues](const std::string& m){ issues.push_back({Issue::Level::Warning, m}); };
 
             // the nuclides
-            if(model.nuclides.empty()){
-                error("The input has no nuclides.");
-            }
-            for(const auto& message: nuclide_name_errors(model.nuclides)){
+            for(const auto& message: nuclide_errors(model.nuclides)){
                 error(message);
             }
             bool has_atoms = false;
             for(const auto& n: model.nuclides){
-                const double atoms = static_cast<double>(n.second);
-                if(!std::isfinite(atoms) || atoms < 0){
-                    error("The atoms of " + n.first + " must be a number of 0 or more, not " + format_number(atoms) + ".");
-                }
-                else if(atoms > 0){
+                // atoms that are not correct are an error above, not 0 atoms
+                if(!(n.second == T())){
                     has_atoms = true;
                 }
             }

@@ -193,10 +193,10 @@ namespace {
                 return 0;
             }
         }
-        // also with no --validate, as the run would leave out these nuclides
-        const auto name_errors = validate::nuclide_name_errors(model.nuclides);
-        if(!name_errors.empty()){
-            for(const auto& message: name_errors){
+        // also with no --validate, as the result would be empty or wrong with no message
+        const auto errors = validate::run_errors(model);
+        if(!errors.empty()){
+            for(const auto& message: errors){
                 std::cerr << "error: " << message << "\n";
             }
             std::cerr << "The input has errors, so NIS did not run.\n";

@@ -251,9 +251,23 @@ TEST_CASE( "read_input_file and write_input_file with bad file names", "[helpers
                          ContainsSubstring("Cannot open the input file: no_such_dir/no_such_file.inp") );
     REQUIRE_THROWS_WITH( helpers::write_input_file<double>(json::Input<double>{}, a_directory()),
                          ContainsSubstring("Cannot write the input file") );
-    // Linux opens a directory, but the read fails: this must not give an empty input
-    REQUIRE_THROWS( helpers::read_input_file<double>(a_directory()) );
-    REQUIRE_THROWS( (helpers::from_file<double, core::BasicModel>(a_directory())) );
+    // some systems open a directory: this must not give an empty input, and it is the same error as for a missing file
+    REQUIRE_THROWS_AS( helpers::read_input_file<double>(a_directory()), std::invalid_argument );
+    REQUIRE_THROWS_WITH( helpers::read_input_file<double>(a_directory()), ContainsSubstring("folder") );
+    REQUIRE_THROWS_AS( (helpers::from_file<double, core::BasicModel>(a_directory())), std::runtime_error );
+}
+
+TEST_CASE( "read_text reads all of a long file", "[helpers]" ) {
+    TempFile file("nis_test_long.txt");
+    // around the size of the part that is read at one time, and no text
+    for(const std::size_t size: {0, 1, 65535, 65536, 65537, 200000}){
+        std::string text(size, 'x');
+        for(std::size_t i = 0; i < size; i += 7){
+            text[i] = static_cast<char>('a' + i % 26);
+        }
+        std::ofstream(file.path, std::ios::binary) << text;
+        REQUIRE( helpers::read_text<std::runtime_error>(file.str(), "") == text );
+    }
 }
 
 TEST_CASE( "a write to a full disk gives an error", "[helpers]" ) {

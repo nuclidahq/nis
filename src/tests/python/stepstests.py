@@ -130,6 +130,11 @@ class ComputeStepsTest(unittest.TestCase):
             with self.assertRaises(UserWarning):
                 core.compute_steps(m, decay_mat())
 
+    def test_two_names_of_the_same_nuclide_give_a_warning(self):
+        m = model({"Co60": 1e20, "co60": 3e20}, [core.TimeStep(1e7)])
+        with self.assertWarnsRegex(UserWarning, '"Co60" and "co60" are the same nuclide'):
+            core.compute_steps(m, decay_mat())
+
     def test_the_sink_has_a_name(self):
         # all the decays of Co60 go to the sink
         decay_data = core.DecayData()

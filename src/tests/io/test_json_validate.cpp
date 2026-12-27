@@ -183,9 +183,23 @@ TEST_CASE( "Validate gives errors for bad input", "[validate]" ) {
     SECTION( "two names of the same nuclide" ){
         auto model = good_model();
         model.nuclides["co59"] = 1.0;
-        const auto errors = validate::nuclide_name_errors<double>(model.nuclides);
+        const auto errors = validate::nuclide_errors<double>(model.nuclides);
         REQUIRE( errors == std::vector<std::string>{"\"Co59\" and \"co59\" are the same nuclide, give it one time."} );
         REQUIRE( any_contains(validate::check<double>(model), errors[0]) );
+    }
+    SECTION( "the errors that always stop a run" ){
+        REQUIRE( validate::run_errors<double>(good_model()).empty() );
+        REQUIRE( validate::run_errors<double>(core::BasicModel<double>{}).size() == 2 ); // no nuclides, and dt is 0
+        auto model = good_model();
+        model.steps[0].dt = -10.0; // back in time
+        REQUIRE( validate::run_errors<double>(model).empty() );
+        for(const double dt: {0.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}){
+            model.steps[0].dt = dt;
+            REQUIRE( validate::run_errors<double>(model).size() == 1 );
+        }
+        model = good_model();
+        model.steps[0].flux = -1e14;
+        REQUIRE( validate::run_errors<double>(model).size() == 1 );
     }
     SECTION( "the sink of a result is not an unknown nuclide" ){
         auto model = good_model();

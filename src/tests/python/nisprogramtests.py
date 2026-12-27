@@ -25,8 +25,8 @@ from nisbench.results import case_rows
 CASES = ["Co/2000exp_5min", "Fe/1996exp_7hour", "Ni/2000exp_5min"]
 
 
-def _nis(*arguments) -> subprocess.CompletedProcess:
-    return subprocess.run([str(NIS_BIN), *map(str, arguments)], capture_output=True, text=True)
+def _nis(*arguments, stdin=None) -> subprocess.CompletedProcess:
+    return subprocess.run([str(NIS_BIN), *map(str, arguments)], capture_output=True, text=True, input=stdin)
 
 
 @pytest.mark.slow
@@ -134,15 +134,17 @@ class NisInputTests(unittest.TestCase):
     def test_validate_then_run(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             deck = Path(directory) / "h3.json"
-            deck.write_text('{"nuclides": {"H3": 1e20, "He3": -1}, "steps": [{"dt": 3.888e8}]}')
+            # back in time: possible, but usually a mistake
+            deck.write_text('{"nuclides": {"H3": 1e20}, "steps": [{"dt": -3.888e8}]}')
             default = _nis("-d", JEFF311_DECAY, "-i", deck)
             validated = _nis("-d", JEFF311_DECAY, "-i", deck, "--validate")
-        # by default only the names of the nuclides are checked
+        # by default only the errors that make the result empty or wrong with no message stop the run
         self.assertEqual(default.returncode, 0, default.stderr)
         self.assertEqual(default.stderr, "")
-        self.assertIn("He3", default.stdout)
+        h3 = float(re.search(r"^\s*H3\s+(\S+)", default.stdout, re.MULTILINE).group(1))
+        self.assertTrue(math.isclose(h3, 2e20, rel_tol=1e-2), h3)
         self.assertEqual(validated.returncode, 2, validated.stderr)
-        self.assertIn("He3", validated.stderr)
+        self.assertIn("Step 1", validated.stderr)
         self.assertEqual(validated.stdout, "")
 
     @unittest.skipUnless(has_data(JEFF311_DECAY), "needs data/jeff311.dec (processing/process.py bootstrap)")
@@ -157,6 +159,45 @@ class NisInputTests(unittest.TestCase):
                 self.assertIn(name, result.stderr)
                 self.assertIn(text, result.stderr)
                 self.assertEqual(result.stdout, "")
+
+    @unittest.skipUnless(has_data(JEFF311_DECAY), "needs data/jeff311.dec (processing/process.py bootstrap)")
+    def test_input_that_gives_an_empty_or_wrong_result_is_an_error(self) -> None:
+        inputs = {"": "no nuclides", "dt 60\n": "no nuclides", "nuclides\n  H3 1\n": "Step 1",
+                  "dt 60\n\nnuclides\n  H3 nan\n": "H3", "dt 60\n\nnuclides\n  H3 -1\n": "H3",
+                  "dt 60\ndt 0\n\nnuclides\n  H3 1\n": "Step 2", "dt 60 -1e14\n\nnuclides\n  H3 1\n": "flux"}
+        for text, message in inputs.items():
+            with self.subTest(text), tempfile.TemporaryDirectory() as directory:
+                deck = Path(directory) / "run.inp"
+                deck.write_text(text)
+                result = _nis("-d", JEFF311_DECAY, "-i", deck)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    @unittest.skipUnless(Path("/dev/stdin").exists(), "needs /dev/stdin")
+    def test_input_from_a_pipe(self) -> None:
+        # a pipe can be read only one time
+        with tempfile.TemporaryDirectory() as directory:
+            deck, text = Path(directory) / "run.json", Path(directory) / "run.inp"
+            deck.write_text(self.HIGH_FLUX)
+            self.assertEqual(_nis("-i", deck, "--write-input", text).returncode, 0)
+            for content in (deck.read_text(), text.read_text()):
+                with self.subTest(content[:10]):
+                    again = Path(directory) / "again.inp"
+                    result = _nis("-i", "/dev/stdin", "--write-input", again, stdin=content)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(again.read_text(), text.read_text())
+
+    @unittest.skipUnless(Path("/dev/full").exists(), "needs /dev/full")
+    @unittest.skipUnless(has_data(JEFF311_DECAY), "needs data/jeff311.dec (processing/process.py bootstrap)")
+    def test_output_to_a_full_disk_is_an_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, open("/dev/full", "w") as full:
+            deck = Path(directory) / "run.inp"
+            deck.write_text("dt 60\n\nnuclides\n    H3 1e20\n")
+            result = subprocess.run([str(NIS_BIN), "-d", str(JEFF311_DECAY), "-i", str(deck)],
+                                    stdout=full, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("output", result.stderr)
 
     @unittest.skipUnless(Path("/dev/full").exists(), "needs /dev/full")
     def test_full_disk_is_an_error(self) -> None:

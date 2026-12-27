@@ -2,12 +2,15 @@
 #define IO_HELPERS_HPP
 
 #include <cassert>
+#include <filesystem>
 #include <iostream>
 #include <fstream>
 #include <sstream>
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <string>
+#include <system_error>
 
 #include <Eigen/Core>
 #include "nis/io/input.hpp"
@@ -78,27 +81,41 @@ namespace nis{
                 }
             }
 
-            // a read error, e.g. the name is a folder and not a file
-            inline void check_read(const std::ifstream& file, const std::string& filename){
-                if (file.bad()) {
-                    throw std::runtime_error("Could not read the file: " + filename + "\n");
+            // All the text of a file. It is read one time from the start to the end, so a pipe (e.g. /dev/stdin) works too.
+            // Error is the type of the exception if this is not possible.
+            template<typename Error>
+            std::string read_text(const std::string& filename, const std::string& message){
+                // some systems open a folder and read it as an empty file
+                std::error_code ec;
+                if (std::filesystem::is_directory(filename, ec)) {
+                    throw Error(message + filename + " (it is a folder)\n");
                 }
+                std::ifstream file(filename);
+                if (!file) {
+                    throw Error(message + filename + "\n");
+                }
+                std::string text;
+                char part[65536];
+                // the last part is shorter, and ends the loop
+                while (file.read(part, sizeof(part)) || file.gcount() > 0) {
+                    text.append(part, static_cast<std::size_t>(file.gcount()));
+                }
+                if (file.bad()) {
+                    throw Error(message + filename + " (a read error)\n");
+                }
+                return text;
             }
 
             template<typename T, template <typename> class Container>
             Container<T> from_file(const std::string& filename){
                 Container<T> data;
 
-                std::ifstream file(filename);
-                if (!file) {
-                    throw std::runtime_error("Error opening file: " + filename);
-                }
+                std::istringstream text(read_text<std::runtime_error>(filename, "Error opening file: "));
 
                 // a model or a result
                 using input::operator>>;
                 using output::operator>>;
-                file >> data;
-                check_read(file, filename);
+                text >> data;
 
                 return data;
             }
@@ -107,16 +124,12 @@ namespace nis{
             // a space is '{'). A text input has no threshold.
             template<typename T=double>
             json::Input<T> read_input_file(const std::string& filename){
-                std::ifstream file(filename);
-                if (!file) {
-                    throw std::invalid_argument("Cannot open the input file: " + filename + "\n");
-                }
-                if(json::looks_like_json(file)){
-                    return json::input_from_stream<T>(file);
+                std::istringstream text(read_text<std::invalid_argument>(filename, "Cannot open the input file: "));
+                if(json::looks_like_json(text)){
+                    return json::input_from_stream<T>(text);
                 }
                 json::Input<T> input;
-                input::operator>>(file, input.model);
-                check_read(file, filename);
+                input::operator>>(text, input.model);
                 return input;
             }
 
