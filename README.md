@@ -770,14 +770,17 @@ example, with the JEFF-4 decay data and all its nuclides at the start (6942 para
 104 s with `forward` and 2.8 s with `adjoint`, and give the same decay heat uncertainty. The adjoint keeps the LU
 factors of all the steps, so it needs more memory. In Python, use `Options.derivatives = "adjoint"`.
 
-The section ends at an empty line, and lines that start with `#` are comments. A setting that is not known, a
-value that is not correct, a setting that is given 2 times or a reaction line that is not correct stops `nis` with
-an error that gives the line. A setting that the method does not use (for example `samples` with `method linear`)
-gives a warning. With no reaction lines and no `default_reaction`, only the decay data, the fission yields and the
-flux have uncertainties.
+The section ends at an empty line, and `#` starts a comment (a comment-only line does not end the section). A setting
+that is not known, a value that is not correct, a setting that is given 2 times or a reaction line that is not correct
+stops `nis` with an error that gives the line. A setting that the method does not use (for example `samples` with
+`method linear`) gives a warning. With no reaction lines and no `default_reaction`, only the decay data, the fission
+yields and the flux have uncertainties.
+
+With an `uncertainty` section (including `flux`, `reaction` / `default_reaction`, and `budget`) added to a deck such as
+`benchmarks/fns/Co/2000exp_5min.inp`:
 
 ```bash
-./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i benchmarks/fns/Co/2000exp_5min.inp
+./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i co_uncertainty.inp
 ```
 
 ```

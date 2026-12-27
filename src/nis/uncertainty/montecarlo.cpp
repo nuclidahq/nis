@@ -1,8 +1,11 @@
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <stdexcept>
+
+#include <Eigen/Eigenvalues>
 
 #include "nis/cram.hpp"
 #include "nis/decayheat.hpp"
@@ -58,9 +61,9 @@ namespace nis {
 
         namespace {
 
-            // a uniform number in (0, 1) from 53 random bits, the same on all platforms
+            // a uniform number in (0, 1) from 52 random bits, strictly inside (0, 1) and the same on all platforms
             double _uniform(std::mt19937_64& rng){
-                return (static_cast<double>(rng() >> 11) + 0.5)*(1.0/9007199254740992.0);
+                return (static_cast<double>(rng() >> 12) + 0.5)*(1.0/4503599627370496.0);
             }
 
             Eigen::MatrixXd _normal_samples(const Options& options, int n_params, unsigned long long seed){
@@ -106,13 +109,31 @@ namespace nis {
                 Eigen::VectorXd half_variance;
             };
 
-            std::vector<LogBlock> _log_blocks(const detail::Setup& setup){
+            std::vector<LogBlock> _log_blocks(const detail::Setup& setup, std::vector<std::string>& warnings){
                 std::vector<LogBlock> blocks;
                 for(const auto& block: setup.blocks){
                     const Eigen::MatrixXd s = block.relative_covariance.unaryExpr([](double c){
                         return std::log1p(std::max(c, -0.999999));
                     });
-                    Eigen::MatrixXd factor = detail::covariance_factor(s, block.name + " (log)");
+                    Eigen::MatrixXd factor;
+                    if(s.rows() == 1){
+                        factor = Eigen::MatrixXd::Constant(1, 1, std::sqrt(std::max(s(0, 0), 0.0)));
+                    } else {
+                        // A valid PSD covariance C with strong negative correlations can map to an indefinite
+                        // S = log(1 + C) because lognormal variables have a tighter negative-correlation bound.
+                        // Project S onto the PSD cone so sampling still succeeds with E[f] = 1.
+                        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(s);
+                        if(solver.info() != Eigen::Success){
+                            throw std::runtime_error("Could not decompose the log-space covariance matrix of " + block.name);
+                        }
+                        const Eigen::VectorXd& values = solver.eigenvalues();
+                        const double largest = std::max(values.cwiseAbs().maxCoeff(), 0.0);
+                        if(values.minCoeff() < -1e-6*largest){
+                            warnings.push_back("The log-space covariance of " + block.name
+                                               + " was projected to the nearest positive semi-definite matrix");
+                        }
+                        factor = solver.eigenvectors()*values.cwiseMax(0.0).cwiseSqrt().asDiagonal();
+                    }
                     // the variance of the factor, so that the mean of f is exactly 1
                     const Eigen::VectorXd half_variance = 0.5*(factor*factor.transpose()).diagonal();
                     blocks.push_back({block.parameters, std::move(factor), half_variance});
@@ -328,6 +349,12 @@ namespace nis {
                     estimate.std_error = std::sqrt(var_of_variance)/(2.0*estimate.std);
                 }
                 std::vector<double> sorted(samples.data(), samples.data() + samples.size());
+                if(std::any_of(sorted.begin(), sorted.end(), [](double x){ return std::isnan(x); })){
+                    const double nan = std::numeric_limits<double>::quiet_NaN();
+                    estimate.lower = nan;
+                    estimate.upper = nan;
+                    return estimate;
+                }
                 std::sort(sorted.begin(), sorted.end());
                 estimate.lower = _percentile(sorted, 0.025);
                 estimate.upper = _percentile(sorted, 0.975);
@@ -343,6 +370,9 @@ namespace nis {
                 }
                 if(z.rows() < 2){
                     throw std::invalid_argument("Monte Carlo needs at least 2 samples");
+                }
+                if(!z.allFinite()){
+                    throw std::invalid_argument("The normal samples must be finite");
                 }
                 const int n_samples = static_cast<int>(z.rows());
                 const solver::solver_func<double> cram = &core::cram48::solve<double>;
@@ -369,7 +399,8 @@ namespace nis {
                 }
                 _fill(nominal, setup.energy_data, names, 0, nominal_values);
 
-                const std::vector<LogBlock> blocks = _log_blocks(setup);
+                std::vector<std::string> warnings = setup.warnings;
+                const std::vector<LogBlock> blocks = _log_blocks(setup, warnings);
                 const int threads = detail::number_of_threads(options.threads);
                 detail::parallel_for(n_samples, threads, 1, [&](int first, int last){
                     for(int sample = first; sample < last; ++sample){
@@ -387,7 +418,7 @@ namespace nis {
                 result.method = "monte_carlo";
                 result.samples = n_samples;
                 result.parameters = detail::parameter_infos(setup);
-                result.warnings = setup.warnings;
+                result.warnings = std::move(warnings);
                 for(std::size_t k = 0; k < nominal.size(); ++k){
                     const Eigen::MatrixXd& v = values[k];
                     const Eigen::MatrixXd& nom = nominal_values[k];

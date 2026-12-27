@@ -419,7 +419,7 @@ def _csv_reactions(path: Path) -> list:
 
 def uncertainty_section(uncertainty: Uncertainty, jobs: int = 1) -> str:
     """The uncertainty section of a NIS input deck. With no uncertainty it is "method none", so the nis program
-    gives the values only (with no section, it propagates the uncertainties with the linear method)."""
+    gives the values only."""
     lines = ["uncertainty"]
     if uncertainty is None:
         return "\n".join(lines + ["    method none"]) + "\n"
@@ -441,8 +441,10 @@ def _run_program(case: Case, nis: Path, data: NuclearData, uncertainty: Uncertai
                            f"run it with --engine nispy")
     if not case.deck_path.exists():
         raise RuntimeError(f"{case.name}: no deck {case.deck_path}, make it with scripts/bench.py decks")
-    # the deck of the case, with the uncertainty section of this run
-    text = case.deck_path.read_text().rstrip("\n") + "\n\n" + uncertainty_section(uncertainty, jobs)
+    # the deck of the case, with the uncertainty section when uncertainty propagation is requested
+    text = case.deck_path.read_text()
+    if uncertainty is not None:
+        text = text.rstrip("\n") + "\n\n" + uncertainty_section(uncertainty, jobs)
     with tempfile.TemporaryDirectory() as directory:
         deck = Path(directory) / case.deck_path.name
         deck.write_text(text)

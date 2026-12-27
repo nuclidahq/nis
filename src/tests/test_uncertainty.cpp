@@ -19,12 +19,13 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <limits>
+#include "nis/data/fission_yields.hpp"
 #include "nis/endf/decay.hpp"
 #include "nis/io/input.hpp"
 #include "nis/uncertainty/parallel.hpp"
 #include "nis/uncertainty/uncertainty.hpp"
 #include "nis/zai.hpp"
-#include "tools/nis/fallback.hpp"
 
 using namespace nis;
 using Catch::Matchers::WithinRel;
@@ -262,50 +263,133 @@ TEST_CASE("the quota of a cgroup", "[uncertainty]"){
 }
 #endif
 
-TEST_CASE("the nis program: the fallback with no uncertainty section", "[uncertainty]"){
-    using Catch::Matchers::ContainsSubstring;
-    using nis::tools::run_with_fallback;
-    std::ostringstream warnings;
-    const auto data_error = [](){ throw std::invalid_argument("The variance of X is negative\n"); };
-    // no section: an error in the data gives a warning, and the values only
-    REQUIRE_FALSE(run_with_fallback(false, data_error, warnings));
-    REQUIRE_THAT(warnings.str(), ContainsSubstring("warning: no uncertainty, because of an error in the data: "
-                                                   "The variance of X is negative\nwarning: the results are the values only"));
-    // with a section it is an error
-    REQUIRE_THROWS_AS(run_with_fallback(true, data_error, warnings), std::invalid_argument);
-    // other errors (i.e. a bug) are not hidden
-    REQUIRE_THROWS_AS(run_with_fallback(false, [](){ throw std::out_of_range("bug"); }, warnings), std::out_of_range);
-    // no error: no warning
-    std::ostringstream none;
-    bool done = false;
-    REQUIRE(run_with_fallback(false, [&](){ done = true; }, none));
-    REQUIRE(done);
-    REQUIRE(none.str().empty());
+TEST_CASE("fission_yields group_energy_weights rejects empty energies", "[uncertainty]"){
+    data::FissionYields empty;
+    REQUIRE_THROWS_AS(data::group_energy_weights(empty, {0.0, 1.0}, {0.0}), std::invalid_argument);
 }
 
-TEST_CASE("the nis program: the uncertainty run of a deck", "[uncertainty]"){
-    using nis::tools::uncertainty_with_fallback;
-    const auto read = [](const std::string& section){
-        using namespace nis::io::input;
-        std::istringstream is("dt 10\n\nnuclides\n    H3 1e+10\n" + section);
-        core::BasicModel<double> model;
-        is >> model;
-        return model.uncertainty;
-    };
-    const auto data_error = [](){ throw std::invalid_argument("The variance of X is negative"); };
-    std::ostringstream warnings;
-    // no section: a warning, and the values only
-    REQUIRE_FALSE(uncertainty_with_fallback(read(""), data_error, warnings));
-    REQUIRE_FALSE(warnings.str().empty());
-    // a section: an error, also with only the method
-    REQUIRE_THROWS_AS(uncertainty_with_fallback(read("\nuncertainty\n    method linear\n"), data_error, warnings),
-                      std::invalid_argument);
-    REQUIRE_THROWS_AS(uncertainty_with_fallback(read("\nuncertainty\n    flux 0.1\n"), data_error, warnings),
-                      std::invalid_argument);
-    // method none: no run
-    bool called = false;
-    REQUIRE_FALSE(uncertainty_with_fallback(read("\nuncertainty\n    method none\n"), [&](){ called = true; }, warnings));
-    REQUIRE_FALSE(called);
-    REQUIRE(uncertainty_with_fallback(read(""), [&](){ called = true; }, warnings));
-    REQUIRE(called);
+TEST_CASE("uncertainty validation and edge cases", "[uncertainty]"){
+    using Catch::Matchers::ContainsSubstring;
+    const auto decay_data = tritium(0.05);
+    const auto model = tritium_model(HALF_LIFE);
+
+    SECTION("negative or non-finite uncertainty options are rejected"){
+        const uncertainty::NuclearData data{&decay_data, nullptr, nullptr, nullptr, nullptr};
+        for(const double bad: {-0.1, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}){
+            uncertainty::Options o1;
+            o1.default_reaction_uncertainty = bad;
+            REQUIRE_THROWS_AS(uncertainty::propagate_linear(model, data, o1), std::invalid_argument);
+            uncertainty::Options o2;
+            o2.flux_uncertainty = bad;
+            REQUIRE_THROWS_AS(uncertainty::propagate_linear(model, data, o2), std::invalid_argument);
+        }
+    }
+
+    SECTION("non-finite normal_samples are rejected in Monte Carlo"){
+        const uncertainty::NuclearData data{&decay_data, nullptr, nullptr, nullptr, nullptr};
+        uncertainty::Options options;
+        Eigen::MatrixXd z(2, 1);
+        z << 0.0, std::numeric_limits<double>::quiet_NaN();
+        REQUIRE_THROWS_WITH(uncertainty::propagate_monte_carlo(model, data, options, z),
+                            ContainsSubstring("must be finite"));
+    }
+
+    SECTION("MT=4 self-isomer and directory read are rejected"){
+        std::istringstream ss("Co60m,4,0.1,Co60m\n");
+        REQUIRE_THROWS_WITH(uncertainty::read_reaction_uncertainties(ss, "test.csv"),
+                            ContainsSubstring("must be an isomer of the target"));
+#ifdef __linux__
+        REQUIRE_THROWS_AS(uncertainty::read_reaction_uncertainties_from_file(std::filesystem::temp_directory_path().string()),
+                          std::invalid_argument);
+#endif
+    }
+
+    SECTION("reaction covariance validation, collapsed variance, duplicate warning, and negative lognormal correlation"){
+        const int co59 = zai::get_from_name("Co59");
+        const int co60 = zai::get_from_name("Co60");
+        const int co58 = zai::get_from_name("Co58");
+        data::DecayData decay;
+        data::DecayNuclide nuclide;
+        nuclide.half_life = 1e6;
+        nuclide.modes = {data::DecayMode{1.0, 1.0, 0}};
+        decay[co60] = nuclide;
+        decay[co58] = nuclide;
+
+        data::ReactionData reactions;
+        data::CrossSection xs1;
+        xs1.parent_zai = co59;
+        xs1.mt_number = 102;
+        xs1.energies = {1e-5, 1e6, 2e7};
+        xs1.values = {10.0, 2.0, 0.0};
+        reactions.push_back(xs1);
+
+        data::CrossSection xs2;
+        xs2.parent_zai = co59;
+        xs2.mt_number = 16;
+        xs2.energies = {1e-5, 1e6, 2e7};
+        xs2.values = {0.0, 5.0, 0.0};
+        reactions.push_back(xs2);
+
+        core::BasicModel<double> m;
+        m.dt = 100.0;
+        m.steps = {core::TimeStep<double>{100.0, 1e14}};
+        m.nuclides = {{"Co59", 1e20}};
+        m.spectrum = std::make_shared<core::Spectrum<double>>(std::vector<double>{1e-5, 1e6, 2e7},
+                                                             std::vector<double>{1.0, 1.0});
+
+        const uncertainty::ReactionKey k1{co59, 102, 0};
+        const uncertainty::ReactionKey k2{co59, 16, 0};
+        const uncertainty::Options opt;
+
+        // empty 0x0 matrix
+        uncertainty::ReactionCovarianceData empty_cov = {{k1, k1, {}, Eigen::MatrixXd()}};
+        REQUIRE_THROWS_WITH(uncertainty::propagate_linear(m, {&decay, &reactions, nullptr, nullptr, &empty_cov}, opt),
+                            ContainsSubstring("must not be empty"));
+
+        // single energy bound
+        uncertainty::ReactionCovarianceData one_e = {{k1, k1, {1.0}, Eigen::MatrixXd::Constant(1, 1, 0.01)}};
+        REQUIRE_THROWS_WITH(uncertainty::propagate_linear(m, {&decay, &reactions, nullptr, nullptr, &one_e}, opt),
+                            ContainsSubstring("at least two group bounds"));
+
+        // indefinite group covariance collapsing to negative self-variance
+        Eigen::Matrix2d bad_group;
+        bad_group << 0.01, -0.05, -0.05, 0.01;
+        uncertainty::ReactionCovarianceData neg_collapsed = {{k1, k1, {1e-5, 1e6, 2e7}, bad_group}};
+        REQUIRE_THROWS_WITH(uncertainty::propagate_linear(m, {&decay, &reactions, nullptr, nullptr, &neg_collapsed}, opt),
+                            ContainsSubstring("not positive semi-definite"));
+
+        // unused cross-covariance warning is emitted only once
+        uncertainty::ReactionCovarianceData unused_cross = {
+            uncertainty::relative_uncertainty(k1, 0.1),
+            {k1, k2, {}, Eigen::MatrixXd::Constant(1, 1, 0.005)}
+        };
+        const auto res_warn = uncertainty::propagate_linear(m, {&decay, &reactions, nullptr, nullptr, &unused_cross}, opt);
+        int count = 0;
+        for(const auto& w: res_warn.warnings){
+            if(w.find("is not used: one of them has no uncertainty") != std::string::npos){
+                ++count;
+            }
+        }
+        REQUIRE(count == 1);
+
+        // valid PSD covariance with rho = -1.0 succeeds in Monte Carlo (projects S = log(1 + C) with a warning)
+        uncertainty::ReactionCovarianceData neg_corr = {
+            uncertainty::relative_uncertainty(k1, 0.1),
+            uncertainty::relative_uncertainty(k2, 0.1),
+            {k1, k2, {}, Eigen::MatrixXd::Constant(1, 1, -0.01)}
+        };
+        uncertainty::Options mc_opt;
+        mc_opt.samples = 8;
+        mc_opt.seed = 42;
+        const auto mc = uncertainty::propagate_monte_carlo(m, {&decay, &reactions, nullptr, nullptr, &neg_corr}, mc_opt);
+        REQUIRE(mc.steps.size() == 1);
+        REQUIRE(std::isfinite(mc.steps[0].activity.std));
+        bool has_projection_warning = false;
+        for(const auto& w: mc.warnings){
+            if(w.find("projected to the nearest positive semi-definite matrix") != std::string::npos){
+                has_projection_warning = true;
+            }
+        }
+        REQUIRE(has_projection_warning);
+    }
 }

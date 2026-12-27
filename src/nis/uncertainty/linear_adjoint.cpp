@@ -46,11 +46,13 @@ namespace nis {
                                        const PoleVectors& alpha_z){
                     // the change of A for a parameter: value*dt for each entry (forward_step subtracts dA x from the
                     // right side), and yield_coefficient times the production of its yield set
-                    std::vector<double> yield_gradient(problem.yield_sets.size());
+                    std::vector<double> yield_gradient(problem.yield_sets.size(), 0.0);
                     for(std::size_t set = 0; set < problem.yield_sets.size(); ++set){
                         const auto& yield_set = problem.yield_sets[set];
-                        yield_gradient[set] = entry_gradient(yield_set.production,
-                                                             yield_set.reaction ? step.reaction_dt : step.dt, alpha_z, step.y);
+                        const double factor = yield_set.reaction ? step.reaction_dt : step.dt;
+                        if(factor > 0.0){
+                            yield_gradient[set] = entry_gradient(yield_set.production, factor, alpha_z, step.y);
+                        }
                     }
                     for(int p = 0; p < static_cast<int>(problem.parameters.size()); ++p){
                         const ReducedParameter& parameter = problem.parameters[p];
@@ -68,7 +70,7 @@ namespace nis {
                 Eigen::RowVectorXd adjoint_sensitivity(const ReducedProblem& problem, const std::vector<AdjointStep>& steps,
                                                        int last, Eigen::VectorXd w){
                     Eigen::RowVectorXd s = Eigen::RowVectorXd::Zero(static_cast<int>(problem.parameters.size()));
-                    if(problem.size == 0){
+                    if((problem.size == 0) || problem.parameters.empty()){
                         return s;
                     }
                     PoleVectors alpha_z;
@@ -93,7 +95,7 @@ namespace nis {
                                     adjoint_sensitivity(problem, steps, last, w.electromagnetic),
                                     adjoint_sensitivity(problem, steps, last, w.heavy_particle), {}};
                     for(const auto& [name, j]: positions){
-                        if(j >= 0){
+                        if((j >= 0) && (s.nuclides.count(j) == 0)){
                             s.nuclides[j] = adjoint_sensitivity(problem, steps, last, Eigen::VectorXd::Unit(problem.size, j));
                         }
                     }
@@ -105,16 +107,18 @@ namespace nis {
                     const AdjointHistory history = adjoint_history(setup, problem, model);
                     const Weights w = weights(problem);
                     const auto positions = budget_positions(problem.position, options.budget_nuclides);
-                    // the results of the steps are independent, so the threads share them
+                    // the results of the steps are independent, so the threads share them; schedule from the last
+                    // step down so the longest O(k) backward passes start first
                     const int n_steps = static_cast<int>(history.steps.size());
                     UncertaintyResult result;
                     result.steps.resize(n_steps);
                     ThreadPool pool(std::max(1, std::min(number_of_threads(options.threads), n_steps)));
                     pool.run(n_steps, 1, [&](int, int first, int last){
-                        for(int k = first; k < last; ++k){
+                        for(int i = first; i < last; ++i){
+                            const int k = n_steps - 1 - i;
                             result.steps[k] = step_result(setup, problem, history.inventories[k],
                                                           adjoint_sensitivities(problem, history.steps, k, w, positions),
-                                                          std::nullopt, options);
+                                                          std::nullopt, w, positions, options);
                         }
                     });
                     return result;

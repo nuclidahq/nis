@@ -217,12 +217,15 @@ TEST_CASE("input: the uncertainty section of a deck", "[input]"){
         CHECK(model.uncertainty.method == "linear");
     }
     SECTION("a section with comments, it ends at an empty line"){
-        const auto model = read_text(DECK + "uncertainty\n    # a comment\n    method monte-carlo\n#\n"
-                                            "    reaction Co59 102 0.1\n   \n");
+        const auto model = read_text(DECK + "uncertainty\n    # a comment\n    method monte-carlo # inline comment\n#\n"
+                                            "    flux 0.05 # relative flux uncertainty\n"
+                                            "    reaction Co59 102 0.1 # (n,g)\n   \n");
         CHECK(model.uncertainty.given);
         CHECK(model.uncertainty.method == "monte-carlo");
+        CHECK(model.uncertainty.flux == 0.05);
         REQUIRE(model.uncertainty.reactions.size() == 1);
-        CHECK(model.uncertainty.reactions[0].line == 11);
+        CHECK(model.uncertainty.reactions[0].fields == std::vector<std::string>{"Co59", "102", "0.1"});
+        CHECK(model.uncertainty.reactions[0].line == 12);
     }
     SECTION("a setting after the empty line is not in the section, so it is an error"){
         CHECK_THROWS_WITH(read_text(DECK + "uncertainty\n    method monte-carlo\n\n    flux 0.5\n"),
@@ -328,12 +331,22 @@ TEST_CASE("json: the uncertainty section", "[input][json]"){
         const auto again = io::json::input_from_string(os.str());
         check_same(model.uncertainty, again.model.uncertainty);
         CHECK(again.threshold == 1e10);
-        // a seed that a double holds exactly is a number
-        model.uncertainty.seed = 42;
-        std::ostringstream small;
-        io::json::write_input(small, model);
-        CHECK(small.str().find("\"seed\": 42") != std::string::npos);
-        CHECK(io::json::input_from_string(small.str()).model.uncertainty.seed == 42ULL);
+        // a seed that a double holds exactly is a number, including [1e15, 2^53]
+        for(const unsigned long long s: {42ULL, 1000000000000000ULL, 5000000000000000ULL, (1ULL << 53)}){
+            model.uncertainty.seed = s;
+            std::ostringstream out;
+            io::json::write_input(out, model);
+            CHECK(out.str().find("\"seed\": " + std::to_string(s)) != std::string::npos);
+            CHECK(io::json::input_from_string(out.str()).model.uncertainty.seed == s);
+        }
+        // non-finite uncertainty floats serialize as null rather than invalid JSON
+        model.uncertainty.flux = std::numeric_limits<double>::quiet_NaN();
+        model.uncertainty.default_reaction = std::numeric_limits<double>::infinity();
+        std::ostringstream non_finite;
+        io::json::write_input(non_finite, model);
+        CHECK_NOTHROW(io::json::parse(non_finite.str()));
+        CHECK(non_finite.str().find("\"flux\": null") != std::string::npos);
+        CHECK(non_finite.str().find("\"default_reaction\": null") != std::string::npos);
     }
     SECTION("text to JSON to text keeps the section"){
         const auto model = read_text(DECK + "uncertainty\n    method monte-carlo\n    flux 0.05\n    reaction Co59 102 0.1\n");

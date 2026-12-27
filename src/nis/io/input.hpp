@@ -14,9 +14,6 @@
 #include <sstream>
 #include <map>
 #include <memory>
-#include <stdexcept>
-#include <string>
-#include <vector>
 
 #include "nis/spectrum.hpp"
 #include "nis/model.hpp"
@@ -363,8 +360,9 @@ namespace nis{
                         // until an empty line, a line with only spaces is also empty; a comment line does not end it
                         std::set<std::string> given;
                         while (next() && (line.find_first_not_of(" \t\r") != std::string::npos)) {
-                            if (line.find_first_not_of(" \t") != line.find('#')) {
-                                detail::read_uncertainty_line(data.uncertainty, given, line, number);
+                            const std::string text = clean_line(line);
+                            if (!text.empty()) {
+                                detail::read_uncertainty_line(data.uncertainty, given, text, number);
                             }
                         }
                     } else {

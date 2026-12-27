@@ -52,6 +52,9 @@ namespace nis {
         std::vector<double> group_energy_weights(const FissionYields& yields,
                                                  const std::vector<double>& bounds,
                                                  const std::vector<double>& group_rates){
+            if(yields.energies.empty()){
+                throw std::invalid_argument("No fission yield energies");
+            }
             if(bounds.size() != group_rates.size() + 1){
                 throw std::invalid_argument("There must be one more group bound than group rates");
             }
