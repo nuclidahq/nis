@@ -18,6 +18,7 @@
 #include "nis/zai.hpp"
 #include "nis/io/helpers.hpp"
 #include "nis/io/json.hpp"
+#include "../temp_path.hpp"
 
 using namespace nis;
 using nis::io::input::operator<<;
@@ -178,6 +179,13 @@ TEST_CASE( "Validate gives errors for bad input", "[validate]" ) {
         REQUIRE( validate::has_errors(issues) );
         REQUIRE( any_contains(issues, "Xx99") );
         REQUIRE( validate::unknown_nuclides<double>(model.nuclides) == std::vector<std::string>{"Xx99"} );
+    }
+    SECTION( "two names of the same nuclide" ){
+        auto model = good_model();
+        model.nuclides["co59"] = 1.0;
+        const auto errors = validate::nuclide_name_errors<double>(model.nuclides);
+        REQUIRE( errors == std::vector<std::string>{"\"Co59\" and \"co59\" are the same nuclide, give it one time."} );
+        REQUIRE( any_contains(validate::check<double>(model), errors[0]) );
     }
     SECTION( "the sink of a result is not an unknown nuclide" ){
         auto model = good_model();
@@ -389,7 +397,7 @@ TEST_CASE( "The failure callback decides what to do when a step fails", "[solver
 
 TEST_CASE( "read_input_file reads JSON and text", "[json]" ) {
     const std::string dir = NIS_TEST_RESOURCES_DIR;
-    const std::string json_file = (std::filesystem::temp_directory_path() / "nis_test_read_input_file.json").string();
+    const std::string json_file = (unique_temp_path("nis_test_read_input_file.json")).string();
     {
         const auto input = io::json::input_from_string<double>(SERVER_INPUT);
         io::helpers::write_input_file<double>(input, json_file);

@@ -21,6 +21,7 @@
 #include "nis/io/helpers.hpp"
 #include "nis/io/input.hpp"
 #include "nis/io/output.hpp"
+#include "../temp_path.hpp"
 
 using namespace nis;
 using namespace nis::io;
@@ -35,7 +36,7 @@ namespace {
 
     // a file in the temp directory, removed at the end of the test
     struct TempFile {
-        explicit TempFile(const std::string& name) : path(std::filesystem::temp_directory_path() / name) {}
+        explicit TempFile(const std::string& name) : path(unique_temp_path(name)) {}
         ~TempFile(){
             std::error_code ec;
             std::filesystem::remove(path, ec);
@@ -56,7 +57,7 @@ namespace {
         return input::Deserialize<double>(is);
     }
 
-    // a directory is not a file, so it cannot be opened to read or write
+    // a directory is not a file, so it cannot be read or written
     std::string a_directory(){
         return std::filesystem::temp_directory_path().string();
     }
@@ -169,12 +170,36 @@ TEST_CASE( "output::Serialize and Deserialize of a result", "[output]" ) {
 }
 
 TEST_CASE( "output::Deserialize skips other blocks and comments", "[output]" ) {
-    std::istringstream is("activity\n    total 3\n\nnuclides\n    H3 4\n# the end\n    H1 9\n");
+    std::istringstream is("activity\n    total 3\n\nnuclides\n    H3 4\n# a comment does not end the block\n    H1 9 # atoms\n\ndecay_heat\n    total 2\n");
     const auto result = output::Deserialize<double>(is);
-    REQUIRE( result.nuclides == std::map<std::string, double>{{"H3", 4.0}} );
+    REQUIRE( result.nuclides == std::map<std::string, double>{{"H1", 9.0}, {"H3", 4.0}} );
 
     std::istringstream bad("nuclides\n    H3\n");
     REQUIRE_THROWS_AS( output::Deserialize<double>(bad), std::invalid_argument );
+}
+
+TEST_CASE( "output::Deserialize reads Windows line ends and spaces at the end", "[output]" ) {
+    std::istringstream is("nuclides \r\n    Co60 5\r\n\r\nactivity\r\n");
+    REQUIRE( output::Deserialize<double>(is).nuclides == std::map<std::string, double>{{"Co60", 5.0}} );
+}
+
+TEST_CASE( "output::Deserialize gives an error for a line that is not valid", "[output]" ) {
+    // each of these gave a wrong number of atoms with no message
+    for(const std::string text: {"nuclides\n    Co60 1D20\n", "nuclides\n    Co60 1 2\n", "nuclides\n    Co60 1\n    Co60 2\n",
+                                 "step 1\n\nnuclides\n    H1 1\n\nstep 2\n\nnuclides\n    H2 1\n"}){
+        INFO( text );
+        std::istringstream is(text);
+        REQUIRE_THROWS_AS( output::Deserialize<double>(is), std::invalid_argument );
+    }
+}
+
+TEST_CASE( "input::Deserialize gives an error for a nuclide or a spectrum that is given two times", "[input]" ) {
+    REQUIRE_THROWS_WITH( model_from("dt 1\n\nnuclides\n    H3 1\n    H3 2\n"), ContainsSubstring("H3") );
+    // in two blocks too
+    REQUIRE_THROWS_AS( model_from("nuclides\n    H3 1\n\nnuclides\n    H3 2\n"), std::invalid_argument );
+    REQUIRE_THROWS_WITH( model_from("spectrum\n    1 2\n    5\n\nspectrum\n    1 2\n    6\n"), ContainsSubstring("two times") );
+    // two blocks with different nuclides are correct
+    REQUIRE( model_from("nuclides\n    H3 1\n\nnuclides\n    H2 2\n").nuclides.size() == 2 );
 }
 
 TEST_CASE( "vector_from_inventory and inventory_from_vector with the sink and a threshold", "[inventory_from_vector]" ) {
@@ -226,6 +251,30 @@ TEST_CASE( "read_input_file and write_input_file with bad file names", "[helpers
                          ContainsSubstring("Cannot open the input file: no_such_dir/no_such_file.inp") );
     REQUIRE_THROWS_WITH( helpers::write_input_file<double>(json::Input<double>{}, a_directory()),
                          ContainsSubstring("Cannot write the input file") );
+    // Linux opens a directory, but the read fails: this must not give an empty input
+    REQUIRE_THROWS( helpers::read_input_file<double>(a_directory()) );
+    REQUIRE_THROWS( (helpers::from_file<double, core::BasicModel>(a_directory())) );
+}
+
+TEST_CASE( "a write to a full disk gives an error", "[helpers]" ) {
+    if(!std::filesystem::exists("/dev/full")){
+        SKIP( "needs /dev/full" );
+    }
+    json::Input<double> input;
+    input.model.nuclides = {{"H3", 1.0}};
+    REQUIRE_THROWS_AS( helpers::write_input_file<double>(input, "/dev/full"), std::runtime_error );
+    REQUIRE_THROWS_AS( (helpers::to_file<double, core::BasicModel>(input.model, "/dev/full")), std::runtime_error );
+}
+
+TEST_CASE( "to_file keeps the full precision", "[helpers]" ) {
+    TempFile file("nis_test_precision.inp");
+    core::BasicModel<double> model;
+    model.dt = 1.0/3.0;
+    model.nuclides = {{"H3", 1.0/7.0}};
+    helpers::to_file<double, core::BasicModel>(model, file.str());
+    const auto again = helpers::from_file<double, core::BasicModel>(file.str());
+    REQUIRE( again.dt == model.dt );
+    REQUIRE( again.nuclides == model.nuclides );
 }
 
 TEST_CASE( "write_input_file in the text format, read again", "[helpers]" ) {

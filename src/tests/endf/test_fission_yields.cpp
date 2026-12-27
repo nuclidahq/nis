@@ -9,6 +9,7 @@
 #include "nis/nuclides.hpp"
 #include "nis/endf/fission_yields.hpp"
 #include "nis/endf/reaction.hpp"
+#include "../temp_path.hpp"
 
 using namespace nis;
 using namespace nis::endf;
@@ -44,7 +45,7 @@ namespace {
 )";
 
     std::string tape_file(){
-        const auto path = std::filesystem::temp_directory_path() / "nis_test_fission_yields.endf";
+        const auto path = unique_temp_path("nis_test_fission_yields.endf");
         std::ofstream out(path);
         // the raw string starts with a new line
         out << test_yield_tape.substr(1);

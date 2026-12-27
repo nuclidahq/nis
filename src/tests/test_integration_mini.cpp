@@ -37,6 +37,7 @@
 #include "nis/endf/reaction.hpp"
 #include "nis/endf/reaction_cache.hpp"
 #include "nis/io/helpers.hpp"
+#include "temp_path.hpp"
 
 using namespace nis;
 
@@ -177,8 +178,7 @@ namespace {
     struct TemporaryFile {
         std::filesystem::path path;
         explicit TemporaryFile(const std::string& name){
-            std::random_device rd;
-            path = std::filesystem::temp_directory_path() / (name + "." + std::to_string(rd()) + std::to_string(rd()));
+            path = unique_temp_path(name);
         }
         ~TemporaryFile(){
             std::error_code ec;

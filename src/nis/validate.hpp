@@ -58,6 +58,24 @@ namespace nis {
             return names;
         }
 
+        // The errors of the nuclide names: the atoms of these nuclides would be left out of a run with no message
+        template<typename T=double>
+        std::vector<std::string> nuclide_name_errors(const std::map<std::string, T>& inventory){
+            std::vector<std::string> errors;
+            std::map<int, std::string> names;
+            for(const auto& n: inventory){
+                if(!known_nuclide(n.first)){
+                    errors.push_back("Unknown nuclide \"" + n.first + "\" (write it as e.g. Co60 or Ag110m).");
+                    continue;
+                }
+                const auto added = names.emplace(zai::get_from_name(n.first), n.first);
+                if(!added.second){
+                    errors.push_back("\"" + added.first->second + "\" and \"" + n.first + "\" are the same nuclide, give it one time.");
+                }
+            }
+            return errors;
+        }
+
         template<typename T=double>
         std::vector<Issue> check(const core::BasicModel<T>& model, const Options& options = Options()){
             std::vector<Issue> issues;
@@ -68,12 +86,12 @@ namespace nis {
             if(model.nuclides.empty()){
                 error("The input has no nuclides.");
             }
+            for(const auto& message: nuclide_name_errors(model.nuclides)){
+                error(message);
+            }
             bool has_atoms = false;
             for(const auto& n: model.nuclides){
                 const double atoms = static_cast<double>(n.second);
-                if(!known_nuclide(n.first)){
-                    error("Unknown nuclide \"" + n.first + "\" (write it as e.g. Co60 or Ag110m).");
-                }
                 if(!std::isfinite(atoms) || atoms < 0){
                     error("The atoms of " + n.first + " must be a number of 0 or more, not " + format_number(atoms) + ".");
                 }

@@ -479,8 +479,8 @@ the spectrum as it is given. `-t` wins over the `threshold` of the file.
 ```
 
 `nis` can check the input before a run: `--check` only checks it (no run, no data needed), and `--validate` checks it,
-then runs if it has no error. These write each warning and each error to stderr. By default, `nis` does not check the
-input, so a run is the same as before.
+then runs if it has no error. These write each warning and each error to stderr. By default, `nis` checks only
+the names of the nuclides: an unknown nuclide, or two names of the same nuclide, stops the run (exit code 2).
 
 - An **error** stops the run (exit code 2). For example: an unknown nuclide, negative atoms, a `dt` of 0 or less,
   a flux with no spectrum, spectrum energies that do not go up, or more or fewer spectrum values than groups.

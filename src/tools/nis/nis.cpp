@@ -193,6 +193,15 @@ namespace {
                 return 0;
             }
         }
+        // also with no --validate, as the run would leave out these nuclides
+        const auto name_errors = validate::nuclide_name_errors(model.nuclides);
+        if(!name_errors.empty()){
+            for(const auto& message: name_errors){
+                std::cerr << "error: " << message << "\n";
+            }
+            std::cerr << "The input has errors, so NIS did not run.\n";
+            return 2;
+        }
         // -t wins over the threshold of a JSON input
         const double threshold = (!options.threshold_given && input.threshold.has_value()) ? input.threshold.value() : options.threshold;
 
@@ -223,6 +232,11 @@ namespace {
                 std::cout << "\nstep " << i + 1 << "\n    time " << time << "\n    flux " << step.flux.value_or(scale * spectrum_total * 1e4) << "\n";
             }
             print_result(results[i], decay.energy_data, threshold);
+        }
+        // e.g. the output goes to a file on a full disk
+        std::cout.flush();
+        if(!std::cout){
+            throw std::runtime_error("Could not write all of the output.\n");
         }
         return failed ? 1 : 0;
     }

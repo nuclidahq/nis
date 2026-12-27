@@ -25,6 +25,7 @@
 #include "nis/endf/fission_yields.hpp"
 #include "nis/endf/reaction.hpp"
 #include "nis/endf/reaction_cache.hpp"
+#include "../temp_path.hpp"
 
 using namespace nis;
 using namespace nis::endf;
@@ -38,7 +39,7 @@ namespace {
     class TempFile {
     public:
         explicit TempFile(const std::string& name, const std::string& content = "")
-            : path_(std::filesystem::temp_directory_path() / name){
+            : path_(unique_temp_path(name)){
             std::ofstream out(path_, std::ios::binary);
             out << content;
         }

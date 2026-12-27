@@ -76,7 +76,8 @@ Then give `jeff4.nisreac` to `nis --reaction-data`. `nis` finds the type of the 
 
 The threshold changes only the list of nuclides. The activity and the decay heat always include all the nuclides.
 
-By default, `nis` does not check the input. Use `--validate` for a new input. The warnings and the errors go to stderr.
+By default, `nis` checks only the names of the nuclides: an unknown nuclide, or two names of the same nuclide, stops the
+run. Use `--validate` for a new input. The warnings and the errors go to stderr.
 
 ### If a step fails
 

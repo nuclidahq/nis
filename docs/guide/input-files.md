@@ -21,6 +21,8 @@ finds the format from the file: JSON starts with `{`.
 | `spectrum` | `energies`: the group bounds in eV, from low to high. `values`: one for each group, in n/cm²/s | only for an irradiation |
 | `threshold` | do not print nuclides with fewer atoms than this | no |
 
+A key that is given two times is an error.
+
 A step with a `flux` of 0 is cooling. A step with no `flux` uses the spectrum as it is given.
 [Irradiation and cooling](irradiation.md#the-steps) gives more information.
 
@@ -48,6 +50,7 @@ spectrum
 - The indent of the lines is optional, and the line ends of Windows are correct too.
 - A line that is not one of these, or a number in an incorrect format (for example `1D20`), is an error, and NIS does not
   run. NIS does not ignore a line.
+- A nuclide or a spectrum that is given two times is an error.
 - The text format has no threshold.
 
 ## Check and change a file

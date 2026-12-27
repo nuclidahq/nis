@@ -134,16 +134,38 @@ class NisInputTests(unittest.TestCase):
     def test_validate_then_run(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             deck = Path(directory) / "h3.json"
-            deck.write_text('{"nuclides": {"H3": 1e20, "Xx1": 1}, "steps": [{"dt": 3.888e8}]}')
+            deck.write_text('{"nuclides": {"H3": 1e20, "He3": -1}, "steps": [{"dt": 3.888e8}]}')
             default = _nis("-d", JEFF311_DECAY, "-i", deck)
             validated = _nis("-d", JEFF311_DECAY, "-i", deck, "--validate")
-        # by default the input is not checked (an unknown nuclide is not used, as before)
+        # by default only the names of the nuclides are checked
         self.assertEqual(default.returncode, 0, default.stderr)
         self.assertEqual(default.stderr, "")
         self.assertIn("He3", default.stdout)
         self.assertEqual(validated.returncode, 2, validated.stderr)
-        self.assertIn("Xx1", validated.stderr)
+        self.assertIn("He3", validated.stderr)
         self.assertEqual(validated.stdout, "")
+
+    @unittest.skipUnless(has_data(JEFF311_DECAY), "needs data/jeff311.dec (processing/process.py bootstrap)")
+    def test_nuclide_that_a_run_would_leave_out_is_an_error(self) -> None:
+        # 99Tcm is not a name that NIS knows, and h3 is the same nuclide as H3
+        for name, text in (("99Tcm", "Unknown nuclide"), ("h3", "are the same nuclide")):
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                deck = Path(directory) / "run.inp"
+                deck.write_text(f"dt 60\n\nnuclides\n    H3 1e20\n    {name} 1e20\n")
+                result = _nis("-d", JEFF311_DECAY, "-i", deck)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(name, result.stderr)
+                self.assertIn(text, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    @unittest.skipUnless(Path("/dev/full").exists(), "needs /dev/full")
+    def test_full_disk_is_an_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            deck = Path(directory) / "run.json"
+            deck.write_text(self.HIGH_FLUX)
+            result = _nis("-i", deck, "--write-input", "/dev/full")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("/dev/full", result.stderr)
 
     def test_write_input_json_and_text(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -72,17 +72,23 @@ TEST_CASE( "json::parse of each value type", "[json]" ) {
 }
 
 TEST_CASE( "json::parse keeps the order of the keys, and find gives a key", "[json]" ) {
-    const auto o = json::parse(R"({"b": 1, "a": 2, "b": 3})");
+    const auto o = json::parse(R"({"b": 1, "a": 2})");
     REQUIRE( o.type == Type::Object );
-    REQUIRE( o.object.size() == 3 );
+    REQUIRE( o.object.size() == 2 );
     REQUIRE( o.object[0].first == "b" );
     REQUIRE( o.object[1].first == "a" );
-    // find gives the first of a repeated key
     REQUIRE( o.find("b")->number == 1.0 );
     REQUIRE( o.find("a")->number == 2.0 );
     REQUIRE( o.find("c") == nullptr );
     // find of a value that is not an object
     REQUIRE( json::parse("1").find("a") == nullptr );
+}
+
+TEST_CASE( "json::parse gives an error for a repeated key", "[json]" ) {
+    REQUIRE_THROWS_AS( json::parse(R"({"steps": [1], "steps": [2]})"), std::invalid_argument );
+    REQUIRE_THROWS_AS( json::parse(R"({"nuclides": {"H3": 1, "H3": 2}})"), std::invalid_argument );
+    // the same key in two objects is correct
+    REQUIRE_NOTHROW( json::parse(R"([{"dt": 1}, {"dt": 1}])") );
 }
 
 TEST_CASE( "json::parse of the escapes of a string", "[json]" ) {

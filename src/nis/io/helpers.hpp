@@ -70,6 +70,21 @@ namespace nis{
                 return next;
             }
 
+            // The end of a write: the last part can still be in the buffer, so a full disk shows only after the flush
+            inline void check_written(std::ofstream& file, const std::string& filename){
+                file.flush();
+                if (!file) {
+                    throw std::runtime_error("Could not write all of the file: " + filename + "\n");
+                }
+            }
+
+            // a read error, e.g. the name is a folder and not a file
+            inline void check_read(const std::ifstream& file, const std::string& filename){
+                if (file.bad()) {
+                    throw std::runtime_error("Could not read the file: " + filename + "\n");
+                }
+            }
+
             template<typename T, template <typename> class Container>
             Container<T> from_file(const std::string& filename){
                 Container<T> data;
@@ -83,6 +98,7 @@ namespace nis{
                 using input::operator>>;
                 using output::operator>>;
                 file >> data;
+                check_read(file, filename);
 
                 return data;
             }
@@ -100,6 +116,7 @@ namespace nis{
                 }
                 json::Input<T> input;
                 input::operator>>(file, input.model);
+                check_read(file, filename);
                 return input;
             }
 
@@ -120,6 +137,7 @@ namespace nis{
                     file.precision(std::numeric_limits<T>::max_digits10);
                     input::operator<<(file, input.model);
                 }
+                check_written(file, filename);
             }
 
             template<typename T, template <typename> class Container>
@@ -130,10 +148,13 @@ namespace nis{
                     throw std::runtime_error("Error opening file: " + filename);
                 }
 
+                // full precision, so the file can be read again with the same values
+                file.precision(std::numeric_limits<T>::max_digits10);
                 // a model or a result
                 using input::operator<<;
                 using output::operator<<;
                 file << data;
+                check_written(file, filename);
             }
         }
     }

@@ -12,6 +12,7 @@
 #include "nis/util.hpp"
 #include "nis/zai.hpp"
 #include "nis/io/helpers.hpp"
+#include "../temp_path.hpp"
 
 using namespace nis;
 using namespace nis::io;
@@ -274,7 +275,7 @@ TEST_CASE( "from_file throws on missing file", "[helpers]" ) {
 }
 
 TEST_CASE( "to_file and from_file with a model and with a result", "[helpers]" ) {
-    const std::string filename = (std::filesystem::temp_directory_path() / "nis_test_to_file.txt").string();
+    const std::string filename = (unique_temp_path("nis_test_to_file.txt")).string();
     core::BasicModel<double> model;
     model.dt = 7.0;
     model.nuclides = {{"H3", 3.0}};
