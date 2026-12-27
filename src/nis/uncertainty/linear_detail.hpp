@@ -162,7 +162,14 @@ namespace nis {
                                             const std::vector<Block>& blocks);
 
                 // The results of a step from the inventory n and the sensitivities through the inventory. var_nuclides
-                // is the variance of each nuclide, none for the adjoint.
+                // is the variance of each nuclide, none for the adjoint. w and positions are weights(problem) and the
+                // budget_positions of the budget nuclides, which are the same for all the steps.
+                StepUncertainty step_result(const Setup& setup, const ReducedProblem& problem, const Eigen::VectorXd& n,
+                                            Sensitivities s, const std::optional<Eigen::VectorXd>& var_nuclides,
+                                            const Options& options, const Weights& w,
+                                            const std::map<std::string, int>& positions);
+
+                // the same, with w and positions from problem and options
                 StepUncertainty step_result(const Setup& setup, const ReducedProblem& problem, const Eigen::VectorXd& n,
                                             Sensitivities s, const std::optional<Eigen::VectorXd>& var_nuclides,
                                             const Options& options);
@@ -176,7 +183,7 @@ namespace nis {
                 // the variance of each nuclide from dn, block by block
                 Eigen::VectorXd nuclide_variances(const Eigen::MatrixXd& dn, const std::vector<Block>& blocks);
 
-                // -dt*production*x for each yield set (dt is reaction_dt for a set of the reactions): the change of
+                // +dt*production*x for each yield set (dt is reaction_dt for a set of the reactions): the change of
                 // the right side for a yield coefficient of 1, the same for all the parameters of the set
                 std::vector<Eigen::VectorXcd> yield_changes(const ReducedProblem& problem, const Eigen::VectorXcd& x,
                                                             double dt, double reaction_dt);

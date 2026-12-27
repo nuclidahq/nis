@@ -49,8 +49,11 @@ namespace nis {
                                             + static_cast<int>(std::round(fps[i]));
                         // the same product can be given more than once, add them
                         products[product] += y[i][0];
-                        // the uncertainties of a product given more than once are independent
-                        uncertainties[product] = std::hypot(uncertainties[product], y[i][1]);
+                        // the uncertainties of a product given more than once are independent. Only a value
+                        // above zero is an uncertainty (fission_yields.hpp), so a negative one is not made positive.
+                        if((y[i][1] > 0.0) && std::isfinite(y[i][1])){
+                            uncertainties[product] = std::hypot(uncertainties[product], y[i][1]);
+                        }
                     }
                     yields.energies.push_back(entry.E());
                     yields.yields.push_back(std::move(products));

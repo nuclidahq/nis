@@ -418,11 +418,11 @@ def _csv_reactions(path: Path) -> list:
 
 
 def uncertainty_section(uncertainty: Uncertainty, jobs: int = 1) -> str:
-    """The uncertainty section of a NIS input deck. With no uncertainty it is "method none", so the nis program
-    gives the values only (with no section, it propagates the uncertainties with the linear method)."""
-    lines = ["uncertainty"]
+    """The uncertainty section of a NIS input deck. With no uncertainty it is empty: with no section, the nis
+    program gives the values only."""
     if uncertainty is None:
-        return "\n".join(lines + ["    method none"]) + "\n"
+        return ""
+    lines = ["uncertainty"]
     lines += [f"    method {uncertainty.method}", f"    flux {uncertainty.flux!r}",
               f"    default_reaction {uncertainty.default_reaction!r}",
               f"    threads {1 if jobs > 1 else uncertainty.threads}"]
@@ -441,12 +441,17 @@ def _run_program(case: Case, nis: Path, data: NuclearData, uncertainty: Uncertai
                            f"run it with --engine nispy")
     if not case.deck_path.exists():
         raise RuntimeError(f"{case.name}: no deck {case.deck_path}, make it with scripts/bench.py decks")
-    # the deck of the case, with the uncertainty section of this run
-    text = case.deck_path.read_text().rstrip("\n") + "\n\n" + uncertainty_section(uncertainty, jobs)
-    with tempfile.TemporaryDirectory() as directory:
-        deck = Path(directory) / case.deck_path.name
-        deck.write_text(text)
-        result = _run_deck(deck, nis, data)
+    if uncertainty is None:
+        # the deck as it is
+        text = case.deck_path.read_text()
+        result = _run_deck(case.deck_path, nis, data)
+    else:
+        # the deck of the case, with the uncertainty section of this run
+        text = case.deck_path.read_text().rstrip("\n") + "\n\n" + uncertainty_section(uncertainty, jobs)
+        with tempfile.TemporaryDirectory() as directory:
+            deck = Path(directory) / case.deck_path.name
+            deck.write_text(text)
+            result = _run_deck(deck, nis, data)
     if result.returncode != 0:
         raise RuntimeError(f"{case.name}: {_deck_error(result.stderr.strip(), text)}")
     results = parse_nis_output(result.stdout)

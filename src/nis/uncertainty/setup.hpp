@@ -133,6 +133,11 @@ namespace nis {
             // (above -1e-6 of the largest) is made 0. A more negative one means the matrix is not a covariance
             // matrix: that throws std::invalid_argument with the name.
             Eigen::MatrixXd covariance_factor(const Eigen::MatrixXd& covariance, const std::string& name);
+
+            // The same factor of the nearest positive semi-definite matrix: all the negative eigenvalues are made 0.
+            // If an eigenvalue is more negative than the rounding limit, a warning with the name is added.
+            Eigen::MatrixXd nearest_covariance_factor(const Eigen::MatrixXd& covariance, const std::string& name,
+                                                      std::vector<std::string>& warnings);
         }
     }
 }

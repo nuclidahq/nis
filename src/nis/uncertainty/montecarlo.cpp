@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <stdexcept>
@@ -58,9 +59,15 @@ namespace nis {
 
         namespace {
 
-            // a uniform number in (0, 1) from 53 random bits, the same on all platforms
+            // a uniform number in (0, 1) from 52 random bits, the same on all platforms. With 53 bits, the
+            // largest number rounds to exactly 1.
             double _uniform(std::mt19937_64& rng){
-                return (static_cast<double>(rng() >> 11) + 0.5)*(1.0/9007199254740992.0);
+                return (static_cast<double>(rng() >> 12) + 0.5)*(1.0/4503599627370496.0);
+            }
+
+            // p in (0, 1) for normal_quantile: (stratum + u)/n of the Latin hypercube can round to exactly 1
+            double _open_probability(double p){
+                return std::min(std::max(p, std::numeric_limits<double>::min()), std::nextafter(1.0, 0.0));
             }
 
             Eigen::MatrixXd _normal_samples(const Options& options, int n_params, unsigned long long seed){
@@ -92,7 +99,7 @@ namespace nis {
                         std::swap(strata[i], strata[static_cast<int>(rng() % static_cast<unsigned long long>(i + 1))]);
                     }
                     for(int i = 0; i < n; ++i){
-                        z(i, j) = normal_quantile((strata[i] + _uniform(rng))/n);
+                        z(i, j) = normal_quantile(_open_probability((strata[i] + _uniform(rng))/n));
                     }
                 }
                 return z;
@@ -106,13 +113,15 @@ namespace nis {
                 Eigen::VectorXd half_variance;
             };
 
-            std::vector<LogBlock> _log_blocks(const detail::Setup& setup){
+            // A covariance C that is positive semi-definite can give an S that is not (strong negative
+            // correlations): S is then made the nearest one, with a warning.
+            std::vector<LogBlock> _log_blocks(const detail::Setup& setup, std::vector<std::string>& warnings){
                 std::vector<LogBlock> blocks;
                 for(const auto& block: setup.blocks){
                     const Eigen::MatrixXd s = block.relative_covariance.unaryExpr([](double c){
                         return std::log1p(std::max(c, -0.999999));
                     });
-                    Eigen::MatrixXd factor = detail::covariance_factor(s, block.name + " (log)");
+                    Eigen::MatrixXd factor = detail::nearest_covariance_factor(s, block.name + " (log)", warnings);
                     // the variance of the factor, so that the mean of f is exactly 1
                     const Eigen::VectorXd half_variance = 0.5*(factor*factor.transpose()).diagonal();
                     blocks.push_back({block.parameters, std::move(factor), half_variance});
@@ -344,6 +353,9 @@ namespace nis {
                 if(z.rows() < 2){
                     throw std::invalid_argument("Monte Carlo needs at least 2 samples");
                 }
+                if(!z.allFinite()){
+                    throw std::invalid_argument("The normal samples must all be finite numbers");
+                }
                 const int n_samples = static_cast<int>(z.rows());
                 const solver::solver_func<double> cram = &core::cram48::solve<double>;
                 const Eigen::SparseMatrix<double> no_reactions;
@@ -369,7 +381,8 @@ namespace nis {
                 }
                 _fill(nominal, setup.energy_data, names, 0, nominal_values);
 
-                const std::vector<LogBlock> blocks = _log_blocks(setup);
+                std::vector<std::string> warnings = setup.warnings;
+                const std::vector<LogBlock> blocks = _log_blocks(setup, warnings);
                 const int threads = detail::number_of_threads(options.threads);
                 detail::parallel_for(n_samples, threads, 1, [&](int first, int last){
                     for(int sample = first; sample < last; ++sample){
@@ -384,10 +397,10 @@ namespace nis {
                 });
 
                 UncertaintyResult result;
-                result.method = "monte_carlo";
+                result.method = "monte-carlo";
                 result.samples = n_samples;
                 result.parameters = detail::parameter_infos(setup);
-                result.warnings = setup.warnings;
+                result.warnings = warnings;
                 for(std::size_t k = 0; k < nominal.size(); ++k){
                     const Eigen::MatrixXd& v = values[k];
                     const Eigen::MatrixXd& nom = nominal_values[k];

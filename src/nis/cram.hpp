@@ -85,7 +85,7 @@ namespace nis{
 
             // Solves n(t) = exp(M^T dt) n0 and calls visit(i, lu, x) for each pole i after its solve, with the LU
             // factorisation of (A - theta_i I) and x = (A - theta_i I)^-1 n_{i-1}. The factorisation is only valid
-            // during the call. The derivatives of the solution (uncertainty/linear.cpp) use this, so they use exactly
+            // during the call. The derivatives of the solution (uncertainty/linear_forward.cpp) use this, so they use exactly
             // the same factorisations as the solution.
             template<typename T, typename Visitor>
             Eigen::VectorX<T> solve_visiting(const Eigen::SparseMatrix<T>& mat, const Eigen::VectorX<T>& n0, double dt,

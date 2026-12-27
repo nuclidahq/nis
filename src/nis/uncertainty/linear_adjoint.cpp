@@ -49,8 +49,10 @@ namespace nis {
                     std::vector<double> yield_gradient(problem.yield_sets.size());
                     for(std::size_t set = 0; set < problem.yield_sets.size(); ++set){
                         const auto& yield_set = problem.yield_sets[set];
-                        yield_gradient[set] = entry_gradient(yield_set.production,
-                                                             yield_set.reaction ? step.reaction_dt : step.dt, alpha_z, step.y);
+                        const double factor = yield_set.reaction ? step.reaction_dt : step.dt;
+                        // a set of a reaction has no gradient in a cooling step
+                        yield_gradient[set] = (factor != 0.0) ? entry_gradient(yield_set.production, factor, alpha_z, step.y)
+                                                              : 0.0;
                     }
                     for(int p = 0; p < static_cast<int>(problem.parameters.size()); ++p){
                         const ReducedParameter& parameter = problem.parameters[p];
@@ -68,7 +70,7 @@ namespace nis {
                 Eigen::RowVectorXd adjoint_sensitivity(const ReducedProblem& problem, const std::vector<AdjointStep>& steps,
                                                        int last, Eigen::VectorXd w){
                     Eigen::RowVectorXd s = Eigen::RowVectorXd::Zero(static_cast<int>(problem.parameters.size()));
-                    if(problem.size == 0){
+                    if((problem.size == 0) || problem.parameters.empty()){
                         return s;
                     }
                     PoleVectors alpha_z;
@@ -93,7 +95,8 @@ namespace nis {
                                     adjoint_sensitivity(problem, steps, last, w.electromagnetic),
                                     adjoint_sensitivity(problem, steps, last, w.heavy_particle), {}};
                     for(const auto& [name, j]: positions){
-                        if(j >= 0){
+                        // two names of one nuclide (i.e. Co58 and Co58g) have one position: one solve
+                        if((j >= 0) && (s.nuclides.count(j) == 0)){
                             s.nuclides[j] = adjoint_sensitivity(problem, steps, last, Eigen::VectorXd::Unit(problem.size, j));
                         }
                     }
@@ -105,16 +108,18 @@ namespace nis {
                     const AdjointHistory history = adjoint_history(setup, problem, model);
                     const Weights w = weights(problem);
                     const auto positions = budget_positions(problem.position, options.budget_nuclides);
-                    // the results of the steps are independent, so the threads share them
+                    // the results of the steps are independent, so the threads share them. Step k solves back
+                    // through k + 1 steps, so the last step starts first: the threads then end at about the same time.
                     const int n_steps = static_cast<int>(history.steps.size());
                     UncertaintyResult result;
                     result.steps.resize(n_steps);
                     ThreadPool pool(std::max(1, std::min(number_of_threads(options.threads), n_steps)));
                     pool.run(n_steps, 1, [&](int, int first, int last){
-                        for(int k = first; k < last; ++k){
+                        for(int i = first; i < last; ++i){
+                            const int k = n_steps - 1 - i;
                             result.steps[k] = step_result(setup, problem, history.inventories[k],
                                                           adjoint_sensitivities(problem, history.steps, k, w, positions),
-                                                          std::nullopt, options);
+                                                          std::nullopt, options, w, positions);
                         }
                     });
                     return result;

@@ -224,6 +224,14 @@ TEST_CASE("input: the uncertainty section of a deck", "[input]"){
         REQUIRE(model.uncertainty.reactions.size() == 1);
         CHECK(model.uncertainty.reactions[0].line == 11);
     }
+    SECTION("a comment after a setting is not part of the setting"){
+        const auto model = read_text(DECK + "uncertainty\n    method linear   # the default\n"
+                                            "    reaction Co59 102 0.1 # (n,g)\n    budget 3#no space\n");
+        CHECK(model.uncertainty.method == "linear");
+        REQUIRE(model.uncertainty.reactions.size() == 1);
+        CHECK(model.uncertainty.reactions[0].fields == std::vector<std::string>{"Co59", "102", "0.1"});
+        CHECK(model.uncertainty.budget == 3);
+    }
     SECTION("a setting after the empty line is not in the section, so it is an error"){
         CHECK_THROWS_WITH(read_text(DECK + "uncertainty\n    method monte-carlo\n\n    flux 0.5\n"),
                           ContainsSubstring("The input line \"flux 0.5\" is not valid"));
@@ -292,6 +300,23 @@ TEST_CASE("json: the uncertainty section", "[input][json]"){
         CHECK(u.seed == 18446744073709551615ULL);
         CHECK(u.sampling == "lhs");
         CHECK(u.threads == 2);
+    }
+    SECTION("a whole number is read as its digits"){
+        // exact_number writes 1e+15, which is not a whole number for the seed
+        for(const unsigned long long seed: {999999999999999ULL, 1000000000000000ULL, 9000000000000000ULL,
+                                            9007199254740992ULL}){
+            const auto input = io::json::input_from_string(base + R"(, "uncertainty": {"seed": )"
+                                                           + std::to_string(seed) + "}}");
+            CHECK(input.model.uncertainty.seed == seed);
+            // and the JSON that is written is read as the same seed
+            std::ostringstream os;
+            io::json::write_input(os, input.model);
+            CHECK(io::json::input_from_string(os.str()).model.uncertainty.seed == seed);
+        }
+        // a number that is not whole is as before
+        const auto input = io::json::input_from_string(base + R"(, "uncertainty": {"flux": 0.05, "budget": 2}})");
+        CHECK(input.model.uncertainty.flux == 0.05);
+        CHECK(input.model.uncertainty.budget == 2);
     }
     SECTION("an empty object is a section"){
         const auto input = io::json::input_from_string(base + R"(, "uncertainty": {}})");

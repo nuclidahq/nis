@@ -184,7 +184,7 @@ namespace nis {
         };
 
         struct UncertaintyResult {
-            // "linear" or "monte_carlo"
+            // "linear" or "monte-carlo" (as the method of the input)
             std::string method;
             int samples = 0;
             // Monte Carlo: the seed of the samples (Options::seed, or the random seed); empty for samples that are

@@ -145,6 +145,10 @@ namespace nis {
                 }
                 reader.add(fields, source + " line " + std::to_string(number) + ": ", number);
             }
+            // a read error (i.e. the file is a directory) is not the end of the file
+            if(input.bad()){
+                throw std::invalid_argument("Can not read the reaction uncertainties of " + source);
+            }
             return reader.data();
         }
 

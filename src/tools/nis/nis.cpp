@@ -72,9 +72,13 @@ namespace {
         app.add_option("--write-input", options.write_input, "Write the input to this file and do not run: JSON if the name ends in .json, else the text format");
     }
 
-    // the settings of the uncertainty section of the input that the method does not use
-    void warn_unused_settings(const core::UncertaintyInput<double>& input){
-        const auto warn = [](const std::string& message){ std::cerr << "warning: " << message << "\n"; };
+    // the settings of the uncertainty section of the input that the method does not use, true if it gave a warning
+    bool warn_unused_settings(const core::UncertaintyInput<double>& input){
+        bool warned = false;
+        const auto warn = [&warned](const std::string& message){
+            std::cerr << "warning: " << message << "\n";
+            warned = true;
+        };
         if(input.method == "none"){
             const bool other = (input.flux != 0.0) || (input.default_reaction != 0.0) || !input.reactions.empty() ||
                                input.budget || input.derivatives || input.samples || input.seed || input.sampling ||
@@ -82,7 +86,7 @@ namespace {
             if(other){
                 warn("the uncertainty method is none, so the other uncertainty settings are not used");
             }
-            return;
+            return warned;
         }
         if((input.method != "monte-carlo") && (input.samples || input.seed || input.sampling)){
             warn("samples, seed and sampling are only for the uncertainty method monte-carlo, they are not used");
@@ -93,6 +97,7 @@ namespace {
         if((input.method != "linear") && input.derivatives){
             warn("derivatives is only for the uncertainty method linear, it is not used");
         }
+        return warned;
     }
 
     uncertainty::Options uncertainty_options(const core::UncertaintyInput<double>& input, double threshold){
@@ -212,7 +217,7 @@ namespace {
             // the nuclides have the values only, but the budget nuclides
             std::cout << "    derivatives adjoint\n";
         }
-        if(result.method == "monte_carlo"){
+        if(result.method == "monte-carlo"){
             std::cout << "    samples " << result.samples << "\n";
             if(result.seed.has_value()){
                 // give it in the uncertainty section to repeat the run
@@ -237,6 +242,10 @@ namespace {
             if(issue.is_error() || options.strict){
                 ok = false;
             }
+        }
+        // the settings of the uncertainty section are input too
+        if(model.uncertainty.given && warn_unused_settings(model.uncertainty) && options.strict){
+            ok = false;
         }
         return ok;
     }
@@ -313,14 +322,17 @@ namespace {
         const std::optional<data::FissionYieldData> fission_yields = read_yields(options.fission_yields);
         const data::DecayData decay_data = endf::read_decay_data_from_file(options.decay_data);
         const std::optional<data::ReactionData> reaction_data = read_reactions(model, options.reaction_data);
-        const double spectrum_total = solver::spectrum_total(model);
+        const double spectrum_total = solver::spectrum_total_of(model);
         const auto steps = solver::time_steps(model);
 
         // the uncertainties only for an input with an uncertainty section (and a method that is not none), so the
         // output of the other inputs is the same as before
         const auto& uncertainty_input = model.uncertainty;
         if(uncertainty_input.given){
-            warn_unused_settings(uncertainty_input);
+            // --validate gave these warnings already
+            if(!options.validate_input){
+                warn_unused_settings(uncertainty_input);
+            }
             if(uncertainty_input.method != "none"){
                 if(options.on_failure != "keep"){
                     std::cerr << "warning: --on-failure is not used for the uncertainty run, a failed step stops it\n";

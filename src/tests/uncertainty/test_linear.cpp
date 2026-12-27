@@ -319,6 +319,14 @@ TEST_CASE("linear budget", "[linear]"){
     CHECK(budget[2].name == "d");
     CHECK(budget[0].variance == 3.0);
 
+    // not a number first is also left out, and the order of the others is the same
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const auto with_nan = L::budget({nan, 1.0, nan, 3.0, 2.0}, blocks, 10);
+    REQUIRE(with_nan.size() == 3);
+    CHECK(with_nan[0].name == "d");
+    CHECK(with_nan[1].name == "e");
+    CHECK(with_nan[2].name == "b");
+
     const auto fractions = L::budget({1.0, 3.0}, {blocks[0], blocks[1]}, 10);
     CHECK(fractions[0].fraction == 0.75);
     CHECK(fractions[1].fraction == 0.25);

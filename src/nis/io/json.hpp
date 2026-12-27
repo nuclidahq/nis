@@ -283,6 +283,12 @@ namespace nis{
                     return v.string;
                 }
                 if(v.type == Value::Type::Number){
+                    // a whole number as its digits (exact_number gives 1e+15), i.e. a seed
+                    if((v.number == std::floor(v.number)) && (std::fabs(v.number) <= 9007199254740992.0)){
+                        std::ostringstream os;
+                        os << std::fixed << std::setprecision(0) << v.number;
+                        return os.str();
+                    }
                     return input::detail::exact_number(v.number);
                 }
                 throw std::invalid_argument(where + "must be a number or a string.\n");

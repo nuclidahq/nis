@@ -24,7 +24,6 @@
 #include "nis/uncertainty/parallel.hpp"
 #include "nis/uncertainty/uncertainty.hpp"
 #include "nis/zai.hpp"
-#include "tools/nis/fallback.hpp"
 
 using namespace nis;
 using Catch::Matchers::WithinRel;
@@ -261,51 +260,3 @@ TEST_CASE("the quota of a cgroup", "[uncertainty]"){
     }
 }
 #endif
-
-TEST_CASE("the nis program: the fallback with no uncertainty section", "[uncertainty]"){
-    using Catch::Matchers::ContainsSubstring;
-    using nis::tools::run_with_fallback;
-    std::ostringstream warnings;
-    const auto data_error = [](){ throw std::invalid_argument("The variance of X is negative\n"); };
-    // no section: an error in the data gives a warning, and the values only
-    REQUIRE_FALSE(run_with_fallback(false, data_error, warnings));
-    REQUIRE_THAT(warnings.str(), ContainsSubstring("warning: no uncertainty, because of an error in the data: "
-                                                   "The variance of X is negative\nwarning: the results are the values only"));
-    // with a section it is an error
-    REQUIRE_THROWS_AS(run_with_fallback(true, data_error, warnings), std::invalid_argument);
-    // other errors (i.e. a bug) are not hidden
-    REQUIRE_THROWS_AS(run_with_fallback(false, [](){ throw std::out_of_range("bug"); }, warnings), std::out_of_range);
-    // no error: no warning
-    std::ostringstream none;
-    bool done = false;
-    REQUIRE(run_with_fallback(false, [&](){ done = true; }, none));
-    REQUIRE(done);
-    REQUIRE(none.str().empty());
-}
-
-TEST_CASE("the nis program: the uncertainty run of a deck", "[uncertainty]"){
-    using nis::tools::uncertainty_with_fallback;
-    const auto read = [](const std::string& section){
-        using namespace nis::io::input;
-        std::istringstream is("dt 10\n\nnuclides\n    H3 1e+10\n" + section);
-        core::BasicModel<double> model;
-        is >> model;
-        return model.uncertainty;
-    };
-    const auto data_error = [](){ throw std::invalid_argument("The variance of X is negative"); };
-    std::ostringstream warnings;
-    // no section: a warning, and the values only
-    REQUIRE_FALSE(uncertainty_with_fallback(read(""), data_error, warnings));
-    REQUIRE_FALSE(warnings.str().empty());
-    // a section: an error, also with only the method
-    REQUIRE_THROWS_AS(uncertainty_with_fallback(read("\nuncertainty\n    method linear\n"), data_error, warnings),
-                      std::invalid_argument);
-    REQUIRE_THROWS_AS(uncertainty_with_fallback(read("\nuncertainty\n    flux 0.1\n"), data_error, warnings),
-                      std::invalid_argument);
-    // method none: no run
-    bool called = false;
-    REQUIRE_FALSE(uncertainty_with_fallback(read("\nuncertainty\n    method none\n"), [&](){ called = true; }, warnings));
-    REQUIRE_FALSE(called);
-    REQUIRE(uncertainty_with_fallback(read(""), [&](){ called = true; }, warnings));
-    REQUIRE(called);
-}

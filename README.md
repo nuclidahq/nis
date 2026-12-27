@@ -396,13 +396,15 @@ To test your build, after compiling as above, try the following:
 ./build/bin/nis --decay-data ./data/jeff311.dec --reaction-data ./data/jeff4.reac --input examples/h3_halflife.inp
 ```
 
-If successful, you should see roughly half remains as H3 and the other half has beta decayed to He3. The second
-number is the standard deviation from the uncertainties of the nuclear data (see [Uncertainties](#uncertainties)):
+If successful, you should see roughly half remains as H3 and the other half has beta decayed to He3:
 
 ```bash
-H3 5.00518e+19 ...
-He3 4.99482e+19 ...
+H3 5.00518e+19
+He3 4.99482e+19
 ```
+
+With an `uncertainty` section in the deck, each value also has its standard deviation from the uncertainties of the
+nuclear data after it (see [Uncertainties](#uncertainties)).
 
 
 After the nuclides, the output gives the total activity (Bq) and the decay heat (W).
@@ -728,7 +730,9 @@ There are two methods. Use both, because each one shows something that the other
 If the two methods do not agree, the result is not linear in the data. Then use the Monte Carlo result.
 
 Data that is not correct stops the calculation with an error: a covariance matrix that is not symmetric or not
-positive semi-definite, a correlation larger than 1, or the same pair of reactions 2 times. Data that is given but
+positive semi-definite, a correlation larger than 1, or the same pair of reactions 2 times. For Monte Carlo, a strong negative correlation
+can give a lognormal covariance (log(1 + C)) that is not positive semi-definite, also when C is correct: then its
+negative eigenvalues are made 0, with a warning, so the samples have a slightly smaller correlation. Data that is given but
 not used (for example the uncertainty of a reaction that is not in the reaction data) gives a warning: the program
 writes it to stderr, and in Python it is in `result.warnings`.
 
@@ -776,9 +780,15 @@ an error that gives the line. A setting that the method does not use (for exampl
 gives a warning. With no reaction lines and no `default_reaction`, only the decay data, the fission yields and the
 flux have uncertainties.
 
+For example, add the section above to the end of a copy of `benchmarks/fns/Co/2000exp_5min.inp` (that deck has no
+section, so it gives the values only), then run:
+
 ```bash
-./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i benchmarks/fns/Co/2000exp_5min.inp
+./build/bin/nis -d data/jeff311.dec -r data/jeff4.nisreac -i 2000exp_5min.inp
 ```
+
+The output has a standard deviation after each value, and the budgets (the numbers depend on the data and the
+settings):
 
 ```
 activity

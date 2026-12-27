@@ -254,6 +254,10 @@ namespace nis {
             void _check(const ReactionCovariance& covariance){
                 const std::string name = reaction_name(covariance.first) + " and " + reaction_name(covariance.second);
                 const Eigen::MatrixXd& c = covariance.relative_covariance;
+                if(c.size() == 0){
+                    throw std::invalid_argument("The covariance of " + name + " has no values: it must have one row "
+                                                "and one column for each group");
+                }
                 if(!c.allFinite()){
                     throw std::invalid_argument("The covariance of " + name + " has a value that is not finite");
                 }
@@ -276,6 +280,8 @@ namespace nis {
                     throw std::invalid_argument("The covariance of " + reaction_name(covariance.first)
                                                 + " has a negative variance");
                 }
+                // else a group combination can have a negative variance; this throws for that
+                detail::covariance_factor(c, "the covariance of " + reaction_name(covariance.first));
             }
 
             std::string _block_name(const std::vector<int>& parameters, const std::vector<detail::Parameter>& all){
@@ -298,9 +304,16 @@ namespace nis {
                     if(data_.decay == nullptr){
                         throw std::invalid_argument("The uncertainty propagation needs the decay data");
                     }
+                    for(const auto& [name, value]: {std::pair<const char*, double>{"flux_uncertainty", options_.flux_uncertainty},
+                                                    {"default_reaction_uncertainty", options_.default_reaction_uncertainty}}){
+                        if(!std::isfinite(value) || (value < 0.0)){
+                            throw std::invalid_argument(std::string("The ") + name + " must be a number that is not "
+                                                        "negative, not " + _number(value));
+                        }
+                    }
                     setup_.decay_mat = data::construct_decay_matrix(*data_.decay, data_.sf_yields);
                     setup_.energy_data = data::construct_decay_energy_data(*data_.decay);
-                    setup_.spectrum_total = solver::spectrum_total(model_);
+                    setup_.spectrum_total = solver::spectrum_total_of(model_);
                     setup_.has_reactions = (model_.spectrum != nullptr) && (data_.reactions != nullptr);
 
                     bool irradiated = false;
@@ -660,7 +673,8 @@ namespace nis {
                         if((first != parameter_of.end()) && (second != parameter_of.end())){
                             variances_[{first->second, second->second}] = value;
                         }
-                        else if(value != 0.0){
+                        else if((value != 0.0) && (pair.first < pair.second)){
+                            // each pair is in the map two times, (A, B) and (B, A): one warning
                             setup_.warnings.push_back("The covariance of " + reaction_name(pair.first) + " and "
                                                       + reaction_name(pair.second)
                                                       + " is not used: one of them has no uncertainty");
@@ -812,6 +826,20 @@ namespace nis {
                     throw std::invalid_argument("The covariance matrix of " + name + " is not positive semi-definite "
                                                 "(eigenvalue " + _number(values.minCoeff()) + ", largest "
                                                 + _number(largest) + ")");
+                }
+                return solver.eigenvectors()*values.cwiseMax(0.0).cwiseSqrt().asDiagonal();
+            }
+
+            Eigen::MatrixXd nearest_covariance_factor(const Eigen::MatrixXd& covariance, const std::string& name,
+                                                      std::vector<std::string>& warnings){
+                const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(covariance);
+                const Eigen::VectorXd& values = solver.eigenvalues();
+                const double largest = values.cwiseAbs().maxCoeff();
+                if(values.minCoeff() < -COVARIANCE_TOLERANCE*largest){
+                    warnings.push_back("The covariance matrix of " + name + " is not positive semi-definite "
+                                       "(eigenvalue " + _number(values.minCoeff()) + ", largest " + _number(largest) +
+                                       "): the negative eigenvalues are made 0, so the samples have a smaller "
+                                       "correlation than the data");
                 }
                 return solver.eigenvectors()*values.cwiseMax(0.0).cwiseSqrt().asDiagonal();
             }

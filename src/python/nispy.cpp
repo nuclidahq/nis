@@ -356,9 +356,10 @@ namespace {
             .def(py::init([](int parent_zai, int mt_number, int product_zai){
                     return u::ReactionKey{parent_zai, mt_number, product_zai};
                  }), py::arg("parent_zai"), py::arg("mt_number"), py::arg("product_zai") = 0)
-            .def_readwrite("parent_zai", &u::ReactionKey::parent_zai)
-            .def_readwrite("mt_number", &u::ReactionKey::mt_number)
-            .def_readwrite("product_zai", &u::ReactionKey::product_zai)
+            // read only: a key has a hash (i.e. for a dict), so it must not change
+            .def_readonly("parent_zai", &u::ReactionKey::parent_zai)
+            .def_readonly("mt_number", &u::ReactionKey::mt_number)
+            .def_readonly("product_zai", &u::ReactionKey::product_zai)
             .def("__eq__", &u::ReactionKey::operator==)
             .def("__hash__", [](const u::ReactionKey& k){ return py::hash(py::make_tuple(k.parent_zai, k.mt_number, k.product_zai)); })
             .def("__repr__", [](const u::ReactionKey& k){ return "ReactionKey(" + u::reaction_name(k) + ")"; });

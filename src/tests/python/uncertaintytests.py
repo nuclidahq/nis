@@ -667,6 +667,58 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(len(result.warnings), 1)
         self.assertIn("Fe56 (n,g)", result.warnings[0])
 
+    def test_an_empty_covariance(self) -> None:
+        # an error, not an abort of the process
+        g = unc.ReactionKey(zai("Co59"), 102)
+        with self.assertRaisesRegex(ValueError, "no values"):
+            self.parameters([unc.ReactionCovariance(g, g, [], np.zeros((0, 0)))])
+
+    def test_a_group_covariance_that_is_not_positive_semi_definite(self) -> None:
+        # its group combination can have a negative variance
+        g = unc.ReactionKey(zai("Co59"), 102)
+        with self.assertRaisesRegex(ValueError, "positive semi-definite"):
+            self.parameters([unc.ReactionCovariance(g, g, [1e-5, 0.01, 2e7], np.array([[0.01, -0.5], [-0.5, 1.0]]))])
+
+    def test_option_uncertainties_that_are_not_correct(self) -> None:
+        model, decay, reactions = co59_problem()
+        for name in ("flux_uncertainty", "default_reaction_uncertainty"):
+            for value in (-0.1, math.nan, math.inf):
+                options = unc.Options()
+                setattr(options, name, value)
+                with self.assertRaisesRegex(ValueError, name, msg=f"{name} {value}"):
+                    unc.uncertain_parameters(model, decay, reactions, options=options)
+
+    def test_an_unused_covariance_gives_one_warning(self) -> None:
+        model, decay, reactions = co59_problem()
+        g, n2n = unc.ReactionKey(zai("Co59"), 102), unc.ReactionKey(zai("Co59"), 16)
+        covariances = [unc.relative_uncertainty(g, 0.03), unc.ReactionCovariance(g, n2n, [], np.array([[0.0001]]))]
+        result = unc.propagate_linear(model, decay, reactions, reaction_covariances=covariances)
+        self.assertEqual(len([w for w in result.warnings if "is not used" in w]), 1, msg=result.warnings)
+
+    def test_monte_carlo_with_a_strong_negative_correlation(self) -> None:
+        """log(1 + C) of a correct C can be not positive semi-definite: the nearest one, with a warning"""
+        model, decay, reactions = co59_problem()
+        g, n2n = unc.ReactionKey(zai("Co59"), 102), unc.ReactionKey(zai("Co59"), 16)
+        covariances = [unc.relative_uncertainty(g, 0.1), unc.relative_uncertainty(n2n, 0.1),
+                       unc.ReactionCovariance(g, n2n, [], np.array([[-0.01]]))]
+        linear = unc.propagate_linear(model, decay, reactions, reaction_covariances=covariances)
+        options = unc.Options()
+        options.samples = 50
+        options.seed = 1
+        mc = unc.propagate_monte_carlo(model, decay, reactions, reaction_covariances=covariances, options=options)
+        self.assertEqual(linear.warnings, [])
+        self.assertEqual(len(mc.warnings), 1)
+        self.assertIn("(log) is not positive semi-definite", mc.warnings[0])
+        self.assertEqual(mc.method, "monte-carlo")
+
+    def test_normal_samples_that_are_not_finite(self) -> None:
+        model, data = thorium_model(), thorium_chain()
+        n_params = len(unc.uncertain_parameters(model, data))
+        z = np.zeros((2, n_params))
+        z[1, 0] = math.nan
+        with self.assertRaisesRegex(ValueError, "finite"):
+            unc.propagate_monte_carlo(model, data, normal_samples=z)
+
     def test_covariance_groups_that_split_a_cross_section_group(self) -> None:
         """a covariance group bound inside a cross section group takes the part of the rate by lethargy"""
         model, decay, reactions = co59_problem(mts=(102,))
@@ -690,6 +742,19 @@ class ReactionFileTests(unittest.TestCase):
             with open(path, "w") as f:
                 f.write(text)
             return unc.read_reaction_uncertainties(path)
+
+    def test_a_directory(self) -> None:
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "Can not read"):
+                unc.read_reaction_uncertainties(directory)
+
+    def test_a_reaction_key_does_not_change(self) -> None:
+        # it has a hash, so it is read only
+        key = unc.ReactionKey(zai("Co59"), 102)
+        with self.assertRaises(AttributeError):
+            key.mt_number = 16
+        self.assertEqual(len({key, unc.ReactionKey(zai("Co59"), 102)}), 1)
 
     def test_a_correct_file(self) -> None:
         covariances = self.read("target,mt,relative_uncertainty\n# a comment\n\nCo59,102,0.05\n Fe56 , 5 , 0.2 , Mn54 \n"
