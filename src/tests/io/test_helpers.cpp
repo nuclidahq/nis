@@ -219,6 +219,47 @@ TEST_CASE( "the dt lines that are valid", "[input]" ) {
     REQUIRE( model.steps[4].flux == 2.0 );
 }
 
+TEST_CASE( "a line of the input that is not valid is an error", "[input]" ) {
+    for(const std::string text: {
+            // no atoms: not the atoms of the line before
+            "nuclides\n    Fe56 1e20\n    Co60\n",
+            "nuclides\n    Co60 1e20 2\n",
+            "nuclides\n    Co60 abc\n",
+            // not 1 atom
+            "nuclides\n    Co60 1D20\n",
+            "nuclides\n    Co60 1e999\n",
+            // no empty line at the end of the block: not a nuclide with the name dt
+            "nuclides\n    Co60 1e20\ndt 60\n",
+            // a comment ends the block: Fe56 must not be left out
+            "nuclides\n    Co60 1e20\n# more\n    Fe56 1e20\n",
+            "DT 60 0\n", "flux 1e14\n", "Nuclides\n    Co60 1e20\n",
+            "spectrum\n    1 2 3x\n    1 1\n",
+            "spectrum\n    1 2 3\n    1 1\n    1 1\n"}){
+        INFO( text );
+        std::istringstream is("dt 3600 0\n\n" + text);
+        core::BasicModel<double> model;
+        REQUIRE_THROWS_AS( is >> model, std::invalid_argument );
+    }
+}
+
+TEST_CASE( "The line ends of Windows, spaces, tabs and comments do not change the input", "[input]" ) {
+    for(const std::string text: {
+            "dt 3600 1e14\r\ndt 60 0\r\n\r\nnuclides\r\n    Co59 1e+20\r\n    H3 2\r\n\r\nspectrum\r\n    0 10 20\r\n    5 1\r\n",
+            "  dt 3600 1e14\n\tdt 60 0\n\n  nuclides  \n    Co59\t1e+20 # the target\n    H3 2\n\n  spectrum # eV\n    0\t10\t20\n    5\t1 # n/cm2/s\n"}){
+        INFO( text );
+        std::istringstream is(text);
+        core::BasicModel<double> model;
+        is >> model;
+        REQUIRE( model.steps.size() == 2 );
+        REQUIRE( model.steps[0].flux == 1e14 );
+        REQUIRE( model.steps[1].flux == 0.0 );
+        REQUIRE( model.nuclides == std::map<std::string, double>{{"Co59", 1e20}, {"H3", 2.0}} );
+        REQUIRE( model.spectrum != nullptr );
+        REQUIRE( model.spectrum->x() == std::vector<double>{0.0, 10.0, 20.0} );
+        REQUIRE( model.spectrum->y() == std::vector<double>{5.0, 1.0} );
+    }
+}
+
 TEST_CASE( "an input with no dt line has a dt of 0", "[input]" ) {
     std::istringstream is("nuclides\n    Co59 1e+20\n");
     core::BasicModel<double> model;
