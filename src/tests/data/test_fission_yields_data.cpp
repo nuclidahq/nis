@@ -90,3 +90,10 @@ TEST_CASE( "weighted_yields needs one more bound than rates", "[fission_yields]"
                          "There must be one more group bound than group rates" );
     REQUIRE_THROWS_AS( weighted_yields(two_sets(), {}, {}), std::invalid_argument );
 }
+
+TEST_CASE( "group_energy_weights of yields with no energies is an error", "[fission_yields]" ) {
+    // also with no fissions, where it used the first energy
+    REQUIRE_THROWS_WITH( group_energy_weights(FissionYields{}, {1.0, 100.0}, {0.0}),
+                         "The fission yields have no energies" );
+    REQUIRE_THROWS_AS( group_energy_weights(FissionYields{}, {1.0, 100.0}, {1.0}), std::invalid_argument );
+}

@@ -155,6 +155,21 @@ class NisInputTests(unittest.TestCase):
             self.assertIn("dt 10 1e+20", text.read_text())
             self.assertIn('"Co59": 1e+20', again.read_text())
 
+    def test_write_input_json_keeps_the_uncertainty_section(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            deck = Path(directory) / "run.inp"
+            deck.write_text("dt 3600 1e14\n\nnuclides\n    Co59 1e22\n\n"
+                            "uncertainty\n    method monte-carlo\n    flux 0.05\n    reaction Co59 102 0.1\n"
+                            "    seed 7\n")
+            as_json, text = Path(directory) / "run.json", Path(directory) / "again.inp"
+            self.assertEqual(_nis("-i", deck, "--write-input", as_json).returncode, 0)
+            self.assertIn('"uncertainty"', as_json.read_text())
+            self.assertEqual(_nis("-i", as_json, "--write-input", text).returncode, 0)
+            again = text.read_text()
+            for line in ("uncertainty\n", "    method monte-carlo\n", "    flux 0.05\n",
+                         "    reaction Co59 102 0.1\n", "    seed 7\n"):
+                self.assertIn(line, again)
+
     @unittest.skipUnless(has_data(JEFF311_DECAY), "needs data/jeff311.dec (processing/process.py bootstrap)")
     def test_json_gives_same_result_as_text(self) -> None:
         half_life = 1.6634e8

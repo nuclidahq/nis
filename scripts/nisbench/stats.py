@@ -4,6 +4,12 @@ C/E statistics of a results file, for each benchmark and quantity.
 For each case, the C/E is the geometric mean over the measured times. Only the times where NIS and all
 the calculations of the case have a value are used, so the codes are compared on the same points.
 
+With the uncertainties of NIS (bench.py run --uncertainty), a table gives how many points agree with the experiment
+within 1 and 2 standard deviations of the difference, sqrt(u_nis^2 + u_exp^2): about 68 % and 95 % if the
+uncertainties are right, and chi2/N, the mean of the squared z = (C - E)/sqrt(u_nis^2 + u_exp^2), about 1.
+The times of a case are correlated (the same data and the same experiment), so the points are not independent: these
+fractions and chi2/N have a larger spread than for independent points, and a small number of cases can move them much.
+
 report() gives tables with borders. With color=True, the values have colours: green for a C/E within 10% of 1
 (or two runs within 10%), yellow within 50%, red for more; the best value of a row is bold, and the cases where the
 experiment has a large uncertainty are yellow.
@@ -59,6 +65,31 @@ def case_uncertainties(rows: list) -> dict:
         if _ok(r["experiment"]) and u is not None and not math.isnan(u):
             values[(r["benchmark"], r["quantity"], r["case"])].append(u / r["experiment"])
     return {k: statistics.median(v) for k, v in values.items()}
+
+
+def uncertainty_agreement(rows: list, benchmark: str, quantity: str, code: str = "nis"):
+    """For the points of a benchmark and quantity where the run has an uncertainty: (points, median relative NIS
+    uncertainty, fraction within 1 sigma, within 2 sigma, chi2/N), with sigma = sqrt(u_nis^2 + u_exp^2) for the
+    difference of C and E. None if no point has an uncertainty."""
+    column = f"{code} uncertainty"
+    z2, relative = [], []
+    for r in rows:
+        if r["benchmark"] != benchmark or r["quantity"] != quantity:
+            continue
+        u = r.get(column, math.nan)
+        if u is None or math.isnan(u) or not _ok(r["experiment"]) or not _ok(r[code]):
+            continue
+        u_exp = r.get("uncertainty", math.nan)
+        u_exp = 0.0 if u_exp is None or math.isnan(u_exp) else u_exp
+        sigma = math.hypot(u, u_exp)
+        if sigma <= 0:
+            continue
+        z2.append(((r[code] - r["experiment"]) / sigma) ** 2)
+        relative.append(u / r[code])
+    if not z2:
+        return None
+    return (len(z2), statistics.median(relative), sum(1 for z in z2 if z <= 1) / len(z2),
+            sum(1 for z in z2 if z <= 4) / len(z2), sum(z2) / len(z2))
 
 
 # ---------------------------------------------------------------- the text
@@ -161,6 +192,26 @@ def report(rows: list, calculations: list, worst: int = 15, nis_name: str = "NIS
         lines += _table(style, headers, table_rows, ["<"] + ["^"] * len(codes),
                         "Cases and points with C/E within the limit (the C/E of a case is the geometric mean of its points)")
         lines.append("")
+
+        # the agreement within the uncertainties, for the runs that have them
+        table_rows = []
+        for code, letter, name in zip(codes, letters, names):
+            if code != "nis" and not code.startswith("NIS"):
+                continue
+            agreement = uncertainty_agreement(rows, benchmark, quantity, code)
+            if agreement is None:
+                continue
+            n, median, one, two, chi2 = agreement
+            table_rows.append([f"{letter}: {name}", str(n), f"±{median:.1%}",
+                               style(_percent(one), "green" if one >= 0.6 else "yellow"),
+                               style(_percent(two), "green" if two >= 0.9 else "yellow"),
+                               style(f"{chi2:.2f}", "green" if chi2 <= 2 else "yellow")])
+        if table_rows:
+            lines += _table(style, [["Run", "Points", "NIS unc.", "within 1 s", "within 2 s", "chi2/N"]], table_rows,
+                            ["<", ">", ">", ">", ">", ">"],
+                            "Points where C - E is within 1 and 2 standard deviations s = sqrt(u_nis^2 + u_exp^2) "
+                            "(68 % and 95 % expected), NIS unc.: the median relative uncertainty of NIS")
+            lines.append("")
 
         # 2. how close the other runs and codes are to the first run
         if len(codes) > 1:

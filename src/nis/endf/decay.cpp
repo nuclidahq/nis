@@ -29,10 +29,12 @@ namespace nis {
                     return nuclide;
                 }
                 nuclide.half_life = half_life;
+                nuclide.half_life_uncertainty = section.halfLife()[1];
                 for(const auto& decay_mode: section.decayModes().decayModes()){
                     data::DecayMode mode;
                     mode.rtyp = decay_mode.RTYP();
                     mode.branching_ratio = decay_mode.branchingRatio()[0];
+                    mode.branching_ratio_uncertainty = decay_mode.branchingRatio()[1];
                     mode.final_state = static_cast<int>(std::floor(decay_mode.finalIsomericState()));
                     nuclide.modes.push_back(mode);
                 }
@@ -40,6 +42,9 @@ namespace nis {
                 nuclide.light_particle = energies.ELP()[0];
                 nuclide.electromagnetic = energies.EEM()[0];
                 nuclide.heavy_particle = energies.EHP()[0];
+                nuclide.light_particle_uncertainty = energies.ELP()[1];
+                nuclide.electromagnetic_uncertainty = energies.EEM()[1];
+                nuclide.heavy_particle_uncertainty = energies.EHP()[1];
                 return nuclide;
             }
 

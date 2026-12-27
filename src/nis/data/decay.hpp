@@ -55,6 +55,8 @@ namespace nis {
             double branching_ratio = 0.0;
             // the isomeric state of the daughter
             int final_state = 0;
+            // the standard deviation of the branching ratio (absolute), 0 if not known
+            double branching_ratio_uncertainty = 0.0;
         };
 
         // the decay data of one nuclide
@@ -66,6 +68,11 @@ namespace nis {
             double light_particle = 0.0;
             double electromagnetic = 0.0;
             double heavy_particle = 0.0;
+            // the standard deviations (absolute, same units as the values), 0 if not known
+            double half_life_uncertainty = 0.0;
+            double light_particle_uncertainty = 0.0;
+            double electromagnetic_uncertainty = 0.0;
+            double heavy_particle_uncertainty = 0.0;
 
             bool is_stable() const {
                 return !((half_life > 0.0) && std::isfinite(half_life));

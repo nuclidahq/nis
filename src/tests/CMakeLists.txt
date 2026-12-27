@@ -27,11 +27,14 @@ set(CPP_UNIT_TESTS_SOURCES
   endf/test_endf_tapes.cpp
   io/test_benchmark_decks.cpp
   io/test_helpers.cpp
+  io/test_input.cpp
   io/test_json_validate.cpp
   io/test_input_output.cpp
   io/test_json.cpp
   test_reference_equivalence.cpp
   test_integration_mini.cpp
+  test_uncertainty.cpp
+  uncertainty/test_linear.cpp
 )
 
 add_executable(${CPP_UNIT_TESTS_NAME} ${CPP_UNIT_TESTS_SOURCES})
