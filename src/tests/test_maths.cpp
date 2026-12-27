@@ -9,3 +9,8 @@ TEST_CASE( "dot_product", "[dot_product]" ) {
 
     REQUIRE( res == 73.7 );
 }
+
+TEST_CASE( "dot_product of empty vectors is 0", "[dot_product]" ) {
+    REQUIRE( dot_product<double>({}, {}) == 0.0 );
+    REQUIRE( dot_product<int>({1, 2, 3}, {4, 5, 6}) == 32 );
+}

@@ -90,6 +90,8 @@ namespace nis {
                 _write(out, xs.values.data() + first, last - first);
             }
 
+            // the last part can still be in the buffer, so a full disk shows only after the flush
+            out.flush();
             if(!out){
                 throw std::runtime_error("Could not write the reaction cache '" + filename + "'");
             }
