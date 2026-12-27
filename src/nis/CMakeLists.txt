@@ -14,7 +14,29 @@ set(NIS_CPP_SOURCES
     zai.cpp
 )
 
-add_library(${NIS_LIB_NAME} ${NIS_CPP_SOURCES} )
+add_library(${NIS_LIB_NAME} ${NIS_CPP_SOURCES})
+
+target_include_directories(${NIS_LIB_NAME}
+    PUBLIC
+        ${SOURCE_DIR_BASE}
+        ${FASTFLOAT_INCLUDES}
+        ${TOOLS_INCLUDES}
+        ${SPDLOG_INCLUDES}
+        ${RANGE_INCLUDES}
+        ${EIGEN_INCLUDES}
+        ${ENDFTK_INCLUDES}
+)
+
+if(MSVC)
+    # Windows (Visual Studio): standard C++ mode, large object files (ENDFtk) and UTF-8 sources
+    target_compile_options(${NIS_LIB_NAME} PUBLIC /W3 /EHsc /permissive- /bigobj /utf-8 /Zc:__cplusplus)
+else()
+    target_compile_options(${NIS_LIB_NAME} PUBLIC -Wall -Wextra -Wpedantic -Wno-unused-parameter)
+    # range-v3 0.11 does not compile with GCC 13 or later without this ("changes meaning" error)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13)
+        target_compile_options(${NIS_LIB_NAME} PUBLIC -Wno-changes-meaning)
+    endif()
+endif()
 
 set_target_properties(${NIS_LIB_NAME}
     PROPERTIES OUTPUT_NAME ${NIS_LIB_NAME}

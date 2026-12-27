@@ -959,3 +959,7 @@ Zr94(n,He3)Sr92). Two limits of the data make the largest differences:
 ```bash
 uv run python scripts/bench.py decks
 ```
+
+## Licence
+
+MIT, see [LICENSE](https://github.com/nuclidahq/nis/blob/main/LICENSE).
