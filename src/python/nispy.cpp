@@ -88,9 +88,19 @@ namespace {
         return std::vector<double>(values.data(), values.data() + values.size());
     }
 
-    // A python warning for the names that NIS does not know, as their atoms are not used.
-    // The nis program does not warn: --check and --validate give an error for them.
-    void _warn_unknown_nuclides(const core::BasicModel<double>& model){
+    void _warn(const std::string& message){
+        if(PyErr_WarnEx(PyExc_UserWarning, message.c_str(), 1) < 0){
+            // the user made warnings errors
+            throw py::error_already_set();
+        }
+    }
+
+    // A python warning for the names that NIS does not know, and for two names of the same nuclide, as their atoms are
+    // not used. The nis program gives an error for them and does not run.
+    void _warn_nuclide_names(const core::BasicModel<double>& model){
+        for(const auto& pair: validate::same_nuclides<double>(model.nuclides)){
+            _warn("\"" + pair.first + "\" and \"" + pair.second + "\" are the same nuclide, so the atoms of only one of them are used.");
+        }
         const std::vector<std::string> names = validate::unknown_nuclides<double>(model.nuclides);
         if(names.empty()){
             return;
@@ -105,10 +115,7 @@ namespace {
             os << " and " << names.size() - MAX_NAMES << " more";
         }
         os << " (write a name as e.g. Co60 or Ag110m).";
-        if(PyErr_WarnEx(PyExc_UserWarning, os.str().c_str(), 1) < 0){
-            // the user made warnings errors
-            throw py::error_already_set();
-        }
+        _warn(os.str());
     }
 
     std::string _repr_mode(const data::DecayMode& mode){
@@ -384,7 +391,7 @@ PYBIND11_MODULE(_nispy, m) {
     m_core.def("solve_reachable", &solver::solve_reachable<double>);
     m_core.def("compute_inventory", [](const BasicModelPyType& model, const Eigen::SparseMatrix<double>& mat,
                                        const solver::solver_func<double>& solver){
-                   _warn_unknown_nuclides(model);
+                   _warn_nuclide_names(model);
                    return solver::compute_inventory<double>(model, mat, solver);
                });
 
@@ -469,7 +476,7 @@ PYBIND11_MODULE(_nispy, m) {
                                    std::optional<double> spectrum_total,
                                    std::optional<solver::solver_func<double>> solver,
                                    std::optional<solver::failure_callback<double>> on_failure){
-                   _warn_unknown_nuclides(model);
+                   _warn_nuclide_names(model);
                    // no spectrum total given: the total of model.spectrum, the reaction matrix is made from it
                    const double total = solver::spectrum_total_of(model, spectrum_total);
                    // an empty matrix is no reactions

@@ -14,6 +14,7 @@
 #include "nis/endf/reaction.hpp"
 #include "nis/endf/reaction_cache.hpp"
 #include "nis/zai.hpp"
+#include "../temp_path.hpp"
 
 using namespace nis;
 using namespace nis::endf;
@@ -363,7 +364,7 @@ TEST_CASE( "read_reaction_data_from_tape" ) {
 }
 
 TEST_CASE( "read_reaction_data_from_file reads one material at a time" ) {
-    const auto filename = std::filesystem::temp_directory_path() / "nis_test_reaction_tape.endf";
+    const auto filename = unique_temp_path("nis_test_reaction_tape.endf");
     {
         std::ofstream out(filename);
         out << test_reaction_tape_string;
@@ -378,8 +379,8 @@ TEST_CASE( "read_reaction_data_from_file with a missing file" ) {
 }
 
 TEST_CASE( "reaction cache" ) {
-    const auto tape_file = std::filesystem::temp_directory_path() / "nis_test_cache_tape.endf";
-    const auto cache_file = std::filesystem::temp_directory_path() / "nis_test_reaction.nisreac";
+    const auto tape_file = unique_temp_path("nis_test_cache_tape.endf");
+    const auto cache_file = unique_temp_path("nis_test_reaction.nisreac");
     {
         std::ofstream out(tape_file);
         out << test_reaction_tape_string;

@@ -83,7 +83,8 @@ The matrix of a step is `decay_mat + reaction_mat * flux_scale(step, spectrum_to
   See [When a step fails](../guide/checks.md#when-a-step-fails).
 :raises ValueError: if a step has a flux, but there is no spectrum, or if the matrices have different sizes.
 
-A nuclide name that NIS does not know gives a `UserWarning`, and its atoms are not used.
+A nuclide name that NIS does not know gives a `UserWarning`, and its atoms are not used. Two names of the same nuclide
+(e.g. `Co59` and `co59`) give a `UserWarning` too, and the atoms of only one of them are used.
 ::::
 
 ::::{py:function} compute_inventory(model: BasicModel, matrix, solver) -> ModelResult
@@ -476,10 +477,15 @@ These functions use the same code as the `nis` program. See [Input files](../gui
 
 :::{py:function} read_input_file(filename: str) -> tuple[BasicModel, float | None]
 Read a JSON or text input. Gives the model and the threshold.
+
+:raises ValueError: if the file cannot be read, or if the input is not correct.
 :::
 
 :::{py:function} write_input_file(model: BasicModel, filename: str, threshold: float | None = None) -> None
 Write an input: JSON if the name ends in `.json`, else text. The text format does not have the threshold.
+
+:raises ValueError: if the file cannot be opened.
+:raises RuntimeError: if the file cannot be written completely, e.g. the disk is full.
 :::
 
 :::{py:function} model_from_json(text: str) -> tuple[BasicModel, float | None]

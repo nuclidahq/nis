@@ -2,7 +2,8 @@
 
 ## Check a model
 
-`compute_steps` gives a warning for an unknown nuclide, but it does not check all of the model. `check_input` finds the
+`compute_steps` gives a warning for an unknown nuclide and for two names of the same nuclide, but it does not check all
+of the model. `check_input` finds the
 usual errors before a run:
 
 ```python

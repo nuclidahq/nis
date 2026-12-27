@@ -9,6 +9,7 @@
 #include <string>
 
 #include "nis/model.hpp"
+#include "nis/io/input.hpp"
 #include "nis/util.hpp"
 
 namespace nis{
@@ -23,29 +24,29 @@ namespace nis{
                 }
             }
 
+            // Reads the nuclides of one result. The other blocks (e.g. activity and decay_heat) are not read.
             template<typename T=double>
             static core::ModelResult<T> Deserialize(std::istream& is) {
                 core::ModelResult<T> data;
 
                 std::string line;
-                std::string key, value;
-                std::istringstream iss;
-                
+                bool found = false;
                 while (std::getline(is, line)) {
-                    if (line.empty() || line[0] == '#') {
+                    if (input::clean_line(line) != "nuclides") {
                         continue;
-                    }else if (line == "nuclides") {
-                        while (std::getline(is, line)) {
-                            // a line with only whitespace ends the block too
-                            if (util::string_rtrim(line).empty() || line[0] == '#') {
-                                break;
-                            }
-                            iss.str(line);
-                            if(!(iss >> key >> value)){
-                                throw std::invalid_argument("The line '" + line + "' needs a nuclide and its atoms.\n");
-                            }
-                            data.nuclides[key] = std::stod(value);
-                            iss.clear();
+                    }
+                    if (found) {
+                        // the nuclides of two steps must not be mixed
+                        throw std::invalid_argument("The result has the nuclides of more than one step, give only one step.\n");
+                    }
+                    found = true;
+                    // an empty line, or a line with only whitespace, ends the block
+                    while (std::getline(is, line) && !util::string_rtrim(line).empty()) {
+                        line = input::clean_line(line);
+                        // a comment does not end it: the lines of the other blocks are not checked,
+                        // so a nuclide after the comment would be left out with no message
+                        if (!line.empty()) {
+                            input::add_nuclide<T>(line, data.nuclides);
                         }
                     }
                 }

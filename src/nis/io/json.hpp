@@ -27,6 +27,7 @@
 #include <ostream>
 #include <sstream>
 #include <stdexcept>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -130,12 +131,16 @@ namespace nis{
                                 ++_pos;
                                 return value;
                             }
+                            std::set<std::string> keys;
                             while(true){
                                 if(peek() != '"'){
                                     fail("expected a key in quotes");
                                 }
                                 std::string key = parse_string();
                                 expect(':');
+                                if(!keys.insert(key).second){
+                                    fail("the key \"" + key + "\" is given two times");
+                                }
                                 value.object.emplace_back(std::move(key), parse_value());
                                 const char next = peek();
                                 ++_pos;

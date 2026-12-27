@@ -2,12 +2,15 @@
 #define IO_HELPERS_HPP
 
 #include <cassert>
+#include <filesystem>
 #include <iostream>
 #include <fstream>
 #include <sstream>
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <string>
+#include <system_error>
 
 #include <Eigen/Core>
 #include "nis/io/input.hpp"
@@ -70,19 +73,49 @@ namespace nis{
                 return next;
             }
 
+            // The end of a write: the last part can still be in the buffer, so a full disk shows only after the flush
+            inline void check_written(std::ofstream& file, const std::string& filename){
+                file.flush();
+                if (!file) {
+                    throw std::runtime_error("Could not write all of the file: " + filename + "\n");
+                }
+            }
+
+            // All the text of a file. It is read one time from the start to the end, so a pipe (e.g. /dev/stdin) works too.
+            // Error is the type of the exception if this is not possible.
+            template<typename Error>
+            std::string read_text(const std::string& filename, const std::string& message){
+                // some systems open a folder and read it as an empty file
+                std::error_code ec;
+                if (std::filesystem::is_directory(filename, ec)) {
+                    throw Error(message + filename + " (it is a folder)\n");
+                }
+                std::ifstream file(filename);
+                if (!file) {
+                    throw Error(message + filename + "\n");
+                }
+                std::string text;
+                char part[65536];
+                // the last part is shorter, and ends the loop
+                while (file.read(part, sizeof(part)) || file.gcount() > 0) {
+                    text.append(part, static_cast<std::size_t>(file.gcount()));
+                }
+                if (file.bad()) {
+                    throw Error(message + filename + " (a read error)\n");
+                }
+                return text;
+            }
+
             template<typename T, template <typename> class Container>
             Container<T> from_file(const std::string& filename){
                 Container<T> data;
 
-                std::ifstream file(filename);
-                if (!file) {
-                    throw std::runtime_error("Error opening file: " + filename);
-                }
+                std::istringstream text(read_text<std::runtime_error>(filename, "Error opening file: "));
 
                 // a model or a result
                 using input::operator>>;
                 using output::operator>>;
-                file >> data;
+                text >> data;
 
                 return data;
             }
@@ -91,15 +124,12 @@ namespace nis{
             // a space is '{'). A text input has no threshold.
             template<typename T=double>
             json::Input<T> read_input_file(const std::string& filename){
-                std::ifstream file(filename);
-                if (!file) {
-                    throw std::invalid_argument("Cannot open the input file: " + filename + "\n");
-                }
-                if(json::looks_like_json(file)){
-                    return json::input_from_stream<T>(file);
+                std::istringstream text(read_text<std::invalid_argument>(filename, "Cannot open the input file: "));
+                if(json::looks_like_json(text)){
+                    return json::input_from_stream<T>(text);
                 }
                 json::Input<T> input;
-                input::operator>>(file, input.model);
+                input::operator>>(text, input.model);
                 return input;
             }
 
@@ -120,6 +150,7 @@ namespace nis{
                     file.precision(std::numeric_limits<T>::max_digits10);
                     input::operator<<(file, input.model);
                 }
+                check_written(file, filename);
             }
 
             template<typename T, template <typename> class Container>
@@ -130,10 +161,13 @@ namespace nis{
                     throw std::runtime_error("Error opening file: " + filename);
                 }
 
+                // full precision, so the file can be read again with the same values
+                file.precision(std::numeric_limits<T>::max_digits10);
                 // a model or a result
                 using input::operator<<;
                 using output::operator<<;
                 file << data;
+                check_written(file, filename);
             }
         }
     }

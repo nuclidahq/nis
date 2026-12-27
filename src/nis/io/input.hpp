@@ -99,6 +99,19 @@ namespace nis{
                 return value;
             }
 
+            // adds the nuclide of a "<nuclide> <atoms>" line, of an input or of a result
+            template<typename T=double>
+            inline void add_nuclide(const std::string& line, std::map<std::string, T>& nuclides) {
+                const auto words = split_words(line);
+                // a dt line here is a step after a block with no empty line at its end
+                if (words.size() != 2 || words[0] == "dt") {
+                    invalid_line(line, "a line of the nuclides must be \"<nuclide> <atoms>\", and an empty line ends the block");
+                }
+                if (!nuclides.emplace(words[0], static_cast<T>(parse_number(words[1], line))).second) {
+                    invalid_line(line, "\"" + words[0] + "\" is given two times");
+                }
+            }
+
             // the step of a "dt <seconds> [flux]" line
             template<typename T=double>
             inline core::TimeStep<T> parse_step(const std::string& line) {
@@ -138,14 +151,12 @@ namespace nis{
                         data.steps.push_back(step);
                     } else if (line == "nuclides") {
                         while (next_block_line(is, line)) {
-                            const auto words = split_words(line);
-                            // a dt line here is a step after a block with no empty line at its end
-                            if (words.size() != 2 || words[0] == "dt") {
-                                invalid_line(line, "a line of the nuclides must be \"<nuclide> <atoms>\", and an empty line ends the block");
-                            }
-                            data.nuclides[words[0]] = parse_number(words[1], line);
+                            add_nuclide<T>(line, data.nuclides);
                         }
                     } else if (line == "spectrum") {
+                        if (data.spectrum != nullptr) {
+                            invalid_line(line, "the spectrum is given two times");
+                        }
                         // the group bounds, then the values
                         std::vector<double> energies;
                         std::vector<double> values;
