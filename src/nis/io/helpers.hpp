@@ -79,7 +79,10 @@ namespace nis{
                     throw std::runtime_error("Error opening file: " + filename);
                 }
 
-                input::operator>>(file, data);
+                // a model or a result
+                using input::operator>>;
+                using output::operator>>;
+                file >> data;
 
                 return data;
             }
@@ -127,7 +130,10 @@ namespace nis{
                     throw std::runtime_error("Error opening file: " + filename);
                 }
 
-                input::operator<<(file, data);
+                // a model or a result
+                using input::operator<<;
+                using output::operator<<;
+                file << data;
             }
         }
     }

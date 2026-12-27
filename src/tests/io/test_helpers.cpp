@@ -1,3 +1,4 @@
+#include <filesystem>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
@@ -270,4 +271,17 @@ TEST_CASE( "an input with no dt line has a dt of 0", "[input]" ) {
 
 TEST_CASE( "from_file throws on missing file", "[helpers]" ) {
     REQUIRE_THROWS_AS( (helpers::from_file<double, core::BasicModel>("no_such_file.inp")), std::runtime_error );
+}
+
+TEST_CASE( "to_file and from_file with a model and with a result", "[helpers]" ) {
+    const std::string filename = (std::filesystem::temp_directory_path() / "nis_test_to_file.txt").string();
+    core::BasicModel<double> model;
+    model.dt = 7.0;
+    model.nuclides = {{"H3", 3.0}};
+    helpers::to_file<double, core::BasicModel>(model, filename);
+    REQUIRE( helpers::from_file<double, core::BasicModel>(filename).dt == 7.0 );
+
+    helpers::to_file<double, core::ModelResult>(core::ModelResult<double>{{{"He4", 1.0}}}, filename);
+    REQUIRE( helpers::from_file<double, core::ModelResult>(filename).nuclides.at("He4") == 1.0 );
+    std::filesystem::remove(filename);
 }
