@@ -163,15 +163,17 @@ def _use_existing(output: Path, args, out: Path = None) -> bool:
         print(f"{output} is from version {bad[0]} of the processing, which has {why}: "
               f"it is made again (also with --allow-old)", file=sys.stderr)
         return False
+    problems = "The resonances of (n,p) to (n,alpha) can be missing for some nuclides (Cl35 and O16 in JEFF-4.0)."
+    if "nisdata 4)" not in first:
+        problems += (" It has no products of MT=5 (n,anything): for TENDL they start at 30 MeV, so this changes nothing "
+                     "for a spectrum below 30 MeV (FNS). It also has no isomer production (MF9) from the MF6 data, "
+                     "which changes the isomer results of all nuclides that have MF6 data.")
     if args.allow_old:
         print(f"{output} is from an older version of the processing (not {VERSION}), it is used as it is "
-              f"(--allow-old). It has no products of MT=5 (n,anything): for TENDL they start at 30 MeV, so this "
-              f"changes nothing for a spectrum below 30 MeV (FNS). It also has no isomer production (MF9) from the "
-              f"MF6 data, which changes the isomer results of all nuclides that have MF6 data", file=sys.stderr)
+              f"(--allow-old). {problems}", file=sys.stderr)
         return True
-    print(f"{output} is from an older version of the processing (not {VERSION}), so it is made again. It has no "
-          f"products of MT=5 (n,anything) and no isomer production (MF9) from the MF6 data. To use it as it is, "
-          f"stop now (Ctrl-C) and give --allow-old (also with workflow.py)", file=sys.stderr)
+    print(f"{output} is from an older version of the processing (not {VERSION}), so it is made again. {problems} To "
+          f"use it as it is, stop now (Ctrl-C) and give --allow-old (also with workflow.py)", file=sys.stderr)
     return False
 
 
@@ -321,7 +323,7 @@ def _add_data_options(p, force: bool = True) -> None:
 
 def _add_allow_old(p) -> None:
     p.add_argument("--allow-old", action="store_true",
-                   help="use a reaction data file of an older version of the processing as it is (no MT=5 products)")
+                   help="use a reaction data file of an older version of the processing as it is, with its errors")
 
 
 def _add_reaction_options(p) -> None:

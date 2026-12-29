@@ -72,6 +72,9 @@ LIBRARIES = {lib.key: lib for lib in [
             decay=nndc("endf-b7.1/zips/ENDF-B-VII.1-decay.zip", "ad346888d55427c3f25d39f7fed3e659")),
     Library("endfbviii0", "ENDF/B-VIII.0", "public",
             decay=nndc("endf-b8.0/zips/ENDF-B-VIII.0_decay.zip", "aa80cd0a880d9d7e0905940b868370c3")),
+    Library("endfbviii1", "ENDF/B-VIII.1", "public",
+            neutron=nndc("endf-releases/releases/B-VIII.1/neutrons/neutrons-version.VIII.1.tar.gz",
+                         "1a6abeac85bd2425df47983752687a93")),
 ]}
 
 

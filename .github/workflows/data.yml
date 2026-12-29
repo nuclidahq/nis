@@ -1,5 +1,6 @@
 # Makes the NIS data files from the files of the publishers (the NEA and the NNDC) with processing/process.py,
-# and puts them on a GitHub release (data-v1, data-v2, ...) for nispy.data.download.
+# and puts them on a GitHub release (data-v1, data-v2, ...) for nispy.data.download: the decay data and the fission
+# yields. The cross sections are on the releases of github.com/nuclidahq/datasets (CROSS_SECTIONS in _data.py).
 # Run it by hand with the tag of the data release, which must be DATA_RELEASE in src/python/nispy/_data.py.
 # Without "publish", the files are only artifacts of the run, to check them.
 name: data
@@ -49,31 +50,9 @@ jobs:
           name: decay
           path: out/*
 
-  reactions:
-    name: JEFF-4.0 cross sections
-    needs: check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Get rustjoy (NJOY and PREPRO)
-        run: python -m pip install 'rustjoy>=0.7,<0.8'
-
-      - name: Process the nuclides (about 10 minutes)
-        run: python processing/process.py reactions jeff4 --output out/jeff4.reac --progress plain -j 4
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: reactions
-          path: out/jeff4.reac
-
   release:
     name: Data release
-    needs: [decay, reactions]
+    needs: decay
     runs-on: ubuntu-latest
     permissions:
       contents: write

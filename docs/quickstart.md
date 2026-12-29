@@ -161,7 +161,7 @@ The script with the plot is
 
 Irradiate Fe-56 with 14 MeV neutrons for 5 minutes, then let it cool for 3 hours.
 
-**1. Get the cross sections.** This download is 106 MB, and the file is about 900 MB on the disk.
+**1. Get the cross sections.** This download is 223 MB, and the file is about 930 MB on the disk.
 
 ```python
 files = nis.data.download("jeff4", parts=["decay", "reactions"])

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .testdata import PROCESSING_DIR, ROOT
 
-from nisdata import decks, endf
+from nisdata import decks, endf, levels, mt5
 from nisdata import testfiles
 from nisdata.pipeline import check_output, check_rustjoy, error_text, process_file, recipe_threads
 from nisdata.runner import check_unique, process_all
@@ -704,7 +704,7 @@ class LibraryTests(unittest.TestCase):
     def test_libraries_command(self) -> None:
         run = subprocess.run([sys.executable, str(PROCESS), "libraries"], capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(run.returncode, 0)
-        for key in ("jeff311", "jeff4", "endfbvii1", "endfbviii0"):
+        for key in ("jeff311", "jeff4", "endfbvii1", "endfbviii0", "endfbviii1"):
             self.assertIn(key, run.stdout)
 
 
@@ -829,6 +829,77 @@ class ResidualProductionTests(unittest.TestCase):
         (folder / "in.endf").write_text(_fake_endf(26056, 2631))
         self.assertEqual(mt5.add_residual_production(folder / "in.endf", folder / "out.endf"), 0)
         self.assertEqual((folder / "out.endf").read_text(), _fake_endf(26056, 2631))
+
+
+def _groups(sections: dict) -> str:
+    """The group cross sections of a nuclide, {MT: (the first group, the values)}, as GROUPIE writes them."""
+    bounds, body, index = decks.group_bounds(), [], []
+    for mt, (first, values) in sorted(sections.items()):
+        points = [x for pair in zip(bounds[first:], [*values, 0.0]) for x in pair]
+        rows = [f"{mt5._number(17035.0)}{mt5._number(34.66845)}{0:11d}{0:11d}{0:11d}{0:11d}",
+                f"{mt5._number(6.1522e5)}{mt5._number(6.1522e5)}{0:11d}{0:11d}{1:11d}{len(values) + 1:11d}",
+                f"{len(values) + 1:11d}{1:11d}", *_numbers(points)]
+        body += [f"{row:66s}1725 3{mt:3d}{k:5d}\n" for k, row in enumerate(rows, 1)]
+        body.append(f"{'':66s}1725 3  099999\n")
+        index.append(f"{'':22s}{3:11d}{mt:11d}{len(rows):11d}{0:11d}1725 1451    1\n")
+    return "".join([*index, *body, f"{'':66s}1725 0  0    0\n", f"{'':66s}   0 0  0    0\n"])
+
+
+def _group_values(text: str, mt: int) -> list:
+    """the values of all the groups of a reaction"""
+    lines = [line for line in text.splitlines() if line[70:75] == f" 3{mt:3d}"]
+    energies, values = levels._table(lines)
+    first = min(range(decks.NGROUPS), key=lambda k: abs(decks.group_bounds()[k] - endf.endf_float(energies[0])))
+    return [0.0] * first + values[:-1] + [0.0] * (decks.NGROUPS - first - len(values) + 1)
+
+
+class LevelTests(unittest.TestCase):
+    """(n,p) to (n,alpha) are not less than the sum of their levels."""
+
+    N = decks.NGROUPS
+
+    def test_the_resonances_are_only_in_the_levels(self) -> None:
+        # as (n,p) of Cl35 in JEFF-4.0: the reaction starts at group 600, the first level has all the groups
+        sections = {1: (0, [9.0] * self.N), 103: (600, [3.0] * (self.N - 600)), 600: (0, [0.5] * self.N),
+                    601: (700, [0.25] * (self.N - 700))}
+        text, changed = levels.complete_reactions(_groups(sections))
+        self.assertEqual(changed, [103])
+        # the larger value stays: a reaction can have more than its levels
+        self.assertEqual(_group_values(text, 103), [0.5] * 600 + [3.0] * (self.N - 600))
+        # the other sections do not change, and the index has the new number of lines
+        def without(tape: str) -> list:
+            return [line for line in tape.splitlines() if line[70:75] != " 3103" and line[33:44] != f"{103:11d}"]
+        self.assertEqual(without(text), without(_groups(sections)))
+        lines = text.splitlines()
+        (index,) = [line for line in lines if line[70:75] == " 1451" and line[33:44] == f"{103:11d}"]
+        self.assertEqual(int(index[44:55]), sum(line[70:75] == " 3103" for line in lines))
+        # it is correct now
+        self.assertEqual(levels.complete_reactions(text), (text, []))
+
+    def test_a_reaction_with_a_threshold(self) -> None:
+        # as (n,alpha) of O16 in JEFF-4.0
+        sections = {1: (0, [9.0] * self.N), 107: (900, [1.0] * 50), 800: (850, [0.5] * 100)}
+        text, changed = levels.complete_reactions(_groups(sections))
+        self.assertEqual(changed, [107])
+        self.assertEqual(_group_values(text, 107), [0.0] * 850 + [0.5] * 50 + [1.0] * 50 + [0.0] * (self.N - 950))
+        lines = [line for line in text.splitlines() if line[70:75] == " 3107"]
+        self.assertEqual(int(lines[1][55:66]), 101)     # only the groups that are not zero
+
+    def test_a_correct_file_does_not_change(self) -> None:
+        total = {1: (0, [9.0] * self.N)}
+        for sections in ({103: (0, [1.0] * self.N), 600: (0, [1.003] * self.N)},    # rounding
+                         {107: (0, [1.0] * self.N)},                                # no levels
+                         {600: (0, [1.0] * self.N)}, {}):                           # no reaction
+            text = _groups({**total, **sections})
+            self.assertEqual(levels.complete_reactions(text), (text, []))
+
+    def test_other_groups_are_an_error(self) -> None:
+        text = _groups({1: (0, [9.0] * self.N), 103: (0, [1.0] * self.N), 600: (0, [2.0] * self.N)})
+        lines = text.splitlines(keepends=True)
+        k = next(k for k, line in enumerate(lines) if line[70:75] == " 3600") + 3
+        lines[k] = mt5._number(1.01e-5) + lines[k][11:]
+        with self.assertRaisesRegex(ValueError, "MT=600 does not have the groups of the total"):
+            levels.complete_reactions("".join(lines))
 
 
 class VersionTests(unittest.TestCase):

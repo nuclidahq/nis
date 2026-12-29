@@ -2,17 +2,20 @@
 Tests of nispy.data.download, without the network: a local web server gives the files.
 """
 
+import gzip
 import hashlib
 import lzma
 import os
 import tempfile
 import unittest
+import warnings
 import zipfile
 from pathlib import Path
 from unittest import mock
 
 import nispy as nis
-from nispy._nisdata import libraries
+from nispy import _data
+from nispy._nisdata import libraries, pipeline
 
 from .processingtests import _fake_endf, _serve
 
@@ -98,6 +101,15 @@ class DownloadDataTests(unittest.TestCase):
         self.assertEqual(nis.data.LIBRARIES["jeff4"], ["decay", "nfy", "sfy", "reactions"])
         self.assertEqual(nis.data.LIBRARIES["jeff311"], ["decay", "nfy", "sfy"])
         self.assertEqual(nis.data.LIBRARIES["endfbvii1"], ["decay"])
+        self.assertEqual(nis.data.LIBRARIES["endfbviii1"], ["reactions"])
+
+    def test_a_library_with_only_cross_sections(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"Library\('jeff4', reactions='endfbviii1'\)"):
+            nis.Library("endfbviii1")
+        self.assertEqual(nis.Library("jeff4", reactions="endfbviii1").title,
+                         "decay JEFF-4.0, reactions ENDF/B-VIII.1, yields JEFF-4.0, sf_yields JEFF-4.0")
+        with self.assertRaisesRegex(ValueError, "NJOY and PREPRO"):
+            nis.data.download("endfbviii1", folder=self.folder, source="original")
 
     def test_the_package(self) -> None:
         # the compiled module is in the package, and its parts are where they were
@@ -112,11 +124,16 @@ class DownloadDataTests(unittest.TestCase):
 
 
 class ReleaseDownloadTests(unittest.TestCase):
-    """source="release": the NIS data files of the data release (xz files and their SHA-256)."""
+    """
+    source="release": the decay data of the NIS data release (xz files and their SHA-256), and the cross sections of
+    nuclidahq/datasets (a gz file).
+    """
 
     def setUp(self) -> None:
-        self.dec, self.reac = b"Test-1.0 Radioactive Decay Data\n", b"Test-1.0 Incident Neutron File\n"
-        self.files = {"test.dec.xz": lzma.compress(self.dec), "test.reac.xz": lzma.compress(self.reac)}
+        self.dec, self.reac = b"Test-1.0 Radioactive Decay Data\n", b"Test-1.0, 1102 groups, test10-groupwise-v2\n"
+        self.files = {"test.dec.xz": lzma.compress(self.dec), "test10-v2.reac.gz": gzip.compress(self.reac)}
+        release = _data.CrossSections("test10-groupwise-v2", "test10-v2.reac.gz",
+                                      hashlib.sha256(self.files["test10-v2.reac.gz"]).hexdigest())
         self.files["SHA256SUMS"] = "".join(f"{hashlib.sha256(v).hexdigest()}  {k}\n"
                                            for k, v in self.files.items()).encode()
         address, stop = _serve_files(self.files)
@@ -124,6 +141,8 @@ class ReleaseDownloadTests(unittest.TestCase):
         lib = libraries.Library("test", "Test-1.0", "none", decay=libraries.Source("", "d.zip", "0"),
                                 neutron=libraries.Source("", "n.zip", "0"))
         for patch in (mock.patch.dict(libraries.LIBRARIES, {"test": lib}),
+                      mock.patch.dict(_data.CROSS_SECTIONS, {"test": release}),
+                      mock.patch("nispy._data.CROSS_SECTIONS_URL", address + "/{tag}/{name}"),
                       mock.patch("nispy._data.RELEASE_URL", address + "/{tag}/{name}")):
             patch.start()
             self.addCleanup(patch.stop)
@@ -134,7 +153,7 @@ class ReleaseDownloadTests(unittest.TestCase):
         self.assertEqual(files, {"decay": str(self.folder / "test.dec"), "reactions": str(self.folder / "test.reac")})
         self.assertEqual(Path(files["decay"]).read_bytes(), self.dec)
         self.assertEqual(Path(files["reactions"]).read_bytes(), self.reac)
-        # the xz downloads are removed, only the NIS files stay
+        # the packed downloads are removed, only the NIS files stay
         self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["test.dec", "test.reac"])
 
     def test_the_default_parts(self) -> None:
@@ -156,10 +175,55 @@ class ReleaseDownloadTests(unittest.TestCase):
         self.assertFalse((self.folder / "raw" / "test.dec.xz").exists())
 
     def test_a_file_that_is_not_in_the_release(self) -> None:
-        del self.files["test.reac.xz"]
-        self.files["SHA256SUMS"] = b"".join(l for l in self.files["SHA256SUMS"].splitlines(True) if b"reac" not in l)
-        with self.assertRaisesRegex(ValueError, "no test.reac.xz"):
+        self.files["SHA256SUMS"] = b""
+        with self.assertRaisesRegex(ValueError, "no test.dec.xz"):
+            nis.data.download("test", parts=["decay"], folder=self.folder)
+
+    def test_a_bad_download_of_the_cross_sections(self) -> None:
+        self.files["test10-v2.reac.gz"] = gzip.compress(b"changed")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
             nis.data.download("test", parts=["reactions"], folder=self.folder)
+        self.assertFalse((self.folder / "test.reac").exists())
+
+    def _download_over(self, first_line: str) -> str:
+        """the first line of the cross section file after download(), with a file that was there before"""
+        path = self.folder / "test.reac"
+        path.write_text(first_line + "\n")
+        self.assertEqual(nis.data.download("test", parts=["reactions"], folder=self.folder), {"reactions": str(path)})
+        return path.read_text().splitlines()[0]
+
+    def test_an_old_cross_section_file_is_replaced(self) -> None:
+        new = self.reac.decode().strip()
+        for old in ("JEFF-4.0 Incident Neutron File (1102 groups, nisdata 4)",     # the NIS data release data-v1
+                    "Test-1.0, 1102 groups, test10-groupwise-v1"):
+            with self.subTest(old):
+                self.assertEqual(self._download_over(f"{old:66s}   1 0  0    0"), new)
+        # these files stay: this release, this version of the processing, and a file that is not from NIS
+        for current in (new, f"Test-1.0 (1102 groups, nisdata {pipeline.VERSION})", "my own cross sections"):
+            with self.subTest(current):
+                self.assertEqual(self._download_over(current), current)
+
+    def test_an_old_file_stays_if_there_is_no_connection(self) -> None:
+        old = "JEFF-4.0 Incident Neutron File (1102 groups, nisdata 4)"
+        del self.files["test10-v2.reac.gz"]
+        with self.assertWarnsRegex(UserWarning, "older release, which has known errors"):
+            self.assertEqual(self._download_over(old), old)
+
+    def test_the_cache_of_an_old_file(self) -> None:
+        (self.folder / "test.nisreac").write_text("cache")
+        with self.assertWarnsRegex(UserWarning, "test.nisreac was made from the old test.reac: make it again"):
+            self._download_over("JEFF-4.0 Incident Neutron File (1102 groups, nisdata 4)")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            nis.data.download("test", parts=["reactions"], folder=self.folder)
+
+    def test_each_library_with_cross_sections_has_a_release(self) -> None:
+        with_reactions = {key for key, parts in nis.data.LIBRARIES.items() if "reactions" in parts}
+        self.assertEqual(with_reactions, set(_data.CROSS_SECTIONS) - {"test"})
+        for key in with_reactions:
+            release = _data.CROSS_SECTIONS[key]
+            self.assertRegex(release.sha256, "^[0-9a-f]{64}$")
+            self.assertRegex(release.tag, r"^\w+-groupwise-v\d+$")
 
     def test_errors(self) -> None:
         with self.assertRaises(ValueError):

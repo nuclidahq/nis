@@ -47,7 +47,7 @@ higher.reaction("W182", "n,2n").scale(1.1)
 print(nis.compare(tungsten, [lib, higher], spectrum="14 MeV", flux=1e14, time="1 y", cooling=["1 y"]))
 ```
 
-The NIS data release gives the nuclear data: NIS downloads it the first time that you need it.
+NIS downloads the nuclear data the first time that you need it.
 
 ## Where to go
 

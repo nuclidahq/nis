@@ -30,9 +30,11 @@ files = nis.data.download("jeff4")    # the JEFF-4.0 decay data, fission yields 
 files = nis.data.download("jeff4", parts=["decay", "nfy"])    # only some of the files
 ```
 
-The files come from the [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1) of NIS,
-ready to use. They go into `~/.cache/nis` (or the folder in `NIS_DATA`), and the next call uses them again.
-The other libraries are `jeff311`, `endfbvii1` and `endfbviii0`. To make the files yourself from the files of the
+The files are ready to use: the cross sections come from the releases of
+[nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases), and the decay data and the fission yields from the
+[nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1) of NIS.
+They go into `~/.cache/nis` (or the folder in `NIS_DATA`), and the next call uses them again.
+The other libraries are `jeff311`, `endfbvii1`, `endfbviii0` and `endfbviii1`. To make the files yourself from the files of the
 NEA and the NNDC, see [Nuclear data](#nuclear-data).
 
 ### Use your own library
@@ -47,18 +49,20 @@ lib = nis.Library("jendl5")          # now it works as "jeff4"
 NIS finds the type of each file, makes the cross sections with rustjoy (NJOY and PREPRO), and reports the nuclides that
 fail. See [Process your own library](docs/guide/nuclear-data.md#process-your-own-library).
 
-### What is in the data release
+### What you can download
 
 | Library | `"decay"` | `"nfy"`, `"sfy"` | `"reactions"` | Source and licence |
 |---|---|---|---|---|
 | `jeff4` (JEFF-4.0) | yes | yes | yes, 1102 groups at 293.6 K | OECD NEA Data Bank, CC-BY-4.0 |
 | `jeff311` (JEFF-3.1.1) | yes | yes | no | OECD NEA Data Bank, CC-BY-4.0 |
 | `endfbvii1` (ENDF/B-VII.1), `endfbviii0` (ENDF/B-VIII.0) | yes | no | no | NNDC, public |
+| `endfbviii1` (ENDF/B-VIII.1) | no | no | yes, 1102 groups at 293.6 K | NNDC, public |
 
-The files are made from the original libraries with [processing/process.py](processing/process.py). The cross
-sections are processed with [rustjoy](https://github.com/nuclidahq/rustjoy), the Rust port of NJOY2016 and PREPRO.
-If you use the data, cite the original library, for example JEFF-4.0 of the OECD NEA. How the files are made, and
-what was changed, is in the text of the release ([processing/data_release.md](processing/data_release.md)).
+The cross sections are processed with [rustjoy](https://github.com/nuclidahq/rustjoy), the Rust port of NJOY2016 and
+PREPRO; how they are made and checked is in [nuclidahq/datasets](https://github.com/nuclidahq/datasets). The other files
+are made from the original libraries with [processing/process.py](processing/process.py), see the text of the release
+([processing/data_release.md](processing/data_release.md)). If you use the data, cite the original library, for example
+JEFF-4.0 of the OECD NEA.
 
 ## Example: irradiate a material
 
@@ -344,7 +348,8 @@ all the output, line by line. `NO_COLOR=1` stops the colours.
 ## Nuclear data
 
 The nuclear data is not in git. The quickest way to get it is `nispy.data.download`, see
-[Get the nuclear data](#get-the-nuclear-data): it gets the files of the
+[Get the nuclear data](#get-the-nuclear-data): it gets the cross sections from
+[nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases), and the decay data and the fission yields from the
 [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1), which the workflow
 [data.yml](.github/workflows/data.yml) makes with `processing/process.py`.
 
@@ -385,10 +390,12 @@ python3 processing/process.py tendl --year 2025        # data/tendl2025.reac
 | `jeff4` (JEFF-4.0) | yes | yes | yes |
 | `endfbvii1` (ENDF/B-VII.1) | yes | | |
 | `endfbviii0` (ENDF/B-VIII.0) | yes | | |
+| `endfbviii1` (ENDF/B-VIII.1) | | | yes |
 | TENDL (`tendl` command) | | | yes |
 
-The reaction data files have the version of the processing in their first line (`nisdata 4`). A file or a
-processed folder (`processing/out/<library>`) of an older version is made again. Version 4 corrects the SIXPAK input:
+The reaction data files have the version of the processing in their first line (`nisdata 5`). A file or a
+processed folder (`processing/out/<library>`) of an older version is made again. Version 5 corrects (n,p) to (n,α) for
+the nuclides with their resonances only in the levels (Cl35 and O16 in JEFF-4.0). Version 4 corrects the SIXPAK input:
 before, SIXPAK processed no MF6 data, so the files of versions 1 to 3 have no isomer production (MF9) from MF6 data.
 Version 3 added the products of MT=5 (n,anything) (version 2 had an error in them). The files of versions 2 and 3
 are never used. A file of version 1 (no version in its first line) has neither. `--allow-old` (of `process.py` and
@@ -805,14 +812,17 @@ To check the builds without a release, run the workflow by hand (Actions, releas
 ### Nuclear data releases
 
 [.github/workflows/data.yml](.github/workflows/data.yml) makes the nuclear data release that
-`nispy.data.download` uses: the `.dec`, `.nfy`, `.sfy` and `jeff4.reac` files, compressed with xz, and
-`SHA256SUMS`. The credit and the licences are in [processing/data_release.md](processing/data_release.md), the
-text of the release. Run the workflow by hand (Actions, data, Run workflow) with the tag of the release, which
-must be `DATA_RELEASE` in [src/python/nispy/_data.py](src/python/nispy/_data.py). Without "publish", the files
-are only artifacts of the run. The run takes about 15 minutes.
+`nispy.data.download` uses: the `.dec`, `.nfy` and `.sfy` files, compressed with xz, and `SHA256SUMS`.
+The credit and the licences are in [processing/data_release.md](processing/data_release.md), the text of the release.
+Run the workflow by hand (Actions, data, Run workflow) with the tag of the release, which must be `DATA_RELEASE` in [src/python/nispy/_data.py](src/python/nispy/_data.py). Without "publish", the files
+are only artifacts of the run.
 
-Make a new data release (`data-v2`, ...) when the processing or a library changes, and change `DATA_RELEASE`
+Make a new data release (`data-v2`, ...) when a library changes, and change `DATA_RELEASE`
 in the same pull request. A data release is never changed: the files of a `nispy` version stay the same.
+
+The cross sections are made in [nuclidahq/datasets](https://github.com/nuclidahq/datasets), with a release for each
+library. To use a new one, change its tag, file name and SHA-256 in `CROSS_SECTIONS` in the same file. `nispy` then
+replaces the older file of a user.
 
 ## Benchmarks
 

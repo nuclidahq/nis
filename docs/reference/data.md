@@ -9,14 +9,15 @@ The download and the processing of the nuclear data, and the list of the nuclide
 
 ::::{py:function} download(library="jeff4", parts=None, folder=None, force=False, source="release") -> dict[str, str]
 Download the files of a library, and return the path of each file by part, for example
-`{"decay": "/home/me/.cache/nis/jeff4.dec"}`. A file that is there is not downloaded again.
+`{"decay": "/home/me/.cache/nis/jeff4.dec"}`. A file that is there is not downloaded again, but a cross section file of
+an older release is replaced.
 See [Nuclear data](../guide/nuclear-data.md).
 
-:param library: `"jeff4"`, `"jeff311"`, `"endfbvii1"` or `"endfbviii0"`.
+:param library: `"jeff4"`, `"jeff311"`, `"endfbvii1"`, `"endfbviii0"` or `"endfbviii1"`.
 :param parts: a list of `"decay"`, `"nfy"`, `"sfy"` and `"reactions"`. `None` is all the files of the library.
 :param folder: the folder for the files. `None` is {py:func}`data_folder`.
 :param force: download the files again.
-:param source: `"release"` gets the files of the NIS data release. `"original"` gets the files of the publisher, and
+:param source: `"release"` gets the files that are ready to use, from GitHub. `"original"` gets the files of the publisher, and
   makes the NIS files from them. `"original"` does not have the `"reactions"`.
 :raises ValueError: if the library or the part does not exist, or if the checksum of a download is not correct.
 ::::

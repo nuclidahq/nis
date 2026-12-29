@@ -20,9 +20,16 @@ files = nis.data.download("jeff4", parts=["decay", "nfy"])     # only some of th
 | `"nfy"` | `jeff4.nfy` | fission yields, neutron induced fission | `fission_yields_from_file` |
 | `"sfy"` | `jeff4.sfy` | fission yields, spontaneous fission | `fission_yields_from_file` |
 
-The files come from the [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1) of NIS.
+The cross sections come from the releases of [nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases).
+The other files come from the [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1) of NIS.
 NIS checks the SHA-256 of each download. A file that you have is not downloaded again; use `force=True` to
 download it again.
+
+:::{important}
+NIS 1.3 and older used JEFF-4.0 cross sections with two errors: (n,p) of Cl35 was too small below 1 MeV (almost 0
+for thermal neutrons), and (n,α) of O16 was 0 below 6 MeV. NIS replaces this file the first time that you use it.
+If you made a `.nisreac` cache from it, make the cache again.
+:::
 
 ## The libraries
 
@@ -32,9 +39,10 @@ download it again.
 | `jeff311` | JEFF-3.1.1 | yes | yes | no | OECD NEA Data Bank, CC-BY-4.0 |
 | `endfbvii1` | ENDF/B-VII.1 | yes | no | no | NNDC, public |
 | `endfbviii0` | ENDF/B-VIII.0 | yes | no | no | NNDC, public |
+| `endfbviii1` | ENDF/B-VIII.1 | no | no | yes | NNDC, public |
 
-You can use files from different libraries together, for example the JEFF-3.1.1 decay data with the JEFF-4.0
-cross sections.
+You can use files from different libraries together. For example, `nis.Library("jeff4", reactions="endfbviii1")` has the
+ENDF/B-VIII.1 cross sections with the JEFF-4.0 decay data and fission yields.
 
 If you publish results, cite the library that you used, for example JEFF-4.0 of the OECD NEA.
 
@@ -50,8 +58,8 @@ The files go into the first of these folders:
 `nis.data.data_folder()` gives the folder that NIS uses if you give no `folder`.
 
 :::{note}
-The JEFF-4.0 cross sections are 106 MB to download and about 900 MB on the disk. The other files are
-much smaller.
+The JEFF-4.0 cross sections are 223 MB to download and about 930 MB on the disk (ENDF/B-VIII.1: 160 MB and 630 MB). The
+other files are much smaller.
 :::
 
 ## Read the cross sections faster

@@ -4,7 +4,7 @@ Get the nuclear data for NIS. The data is not in git: `process.py` downloads it 
 
 - **Decay data and fission yields:** downloaded from the NEA data bank and the NNDC, and joined into one ENDF tape
   for each library (`data/<library>.dec`, `.nfy`, `.sfy`).
-- **Reaction data:** made from the raw ENDF neutron files of a library (JEFF-4.0, TENDL), with
+- **Reaction data:** made from the raw ENDF neutron files of a library (JEFF-4.0, ENDF/B-VIII.1, TENDL), with
   [rustjoy](https://github.com/nuclidahq/rustjoy) (a Rust port of [NJOY2016](https://github.com/njoy/NJOY2016),
   used as a Python package; it also has prustpro, a Rust port of [PREPRO](https://github.com/IAEA-NDS/PREPRO)).
   All the steps are one rustjoy recipe in the Python process: no programs to build, and no files between the steps.
@@ -37,6 +37,7 @@ processing/
         pipeline.py     one nuclide: runs the recipe (the log, the progress, --keep)
         decks.py        the recipe: the NJOY and PREPRO operations (rustjoy.operations) with their settings
         runner.py       many nuclides at the same time
+        levels.py       corrects the reactions that are less than the sum of their levels
         endf.py         read ENDF headers, join the processed files into one
         testfiles.py    get the NJOY2016 test files (for the tests)
         fetch.py        download (with a progress bar, a stopped download continues), unpack
@@ -104,6 +105,7 @@ groups = recipe.run(Evaluation.from_file(path), hooks=[...])
 | Then | MERGER (3 times) | add the NJOY heating, damage and gas data, keep MF1-3, 8, 10, 33 and 40 |
 | | FIXUP, DICTIN | make the data consistent (sums), make the index (MF1/MT451) again |
 | | GROUPIE | average in the UKAEA 1102 groups |
+| | levels.py (Python) | (n,p) to (n,α) are not less than the sum of their levels (MT 600-849). In some files the resonances are only in the levels, and PREPRO does not add them to the reaction: Cl35(n,p) and O16(n,α) in JEFF-4.0 |
 
 The program checks that the output has the material and the 1102 group total cross section.
 

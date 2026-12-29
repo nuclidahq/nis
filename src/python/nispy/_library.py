@@ -55,7 +55,8 @@ class Library:
         nis.Library("jendl5")                                   # a library made with nis.data.process
 
     A library name is downloaded once (nis.data.download) and each file is read once, when it is first needed.
-    The libraries: jeff4 (all the parts), jeff311 (decay data and yields), endfbvii1 and endfbviii0 (decay data).
+    The libraries: jeff4 (all the parts), jeff311 (decay data and yields), endfbvii1 and endfbviii0 (decay data),
+    endfbviii1 (cross sections: Library("jeff4", reactions="endfbviii1")).
     reactions=False, yields=False or sf_yields=False leaves a part out.
     """
 

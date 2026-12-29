@@ -97,7 +97,7 @@ does not follow an isomer, its atoms go to the ground state.
   spectrum.
 - **No self-shielding.** The cross sections are for infinite dilution. In a thick sample, or for a strong resonance,
   the true rate can be lower.
-- **One temperature.** The cross sections of the NIS data release are at 293.6 K.
+- **One temperature.** The cross sections that NIS downloads are at 293.6 K.
 - **Isomers depend on the library.** For example, JEFF-4.0 does not divide Co-59 (n,2n) between Co-58 and Co-58m, so
   NIS makes only Co-58.
 - **Gas production can be too low** if the library gives a reaction only in MT 5. The NIS data then has the heavy product,

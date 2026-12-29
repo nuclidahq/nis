@@ -1,20 +1,42 @@
 """Download the nuclear data that NIS needs: the decay data, the fission yields and the neutron cross sections."""
 
+import gzip
 import hashlib
 import lzma
 import os
+import re
 import shutil
 import sys
 import urllib.request
+import warnings
 from pathlib import Path
+from typing import NamedTuple
 
-from ._nisdata import custom, fetch, libraries
+from ._nisdata import custom, fetch, libraries, pipeline
 
-# The NIS data files, ready to use, are on a GitHub release of NIS (made by .github/workflows/data.yml).
-# A new data release (data-v2, ...) is made when the processing changes or a library is added.
+# The decay data and the fission yields, ready to use, are on a GitHub release of NIS (made by
+# .github/workflows/data.yml). A new data release (data-v2, ...) is made when a library changes or is added.
 DATA_RELEASE = "data-v1"
 RELEASE_URL = "https://github.com/nuclidahq/nis/releases/download/{tag}/{name}"
 SUMS = "SHA256SUMS"
+
+
+class CrossSections(NamedTuple):
+    """A release of github.com/nuclidahq/datasets, which never changes: its tag, the file for NIS and its SHA-256."""
+    tag: str
+    name: str
+    sha256: str
+
+
+# The neutron cross sections are on the releases of nuclidahq/datasets, one for each library. For a new version of the
+# data, change the tag, the name and the SHA-256 (from SHA256SUMS of the release): the old files are then replaced.
+CROSS_SECTIONS_URL = "https://github.com/nuclidahq/datasets/releases/download/{tag}/{name}"
+CROSS_SECTIONS = {
+    "jeff4": CrossSections("jeff40-groupwise-v1", "jeff40-groupwise-293K-v1.reac.gz",
+                           "aa8e672fdcfa819e02d2f490c587832fb05be673458be9aa59c5b51a62e46a95"),
+    "endfbviii1": CrossSections("endfbviii1-groupwise-v1", "endfbviii1-groupwise-293K-v1.reac.gz",
+                                "a45e417966076bcb22abdf18a020cfcd509a1a8675c93d62fced3c4f11144574"),
+}
 
 _SUFFIX = {"decay": "dec", "nfy": "nfy", "sfy": "sfy", "reactions": "reac"}
 # the parts that download() gets with source="original" if no parts are given: the cross sections need rustjoy
@@ -80,19 +102,58 @@ def _from_release(name: str, target: Path, sums: dict, tag: str) -> Path:
     packed = f"{name}.xz"
     if packed not in sums:
         raise ValueError(f"the data release {tag} has no {packed}")
-    raw = target.parent / "raw"
-    path = fetch.download(RELEASE_URL.format(tag=tag, name=packed), raw / packed)
+    return _download_packed(RELEASE_URL.format(tag=tag, name=packed), packed, sums[packed], target)
+
+
+def _download_packed(url: str, packed: str, sha256: str, target: Path) -> Path:
+    """Download a .xz or .gz file, check its SHA-256, and unpack it to target."""
+    path = fetch.download(url, target.parent / "raw" / packed)
     found = _sha256(path)
-    if found != sums[packed]:
+    if found != sha256:
         path.unlink()
-        raise ValueError(f"{packed}: the SHA-256 is {found}, not {sums[packed]}. The download is removed, "
-                         f"try again")
+        raise ValueError(f"{packed}: the SHA-256 is {found}, not {sha256}. The download is removed, try again")
     partial = target.with_suffix(target.suffix + ".part")
-    with lzma.open(path) as src, open(partial, "wb") as out:
+    with (gzip.open if packed.endswith(".gz") else lzma.open)(path) as src, open(partial, "wb") as out:
         shutil.copyfileobj(src, out, 1 << 20)
     partial.replace(target)
     path.unlink()
     return target
+
+
+def _is_old(path: Path, release: CrossSections) -> bool:
+    """
+    If a cross section file is from an older release, or from an older version of the processing (its first line gives
+    them). The JEFF-4.0 file of the NIS data release data-v1 is one: its (n,p) of Cl35 and (n,alpha) of O16 are wrong.
+    """
+    with open(path, errors="replace") as f:
+        first = f.readline()
+    processing = re.search(r"nisdata (\d+)\)", first)
+    if processing:
+        return int(processing[1]) < pipeline.VERSION
+    dataset = re.search(r"\S+-groupwise-v\d+", first)
+    return dataset is not None and dataset[0] != release.tag
+
+
+def _cross_sections(lib, target: Path) -> Path:
+    """Download the cross sections of a library from nuclidahq/datasets."""
+    release = CROSS_SECTIONS[lib.key]
+    print(f"{lib.title} reactions: from the release {release.tag} of github.com/nuclidahq/datasets", file=sys.stderr)
+    return _download_packed(CROSS_SECTIONS_URL.format(tag=release.tag, name=release.name), release.name,
+                            release.sha256, target)
+
+
+def _replace_old(lib, target: Path) -> None:
+    """Replace an old cross section file. With no connection, the old file stays, with a warning."""
+    print(f"{target} is from an older release, so it is replaced", file=sys.stderr)
+    try:
+        _cross_sections(lib, target)
+    except OSError as e:
+        warnings.warn(f"{target} is from an older release, which has known errors, and the download of the new file "
+                      f"failed ({e}). The old file is used", stacklevel=3)
+        return
+    cache = target.with_suffix(".nisreac")
+    if cache.is_file():
+        warnings.warn(f"{cache} was made from the old {target.name}: make it again", stacklevel=3)
 
 
 def _from_original(lib, part: str, folder: Path) -> Path:
@@ -109,21 +170,23 @@ def download(library: str = "jeff4", parts=None, folder=None, force: bool = Fals
     """
     Download the nuclear data of a library, as NIS data files.
 
-    library: "jeff4" (JEFF-4.0), "jeff311" (JEFF-3.1.1), "endfbvii1" (ENDF/B-VII.1) or "endfbviii0"
-             (ENDF/B-VIII.0). The ENDF/B libraries have only the decay data.
+    library: "jeff4" (JEFF-4.0: all the parts), "jeff311" (JEFF-3.1.1: decay data and yields), "endfbvii1"
+             (ENDF/B-VII.1: decay data), "endfbviii0" (ENDF/B-VIII.0: decay data) or "endfbviii1" (ENDF/B-VIII.1:
+             cross sections).
     parts:   a list of "decay" (the decay data), "nfy" (the neutron induced fission yields), "sfy" (the
-             spontaneous fission yields) and "reactions" (the neutron cross sections in 1102 groups, JEFF-4.0
-             only, 106 MB to download and 900 MB on disk). None: all the files of the library (with
-             source="original": all but the reactions).
+             spontaneous fission yields) and "reactions" (the neutron cross sections in 1102 groups, JEFF-4.0:
+             223 MB to download and 930 MB on disk). None: all the files of the library (with source="original":
+             all but the reactions).
     folder:  where the files go. None: data_folder().
     force:   download the files again, also if they are there.
-    source:  "release": the NIS data files of the NIS data release on GitHub, made from the files of the
-             publisher with processing/process.py (fast). "original": the raw files of the publisher (the NEA or
-             the NNDC), made into NIS data files here. Not for "reactions": they need NJOY and PREPRO, see
-             processing/README.md.
+    source:  "release": the NIS data files on GitHub, made from the files of the publisher (fast): the cross
+             sections from the releases of nuclidahq/datasets, the other parts from the NIS data release.
+             "original": the raw files of the publisher (the NEA or the NNDC), made into NIS data files here. Not
+             for "reactions": they need NJOY and PREPRO, see processing/README.md.
 
     Returns {part: path of the file}, for example {"decay": ".../jeff4.dec", "nfy": ".../jeff4.nfy", ...}.
-    A file that is there is not downloaded again. Each download is checked (SHA-256 or MD5).
+    A file that is there is not downloaded again, but a cross section file of an older release is replaced. Each
+    download is checked (SHA-256 or MD5).
     """
     lib = libraries.get(library)
     if parts is None:
@@ -136,7 +199,7 @@ def download(library: str = "jeff4", parts=None, folder=None, force: bool = Fals
             raise ValueError(f"{lib.title} has no '{part}' file, it has: {', '.join(_parts(lib))}")
     if source not in ("release", "original"):
         raise ValueError(f"no source '{source}', the sources are: release, original")
-    if source == "original" and "reactions" in parts:
+    if source == "original" and ("reactions" in parts or not parts):
         raise ValueError("the reactions are made with NJOY and PREPRO, so they come only from the "
                          "release (source='release'), or see processing/README.md")
     folder = Path(folder).expanduser() if folder is not None else data_folder()
@@ -145,9 +208,13 @@ def download(library: str = "jeff4", parts=None, folder=None, force: bool = Fals
     for part in parts:
         target = folder / f"{lib.key}.{_SUFFIX[part]}"
         if not force and libraries.is_there(target):
+            if part == "reactions" and _is_old(target, CROSS_SECTIONS[lib.key]):
+                _replace_old(lib, target)
             files[part] = str(target)
             continue
-        if source == "release":
+        if part == "reactions":
+            files[part] = str(_cross_sections(lib, target))
+        elif source == "release":
             if sums is None:
                 sums = _sums(DATA_RELEASE)
             print(f"{lib.title} {part}: from the NIS data release {DATA_RELEASE}", file=sys.stderr)
