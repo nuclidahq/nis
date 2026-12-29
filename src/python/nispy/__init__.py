@@ -36,6 +36,6 @@ data.process = process
 data.data_folder = data_folder
 data.LIBRARIES = LIBRARIES
 
-__all__ = ["Comparison", "ComparisonTable", "DecayChain", "Library", "Material", "Nuclide", "Reaction", "Result",
-           "Schedule", "Sensitivity", "SensitivityTable", "Snapshot", "Table", "compare", "core", "data", "decay",
-           "irradiate", "sensitivity", "spectrum", "zai"]
+__all__ = ["__version__", "Comparison", "ComparisonTable", "DecayChain", "Library", "Material", "Nuclide", "Reaction",
+           "Result", "Schedule", "Sensitivity", "SensitivityTable", "Snapshot", "Table", "compare", "core", "data",
+           "decay", "irradiate", "sensitivity", "spectrum", "zai"]

@@ -7,9 +7,10 @@ See [Basic concepts](../guide/concepts.md#zai-numbers).
 :::
 
 :::{py:function} get_from_name(name: str) -> int
-The ZAI of a name, for example 471101 for `"Ag110m"`. Capital letters are not important.
+The ZAI of a name, for example 471101 for `"Ag110m"`. Capital letters are not important. A `g` at the end is the
+ground state: `"Co58g"` is the same as `"Co58"`.
 
-The function does not check the name: an incorrect name gives a number that is not a nuclide.
+A name in an incorrect format, for example `"60Co"` or `"U-235"`, gives -1. The function does not check that NIS knows the nuclide.
 Use {py:func}`~nispy.core.check_input` to check the names of a model.
 :::
 
