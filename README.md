@@ -30,8 +30,8 @@ files = nis.data.download("jeff4")    # the JEFF-4.0 decay data, fission yields 
 files = nis.data.download("jeff4", parts=["decay", "nfy"])    # only some of the files
 ```
 
-The files are ready to use: the cross sections come from the releases of
-[nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases), and the decay data and the fission yields from the
+The files are ready to use: JEFF-4.0 and ENDF/B-VIII.1 come from the releases of
+[nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases), and the other libraries from the
 [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1) of NIS.
 They go into `~/.cache/nis` (or the folder in `NIS_DATA`), and the next call uses them again.
 The other libraries are `jeff311`, `endfbvii1`, `endfbviii0` and `endfbviii1`. To make the files yourself from the files of the
@@ -59,8 +59,8 @@ fail. See [Process your own library](docs/guide/nuclear-data.md#process-your-own
 | `endfbviii1` (ENDF/B-VIII.1) | no | no | yes, 1102 groups at 293.6 K | NNDC, public |
 
 The cross sections are processed with [rustjoy](https://github.com/nuclidahq/rustjoy), the Rust port of NJOY2016 and
-PREPRO; how they are made and checked is in [nuclidahq/datasets](https://github.com/nuclidahq/datasets). The other files
-are made from the original libraries with [processing/process.py](processing/process.py), see the text of the release
+PREPRO; how they are made and checked is in [nuclidahq/datasets](https://github.com/nuclidahq/datasets). The files of the
+NIS data release are made with [processing/process.py](processing/process.py), see the text of the release
 ([processing/data_release.md](processing/data_release.md)). If you use the data, cite the original library, for example
 JEFF-4.0 of the OECD NEA.
 
@@ -348,8 +348,8 @@ all the output, line by line. `NO_COLOR=1` stops the colours.
 ## Nuclear data
 
 The nuclear data is not in git. The quickest way to get it is `nispy.data.download`, see
-[Get the nuclear data](#get-the-nuclear-data): it gets the cross sections from
-[nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases), and the decay data and the fission yields from the
+[Get the nuclear data](#get-the-nuclear-data): it gets JEFF-4.0 and ENDF/B-VIII.1 from
+[nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases), and the other libraries from the
 [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1), which the workflow
 [data.yml](.github/workflows/data.yml) makes with `processing/process.py`.
 
@@ -812,17 +812,18 @@ To check the builds without a release, run the workflow by hand (Actions, releas
 ### Nuclear data releases
 
 [.github/workflows/data.yml](.github/workflows/data.yml) makes the nuclear data release that
-`nispy.data.download` uses: the `.dec`, `.nfy` and `.sfy` files, compressed with xz, and `SHA256SUMS`.
+`nispy.data.download` uses for JEFF-3.1.1, ENDF/B-VII.1 and ENDF/B-VIII.0: the `.dec`, `.nfy` and `.sfy` files,
+compressed with xz, and `SHA256SUMS`.
 The credit and the licences are in [processing/data_release.md](processing/data_release.md), the text of the release.
-Run the workflow by hand (Actions, data, Run workflow) with the tag of the release, which must be `DATA_RELEASE` in [src/python/nispy/_data.py](src/python/nispy/_data.py). Without "publish", the files
-are only artifacts of the run.
+Run the workflow by hand (Actions, data, Run workflow) with the tag of the release, which must be `DATA_RELEASE` in
+[src/python/nispy/_data.py](src/python/nispy/_data.py). Without "publish", the files are only artifacts of the run.
 
 Make a new data release (`data-v2`, ...) when a library changes, and change `DATA_RELEASE`
 in the same pull request. A data release is never changed: the files of a `nispy` version stay the same.
 
-The cross sections are made in [nuclidahq/datasets](https://github.com/nuclidahq/datasets), with a release for each
-library. To use a new one, change its tag, file name and SHA-256 in `CROSS_SECTIONS` in the same file. `nispy` then
-replaces the older file of a user.
+JEFF-4.0 and ENDF/B-VIII.1 are made in [nuclidahq/datasets](https://github.com/nuclidahq/datasets), with a release for
+each library and type of data. To use a new one, change its tag, file name and SHA-256 in `DATASETS` in the same file.
+`nispy` then replaces the older file of a user.
 
 ## Benchmarks
 

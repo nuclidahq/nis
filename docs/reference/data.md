@@ -9,8 +9,8 @@ The download and the processing of the nuclear data, and the list of the nuclide
 
 ::::{py:function} download(library="jeff4", parts=None, folder=None, force=False, source="release") -> dict[str, str]
 Download the files of a library, and return the path of each file by part, for example
-`{"decay": "/home/me/.cache/nis/jeff4.dec"}`. A file that is there is not downloaded again, but a cross section file of
-an older release is replaced.
+`{"decay": "/home/me/.cache/nis/jeff4.dec"}`. A file that is there is not downloaded again, but a file of an older
+version of the data is replaced.
 See [Nuclear data](../guide/nuclear-data.md).
 
 :param library: `"jeff4"`, `"jeff311"`, `"endfbvii1"`, `"endfbviii0"` or `"endfbviii1"`.

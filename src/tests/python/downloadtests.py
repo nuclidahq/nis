@@ -125,15 +125,15 @@ class DownloadDataTests(unittest.TestCase):
 
 class ReleaseDownloadTests(unittest.TestCase):
     """
-    source="release": the decay data of the NIS data release (xz files and their SHA-256), and the cross sections of
-    nuclidahq/datasets (a gz file).
+    source="release": the files of the NIS data release (xz files and their SHA-256), here the decay data, and those of
+    nuclidahq/datasets (gz files), here the cross sections.
     """
 
     def setUp(self) -> None:
         self.dec, self.reac = b"Test-1.0 Radioactive Decay Data\n", b"Test-1.0, 1102 groups, test10-groupwise-v2\n"
         self.files = {"test.dec.xz": lzma.compress(self.dec), "test10-v2.reac.gz": gzip.compress(self.reac)}
-        release = _data.CrossSections("test10-groupwise-v2", "test10-v2.reac.gz",
-                                      hashlib.sha256(self.files["test10-v2.reac.gz"]).hexdigest())
+        release = _data.Dataset("test10-groupwise-v2", "test10-v2.reac.gz",
+                                hashlib.sha256(self.files["test10-v2.reac.gz"]).hexdigest())
         self.files["SHA256SUMS"] = "".join(f"{hashlib.sha256(v).hexdigest()}  {k}\n"
                                            for k, v in self.files.items()).encode()
         address, stop = _serve_files(self.files)
@@ -141,8 +141,8 @@ class ReleaseDownloadTests(unittest.TestCase):
         lib = libraries.Library("test", "Test-1.0", "none", decay=libraries.Source("", "d.zip", "0"),
                                 neutron=libraries.Source("", "n.zip", "0"))
         for patch in (mock.patch.dict(libraries.LIBRARIES, {"test": lib}),
-                      mock.patch.dict(_data.CROSS_SECTIONS, {"test": release}),
-                      mock.patch("nispy._data.CROSS_SECTIONS_URL", address + "/{tag}/{name}"),
+                      mock.patch.dict(_data.DATASETS, {"test": {"reactions": release}}),
+                      mock.patch("nispy._data.DATASETS_URL", address + "/{tag}/{name}"),
                       mock.patch("nispy._data.RELEASE_URL", address + "/{tag}/{name}")):
             patch.start()
             self.addCleanup(patch.stop)
@@ -206,7 +206,7 @@ class ReleaseDownloadTests(unittest.TestCase):
     def test_an_old_file_stays_if_there_is_no_connection(self) -> None:
         old = "JEFF-4.0 Incident Neutron File (1102 groups, nisdata 4)"
         del self.files["test10-v2.reac.gz"]
-        with self.assertWarnsRegex(UserWarning, "older release, which has known errors"):
+        with self.assertWarnsRegex(UserWarning, "older release, which can have errors"):
             self.assertEqual(self._download_over(old), old)
 
     def test_the_cache_of_an_old_file(self) -> None:
@@ -217,13 +217,34 @@ class ReleaseDownloadTests(unittest.TestCase):
             warnings.simplefilter("error")
             nis.data.download("test", parts=["reactions"], folder=self.folder)
 
-    def test_each_library_with_cross_sections_has_a_release(self) -> None:
-        with_reactions = {key for key, parts in nis.data.LIBRARIES.items() if "reactions" in parts}
-        self.assertEqual(with_reactions, set(_data.CROSS_SECTIONS) - {"test"})
-        for key in with_reactions:
-            release = _data.CROSS_SECTIONS[key]
-            self.assertRegex(release.sha256, "^[0-9a-f]{64}$")
-            self.assertRegex(release.tag, r"^\w+-groupwise-v\d+$")
+    def test_the_decay_data_of_a_dataset(self) -> None:
+        dec = b"Test-1.0, radioactive decay data, test10-decay-v1\n"
+        self.files["test10-decay-v1.dec.gz"] = packed = gzip.compress(dec)
+        dataset = _data.Dataset("test10-decay-v1", "test10-decay-v1.dec.gz", hashlib.sha256(packed).hexdigest())
+        path = self.folder / "test.dec"
+        with mock.patch.dict(_data.DATASETS, {"test": {"decay": dataset}}):
+            nis.data.download("test", parts=["decay"], folder=self.folder)
+            self.assertEqual(path.read_bytes(), dec)
+            # the decay data of the NIS data release has the same values, so it is not downloaded again
+            path.write_bytes(self.dec)
+            nis.data.download("test", parts=["decay"], folder=self.folder)
+            self.assertEqual(path.read_bytes(), self.dec)
+
+    def test_the_datasets(self) -> None:
+        for key, parts in _data.DATASETS.items():
+            if key == "test":
+                continue
+            # all the parts of the library are there
+            self.assertEqual(list(parts), nis.data.LIBRARIES[key])
+            for part, dataset in parts.items():
+                self.assertRegex(dataset.sha256, "^[0-9a-f]{64}$")
+                kind = "groupwise" if part == "reactions" else part
+                self.assertRegex(dataset.tag, rf"^\w+-{kind}-v\d+$")
+                version = dataset.tag.rpartition("-")[2]
+                self.assertTrue(dataset.name.endswith(f"-{version}.{_data._SUFFIX[part]}.gz"), dataset.name)
+        # the cross sections are not on the NIS data release
+        self.assertEqual({key for key, parts in nis.data.LIBRARIES.items() if "reactions" in parts},
+                         {key for key, parts in _data.DATASETS.items() if "reactions" in parts} - {"test"})
 
     def test_errors(self) -> None:
         with self.assertRaises(ValueError):

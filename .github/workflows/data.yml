@@ -1,6 +1,6 @@
 # Makes the NIS data files from the files of the publishers (the NEA and the NNDC) with processing/process.py,
-# and puts them on a GitHub release (data-v1, data-v2, ...) for nispy.data.download: the decay data and the fission
-# yields. The cross sections are on the releases of github.com/nuclidahq/datasets (CROSS_SECTIONS in _data.py).
+# and puts them on a GitHub release (data-v1, data-v2, ...) for nispy.data.download. JEFF-4.0 and ENDF/B-VIII.1 are on
+# the releases of github.com/nuclidahq/datasets (DATASETS in _data.py).
 # Run it by hand with the tag of the data release, which must be DATA_RELEASE in src/python/nispy/_data.py.
 # Without "publish", the files are only artifacts of the run, to check them.
 name: data
@@ -43,8 +43,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Download and make the files
         run: |
-          python3 processing/process.py decay jeff4 jeff311 endfbvii1 endfbviii0 --data out
-          python3 processing/process.py yields jeff4 jeff311 --data out
+          python3 processing/process.py decay jeff311 endfbvii1 endfbviii0 --data out
+          python3 processing/process.py yields jeff311 --data out
       - uses: actions/upload-artifact@v4
         with:
           name: decay

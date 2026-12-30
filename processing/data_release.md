@@ -1,18 +1,17 @@
-The decay data and the fission yields of NIS, ready to use. `nispy.data.download` gets them from here:
+Decay data and fission yields for NIS, ready to use. `nispy.data.download` gets them from here:
 
 ```python
 import nispy as nis
-files = nis.data.download("jeff4", parts=["decay", "nfy", "sfy"])
+files = nis.data.download("jeff311")
 ```
 
 | File | What | Made from |
 |---|---|---|
-| `jeff4.dec`, `jeff4.nfy`, `jeff4.sfy` | JEFF-4.0 decay data, neutron induced and spontaneous fission yields | JEFF-4.0, OECD NEA |
-| `jeff311.dec`, `jeff311.nfy`, `jeff311.sfy` | JEFF-3.1.1 decay data and fission yields | JEFF-3.1.1, OECD NEA |
+| `jeff311.dec`, `jeff311.nfy`, `jeff311.sfy` | JEFF-3.1.1 decay data, neutron induced and spontaneous fission yields | JEFF-3.1.1, OECD NEA |
 | `endfbvii1.dec` | ENDF/B-VII.1 decay data | ENDF/B-VII.1, NNDC |
 | `endfbviii0.dec` | ENDF/B-VIII.0 decay data | ENDF/B-VIII.0, NNDC |
 
-The neutron cross sections are on the releases of [nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases).
+JEFF-4.0 and ENDF/B-VIII.1 are on the releases of [nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases).
 `nispy.data.download` gets them from there.
 
 Each file is compressed with xz. `SHA256SUMS` gives the SHA-256 of each `.xz` file.

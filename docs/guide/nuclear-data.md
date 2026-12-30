@@ -20,8 +20,9 @@ files = nis.data.download("jeff4", parts=["decay", "nfy"])     # only some of th
 | `"nfy"` | `jeff4.nfy` | fission yields, neutron induced fission | `fission_yields_from_file` |
 | `"sfy"` | `jeff4.sfy` | fission yields, spontaneous fission | `fission_yields_from_file` |
 
-The cross sections come from the releases of [nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases).
-The other files come from the [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1) of NIS.
+JEFF-4.0 and ENDF/B-VIII.1 come from the releases of
+[nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases).
+The other libraries come from the [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1) of NIS.
 NIS checks the SHA-256 of each download. A file that you have is not downloaded again; use `force=True` to
 download it again.
 
