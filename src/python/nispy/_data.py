@@ -2,6 +2,7 @@
 
 import gzip
 import hashlib
+import http.client
 import lzma
 import os
 import re
@@ -47,6 +48,12 @@ DATASETS = {
 DATA_RELEASE = "data-v1"
 RELEASE_URL = "https://github.com/nuclidahq/nis/releases/download/{tag}/{name}"
 SUMS = "SHA256SUMS"
+
+# Files of the NIS data release with errors, which are replaced: {name: (size, SHA-256)}. In jeff4.reac of data-v1,
+# (n,p) of Cl35 and (n,alpha) of O16 are wrong.
+WRONG_FILES = {
+    "jeff4.reac": (896498062, "ee7587c22989d2857b119eff1ffb3b46580e77a537acca2b73af60cb10e3e912"),
+}
 
 _SUFFIX = {"decay": "dec", "nfy": "nfy", "sfy": "sfy", "reactions": "reac"}
 # the parts that download() gets with source="original" if no parts are given: the cross sections need rustjoy
@@ -115,9 +122,9 @@ def _from_release(name: str, target: Path, sums: dict, tag: str) -> Path:
     return _download_packed(RELEASE_URL.format(tag=tag, name=packed), packed, sums[packed], target)
 
 
-def _download_packed(url: str, packed: str, sha256: str, target: Path) -> Path:
-    """Download a .xz or .gz file, check its SHA-256, and unpack it to target."""
-    path = fetch.download(url, target.parent / "raw" / packed)
+def _download_packed(url: str, packed: str, sha256: str, target: Path, **options) -> Path:
+    """Download a .xz or .gz file, check its SHA-256, and unpack it to target. options: of fetch.download."""
+    path = fetch.download(url, target.parent / "raw" / packed, **options)
     found = _sha256(path)
     if found != sha256:
         path.unlink()
@@ -132,32 +139,43 @@ def _download_packed(url: str, packed: str, sha256: str, target: Path) -> Path:
 
 def _is_old(path: Path, dataset: Dataset) -> bool:
     """
-    If a file is from an older version of the dataset, or from an older version of the NIS processing (its first line
-    gives them). The JEFF-4.0 cross sections of the NIS data release data-v1 are: (n,p) of Cl35 and (n,alpha) of O16 are
-    wrong there. The decay data and the yields of data-v1 are correct, and they stay.
+    If a file must be replaced: it is from an older version of the dataset (its first line gives it), or it is one of
+    WRONG_FILES. A file that the user made with an older version of the NIS processing stays, with a warning. The decay
+    data and the yields of data-v1 are correct, and they stay.
     """
     with open(path, errors="replace") as f:
         first = f.readline()
     processing = re.search(r"nisdata (\d+)\)", first)
     if processing:
-        return int(processing[1]) < pipeline.VERSION
+        if int(processing[1]) >= pipeline.VERSION:
+            return False
+        size, sha256 = WRONG_FILES.get(path.name, (None, None))
+        if path.stat().st_size == size and _sha256(path) == sha256:
+            return True
+        warnings.warn(f"{path} was made with an older version of the NIS processing, which can have errors. It is not "
+                      f"a file that NIS downloaded, so it is not replaced: make it again, or use "
+                      f"nis.data.download(..., force=True) to replace it", stacklevel=3)
+        return False
     name = dataset.tag.rpartition("-v")[0]
     found = re.search(rf"\b{re.escape(name)}-v\d+", first)
     return found is not None and found[0] != dataset.tag
 
 
-def _from_datasets(dataset: Dataset, target: Path) -> Path:
-    """Download a file of nuclidahq/datasets."""
+def _from_datasets(dataset: Dataset, target: Path, **options) -> Path:
+    """Download a file of nuclidahq/datasets. options: of fetch.download."""
     return _download_packed(DATASETS_URL.format(tag=dataset.tag, name=dataset.name), dataset.name, dataset.sha256,
-                            target)
+                            target, **options)
 
 
 def _replace_old(dataset: Dataset, target: Path) -> None:
-    """Replace a file of an older version. With no connection, the old file stays, with a warning."""
+    """
+    Replace a file of an older version. If the download fails, the old file stays, with a warning. There is a file to
+    use, so this does not wait for the connection: a download that stopped continues the next time.
+    """
     print(f"{target} is from an older release, so it is replaced with {dataset.tag}", file=sys.stderr)
     try:
-        _from_datasets(dataset, target)
-    except OSError as e:
+        _from_datasets(dataset, target, tries=1, timeout=15)
+    except (OSError, ValueError, http.client.HTTPException) as e:       # ValueError: not the correct SHA-256
         warnings.warn(f"{target} is from an older release, which can have errors, and the download of the new file "
                       f"failed ({e}). The old file is used", stacklevel=3)
         return

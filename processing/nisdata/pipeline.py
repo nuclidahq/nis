@@ -10,6 +10,7 @@ nuclide uses up to 2 cores for part of its time.
 """
 
 import os
+import shutil
 import tempfile
 import threading
 import time
@@ -83,10 +84,13 @@ class Result:
     steps: dict = field(default_factory=dict)
 
 
-def default_work_root() -> Path:
-    """A memory file system if there is one (for the files of an archive, and the tapes of --keep)."""
+def default_work_root(needed: int = 1 << 30) -> Path:
+    """
+    A folder for the files of an archive, and for the tapes of --keep: a memory file system if there is one with more
+    than two times the needed space (bytes), else the temporary folder. In Docker, /dev/shm has only 64 MB.
+    """
     shm = Path("/dev/shm")
-    if shm.is_dir() and os.access(shm, os.W_OK):
+    if shm.is_dir() and os.access(shm, os.W_OK) and shutil.disk_usage(shm).free > 2 * needed:
         return shm
     return Path(tempfile.gettempdir())
 
@@ -180,10 +184,10 @@ def process_file(source: Path, output_dir: Path, temperature: float = decks.DEFA
     start = time.perf_counter()
     try:
         material = read_material(source)
+        result.name = material.name
     except (ValueError, OSError) as e:
         result.error = str(e)
         return result
-    result.name = material.name
     result.output = Path(output_dir) / f"{material.name}.asc"
     if result.output.is_file() and not force:
         result.ok = result.skipped = True

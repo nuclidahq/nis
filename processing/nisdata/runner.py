@@ -189,6 +189,10 @@ def is_archive(path: Path) -> bool:
     return Path(path).is_file() and tarfile.is_tarfile(path)
 
 
+# the size of a large ENDF neutron file (bytes)
+LARGE_FILE = 50 << 20
+
+
 def process_archive(archive: Path, output_dir: Path, jobs: int = None, temperature: float = 293.6,
                     work_root: Path = None, keep: bool = False, force: bool = False, quiet: bool = False,
                     only: tuple = (), progress: str = "auto", title: str = None) -> list:
@@ -203,7 +207,8 @@ def process_archive(archive: Path, output_dir: Path, jobs: int = None, temperatu
     jobs = jobs or os.cpu_count() or 1
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix="nisdata_archive_", dir=work_root or default_work_root()))
+    work_root = work_root or default_work_root(2 * jobs * LARGE_FILE)
+    staging = Path(tempfile.mkdtemp(prefix="nisdata_archive_", dir=work_root))
     slots = threading.BoundedSemaphore(2 * jobs)
     lock = threading.Lock()
     results, seen = [], {}

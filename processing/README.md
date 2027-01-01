@@ -118,8 +118,8 @@ The program checks that the output has the material and the 1102 group total cro
 - **All in memory, one recipe.** The recipe runs in rustjoy, in the Python process: no decks, no subprocesses, no
   work folders, and no tapes through Python between the steps (only the MT5 step reads its tape in Python).
   rustjoy runs without the Python GIL, so the nuclides run at the same time. Only the files that `run` takes out of
-  an archive are written, in `/dev/shm` (a memory file system) if there is one; give another place with
-  `--work-dir`.
+  an archive are written, in `/dev/shm` (a memory file system) if it has sufficient space; give
+  another place with `--work-dir`.
 - **Low memory.** rustjoy frees each tape when no step needs it, and the hook keeps no tape (also with `--keep`,
   which writes each tape at once). For 5 nuclides (Ar37 to U235), the peak memory of one nuclide is about half of
   the peak memory of the rustjoy 0.5 steps (U235: 1.0 GB in place of 1.8 GB), with the same time.

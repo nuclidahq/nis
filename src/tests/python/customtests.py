@@ -21,7 +21,7 @@ from unittest import mock
 import numpy as np
 
 import nispy as nis
-from nispy._nisdata import custom, endf
+from nispy._nisdata import custom, endf, pipeline
 from nispy._nisdata.pipeline import Result
 
 from .processingtests import PROCESS, _fake_endf
@@ -258,6 +258,100 @@ class ProcessTests(ProcessTestCase):
         self.assertFalse(Path(report.files["reactions"]).exists())
         self.assertFalse(nis.Library("a").has_reactions)
 
+    def test_two_runs_at_the_same_time(self) -> None:
+        folder, errors = self.neutrons(), []
+
+        def second_run(source, *args, **options) -> Result:
+            # a run with the same name is an error, one with another name is not
+            try:
+                nis.data.process("a", folder)
+            except RuntimeError as e:
+                errors.append(str(e))
+            nis.data.process("b", self.decays())
+            return self.fake_process_file(source, *args, **options)
+
+        with mock.patch("nispy._nisdata.custom.process_file", second_run):
+            self.assertTrue(nis.data.process("a", folder, jobs=1).ok)
+        self.assertEqual(len(errors), 3)
+        self.assertIn("another run makes the library 'a' now", errors[0])
+        # the lock ends with the run
+        self.assertTrue(nis.data.process("a", folder).ok)
+
+    def test_two_processes_at_the_same_time(self) -> None:
+        folder = self.dir / "nis" / "libraries" / "a"
+        folder.mkdir(parents=True)
+        code = ("import sys; from pathlib import Path; from nispy._nisdata import custom\n"
+                "with custom._only_one_run(Path(sys.argv[1])): print('locked', flush=True); sys.stdin.read()")
+        with subprocess.Popen([sys.executable, "-c", code, str(folder)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              text=True) as other:
+            self.assertEqual(other.stdout.readline(), "locked\n")
+            with self.assertRaisesRegex(RuntimeError, "another run makes the library 'a'"):
+                nis.data.process("a", self.decays())
+            other.kill()            # a run that stops with no clean-up leaves no lock
+            other.wait()
+            self.assertTrue(nis.data.process("a", self.decays()).ok)
+
+    def test_a_run_that_stops_continues(self) -> None:
+        folder = self.neutrons()
+
+        def stop(source, *args, **options) -> Result:
+            if self.processed:
+                raise KeyboardInterrupt
+            return self.fake_process_file(source, *args, **options)
+
+        with mock.patch("nispy._nisdata.custom.process_file", stop), self.assertRaises(KeyboardInterrupt):
+            nis.data.process("a", folder, jobs=1)
+        self.assertEqual(nis._data.processed_libraries(), {})
+        self.assertEqual(len(self.processed), 1)
+        self.assertEqual(nis.data.process("a", folder).nuclides, {"reactions": 3})
+        self.assertEqual(sorted(name for name, _ in self.processed), ["Al27", "Co59", "Nb93"])     # each one time
+
+    def test_archives_that_cannot_be_read(self) -> None:
+        folder = self.dir / "z"
+        folder.mkdir()
+        with zipfile.ZipFile(folder / "good.zip", "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("a", self.decay["Co60"])
+        good = (folder / "good.zip").read_bytes()
+        encrypted, damaged = bytearray(good), bytearray(good)
+        encrypted[6] |= 1                                       # the flag of the file, and in the directory
+        encrypted[encrypted.find(b"PK\x01\x02") + 8] |= 1
+        damaged[31:37] = b"\xff" * 6                            # the start of the compressed data
+        packed = bytearray(gzip.compress(self.decay["Co60"].encode()))
+        packed[10:16] = b"\xff" * 6
+        for name, content in (("encrypted.zip", encrypted), ("damaged.zip", damaged), ("damaged.gz", packed)):
+            path = folder / name
+            path.write_bytes(content)
+            # its name is in the error, also if the source is its folder
+            for source in (path, folder):
+                with self.subTest(name, source=source), self.assertRaisesRegex(ValueError, f"cannot read .*{name}: ."):
+                    nis.data.process("a", source)
+            path.unlink()
+
+    def test_a_wrong_isomeric_state(self) -> None:
+        folder = self.decays()
+        lines = self.decay["Co60"].splitlines(keepends=True)
+        lines[2] = lines[2][:33] + f"{99:11d}" + lines[2][44:]
+        self.write("d", {"Co60.endf": "".join(lines)})
+        report = nis.data.process("a", folder)
+        self.assertEqual(report.nuclides, {"decay": len(self.decay) - 1})
+        (file, error), = report.failed["files"].items()
+        self.assertIn("Co60.endf, MAT=", file)
+        self.assertIn("LISO=99", error)
+
+    def test_the_staging_folder(self) -> None:
+        # /dev/shm of Docker has 64 MB: with less than two times the needed space, it is not used
+        with mock.patch.object(pipeline.Path, "is_dir", return_value=True), \
+                mock.patch("os.access", return_value=True), mock.patch("shutil.disk_usage") as usage:
+            usage.return_value.free = 64 << 20
+            self.assertEqual(pipeline.default_work_root(30 << 20), Path("/dev/shm"))
+            self.assertEqual(pipeline.default_work_root(40 << 20), Path(tempfile.gettempdir()))
+        with mock.patch("nispy._nisdata.custom.default_work_root", return_value=self.dir) as root:
+            nis.data.process("a", self.neutrons(), jobs=1)
+        size = max(len(body) for path in (self.dir / "n").iterdir()
+                   for _, body in custom.split_materials(path.read_bytes()))
+        root.assert_called_once()
+        self.assertTrue(size <= root.call_args.args[0] <= 2 * size)
+
     def test_errors(self) -> None:
         folder = self.neutrons()
         for name in ("jeff4", "JEFF4", "", "a/b", "..", "a b"):
@@ -296,6 +390,14 @@ class CommandTests(ProcessTestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         with mock.patch.dict(os.environ, {"NIS_DATA": str(self.dir / "data")}):
             self.assertEqual(nis.Library("mine").title, "Mine")
+
+    def test_the_names_of_only(self) -> None:
+        # the same names as in Python: fe-56 is Fe56
+        def run(*only: str) -> str:
+            return subprocess.run([sys.executable, str(PROCESS), "library", "mine", str(self.neutrons()), "--data",
+                                   str(self.dir / "data"), "--only", *only], capture_output=True, text=True).stderr
+        self.assertIn("no cross sections of Am242m, Fe56", run("fe-56", "am242m", "co-59"))
+        self.assertIn("'iron' is not a nuclide name", run("iron"))
 
 
 @unittest.skipUnless(H1.is_file(), "needs the test files of ENDFtk in dependencies/")

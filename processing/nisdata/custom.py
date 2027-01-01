@@ -13,6 +13,7 @@ The library is in <folder>/<name>/:
     <name>.dec           the decay data
     <name>.nfy, .sfy     the neutron induced and the spontaneous fission yields
     <name>.reac          the neutron cross sections in 1102 groups, made with rustjoy (NJOY and PREPRO)
+    process.lock         locked while a run makes the library (the file stays, but not the lock)
     nuclides/            the cross sections of each nuclide (<nuclide>.asc), and what they were made from
                          (<nuclide>.key): the next run only processes the nuclides that changed
 
@@ -22,6 +23,7 @@ that time are written to a staging folder.
 """
 
 import bz2
+import errno
 import gzip
 import hashlib
 import io
@@ -37,7 +39,9 @@ import tempfile
 import threading
 import time
 import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -47,6 +51,7 @@ from .pipeline import VERSION, check_rustjoy, default_work_root, process_file, r
 from .runner import RunView, write_summary
 
 LIBRARY_FILE = "library.json"
+LOCK_FILE = "process.lock"
 # the format of library.json
 FORMAT = 1
 
@@ -125,23 +130,27 @@ def _start_of_material(data: bytes, start: int, end: int):
     return None
 
 
+# the errors of a file that is damaged, encrypted, or compressed with a method that Python cannot read
+_READ_ERRORS = (tarfile.TarError, zipfile.BadZipFile, lzma.LZMAError, zlib.error, EOFError, OSError, RuntimeError,
+                ValueError)
 _COMPRESSED = ((b"\x1f\x8b", gzip.open), (b"BZh", bz2.open), (b"\xfd7zXZ\x00", lzma.open))
 
 
 def read_source(path: Path, ignored: list = None):
     """
     The ENDF files of a source (a file, a folder or an archive, also archives in a folder or in an archive): (its name,
-    its bytes) for each. ignored: gets the name of each file that is not an ENDF file.
+    its bytes) for each. ignored: gets the name of each file that is not an ENDF file. ValueError, with the name of the
+    file, if it cannot be read.
     """
     path = Path(path)
     ignored = ignored if ignored is not None else []
-    if path.is_dir():
-        for file in sorted(p for p in path.rglob("*") if p.is_file()):
+    files = sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else [path]
+    for file in files:
+        try:
             with open(file, "rb") as f:
-                yield from _read_stream(str(file.relative_to(path)), f, ignored)
-    else:
-        with open(path, "rb") as f:
-            yield from _read_stream(path.name, f, ignored)
+                yield from _read_stream(str(file.relative_to(path)) if path.is_dir() else path.name, f, ignored)
+        except _READ_ERRORS as e:
+            raise ValueError(f"cannot read {file}: {str(e) or type(e).__name__}") from e
 
 
 def _read_stream(name: str, stream, ignored: list):
@@ -186,7 +195,7 @@ def _is_tar(stream) -> bool:
     try:
         with tarfile.open(fileobj=stream, mode="r:*"):
             return True
-    except (tarfile.TarError, EOFError, OSError, lzma.LZMAError):
+    except (tarfile.TarError, EOFError, OSError, lzma.LZMAError, zlib.error):
         return False
     finally:
         stream.seek(0)
@@ -202,6 +211,7 @@ class Found:
     source: int
     file: str
     digest: str
+    size: int
     text: str = None
 
 
@@ -231,25 +241,27 @@ def index_sources(sources: list, log=None) -> Index:
             log(f"reading {source}")
         here = {part: {} for part in PARTS}
         ignored = []
-        try:
-            for file, data in read_source(source, ignored):
-                try:
-                    materials = split_materials(data)
-                except ValueError as e:
-                    index.broken[_full_name(source, file)] = str(e)
+        for file, data in read_source(source, ignored):
+            try:
+                materials = split_materials(data)
+            except ValueError as e:
+                index.broken[_full_name(source, file)] = str(e)
+                continue
+            for material, body in materials:
+                part = _PART_OF_NSUB.get(material.nsub)
+                if part is None:
+                    index.other += 1
                     continue
-                for material, body in materials:
-                    part = _PART_OF_NSUB.get(material.nsub)
-                    if part is None:
-                        index.other += 1
-                        continue
-                    found = Found(material, number, file, hashlib.sha256(body).hexdigest(),
-                                  None if part == "reactions" else body.decode("ascii", "replace"))
-                    first = here[part].setdefault(material.zai, found)
-                    if first.digest != found.digest:
-                        clashes.append(f"{material.name} ({PARTS[part][2]}): {first.file}, {file}")
-        except (tarfile.TarError, zipfile.BadZipFile, EOFError, lzma.LZMAError, OSError, ValueError) as e:
-            raise ValueError(f"cannot read {source}: {e}") from e
+                try:
+                    name = material.name
+                except ValueError as e:
+                    index.broken[f"{_full_name(source, file)}, MAT={material.mat}"] = str(e)
+                    continue
+                found = Found(material, number, file, hashlib.sha256(body).hexdigest(), len(body),
+                              None if part == "reactions" else body.decode("ascii", "replace"))
+                first = here[part].setdefault(material.zai, found)
+                if first.digest != found.digest:
+                    clashes.append(f"{name} ({PARTS[part][2]}): {first.file}, {file}")
         index.ignored += [_full_name(source, name) for name in ignored]
         for part, found in here.items():
             index.parts[part].update(found)
@@ -289,7 +301,9 @@ def _process_neutrons(wanted: dict, sources: list, folder: Path, title: str, tem
         return {}
     check_rustjoy()
     recipe_threads()  # a bad NISDATA_THREADS stops here, not in each nuclide
-    staging = Path(tempfile.mkdtemp(prefix="nisdata_library_", dir=default_work_root()))
+    # the largest files that can be there at the same time
+    needed = sum(sorted((found.size for found in to_do.values()), reverse=True)[:2 * jobs])
+    staging = Path(tempfile.mkdtemp(prefix="nisdata_library_", dir=default_work_root(needed)))
     slots = threading.BoundedSemaphore(2 * jobs)
     results = []
     view = RunView(title, len(to_do), jobs, progress)
@@ -481,6 +495,37 @@ def check_name(name: str) -> str:
     return name
 
 
+def _lock(file) -> bool:
+    """Lock an open file, until it is closed or the process ends. False if another run has the lock."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        if e.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+            return False
+        # some network file systems have no locks: continue without it
+        print(f"cannot lock {file.name} ({e}): do not make this library two times at the same time", file=sys.stderr)
+    return True
+
+
+class LibraryInUse(RuntimeError):
+    """Another run makes the same library at this time."""
+
+
+@contextmanager
+def _only_one_run(folder: Path):
+    """Two runs that make the same library at the same time would write the same files: the second one is an error."""
+    with open(folder / LOCK_FILE, "ab") as file:
+        if not _lock(file):
+            raise LibraryInUse(f"another run makes the library {folder.name!r} now ({folder}): wait until it ends, or "
+                               f"use another name")
+        yield
+
+
 def process_library(name: str, sources, folder: Path, title: str = None, only=None,
                     temperature: float = DEFAULT_TEMPERATURE, jobs: int = None, progress: str = "auto",
                     count=None) -> Processed:
@@ -488,7 +533,7 @@ def process_library(name: str, sources, folder: Path, title: str = None, only=No
     Make the library folder/<name>/ from the sources (see the top of this file).
 
     title:       the name in the results, e.g. "JENDL-5". None: the name.
-    only:        the names of the nuclides to make cross sections for, e.g. ["Fe56"]. None: all. The library then has
+    only:        the nuclides to make cross sections for, e.g. ["Fe56"] (names or ZAI). None: all. The library then has
                  the cross sections of these nuclides only, with all the decay data and the yields.
     temperature: of the cross sections (K).
     jobs:        the number of nuclides to process at the same time. None: the number of cores.
@@ -508,24 +553,34 @@ def process_library(name: str, sources, folder: Path, title: str = None, only=No
     if jobs is not None and (isinstance(jobs, bool) or int(jobs) != jobs or jobs < 1):
         raise ValueError(f"jobs must be a whole number, 1 or more, not {jobs!r}")
     jobs = int(jobs) if jobs is not None else os.cpu_count() or 1
+    if only is not None:
+        only = {endf.nuclide_name(nuclide) for nuclide in ([only] if isinstance(only, (str, int)) else only)}
+        if not only:
+            raise ValueError("only is empty: give the nuclides, or None for all")
 
     index = index_sources(sources, log=lambda text: print(text, file=sys.stderr, flush=True))
     neutrons = index.parts["reactions"]
     available = len(neutrons)
     if only is not None:
-        names = {only} if isinstance(only, str) else set(only)
-        missing = names - {found.material.name for found in neutrons.values()}
-        if missing or not names:
-            raise ValueError(f"the sources have no cross sections of {', '.join(sorted(missing))}" if missing
-                             else "only is empty: give the nuclides, or None for all")
-        neutrons = {zai: found for zai, found in neutrons.items() if found.material.name in names}
+        missing = only - {found.material.name for found in neutrons.values()}
+        if missing:
+            raise ValueError(f"the sources have no cross sections of {', '.join(sorted(missing))}")
+        neutrons = {zai: found for zai, found in neutrons.items() if found.material.name in only}
     if not any(index.parts.values()):
         raise ValueError("the sources have no ENDF-6 decay data, fission yields or neutron data"
                          + (f". These files are not ENDF files: {_first(index.ignored, 5)}" if index.ignored else ""))
 
     folder = Path(folder) / name
-    nuclide_folder = folder / "nuclides"
     folder.mkdir(parents=True, exist_ok=True)
+    with _only_one_run(folder):
+        return _make_library(name, title, sources, index, neutrons, available, folder, float(temperature), jobs,
+                             progress, count)
+
+
+def _make_library(name: str, title: str, sources: list, index: Index, neutrons: dict, available: int, folder: Path,
+                  temperature: float, jobs: int, progress: str, count) -> Processed:
+    """Make the files of the library in folder (see process_library). neutrons: the cross sections to make."""
+    nuclide_folder = folder / "nuclides"
     failed = {"files": index.broken}
     if neutrons:
         failed["reactions"] = _process_neutrons(neutrons, sources, nuclide_folder, f"{title} cross sections",
@@ -566,11 +621,11 @@ def process_library(name: str, sources, folder: Path, title: str = None, only=No
         else:
             path.unlink()
     failed = {part: errors for part, errors in failed.items() if errors}
-    result = Processed(name, title, folder, float(temperature), nuclides, files, failed, index.ignored, index.other,
+    result = Processed(name, title, folder, temperature, nuclides, files, failed, index.ignored, index.other,
                        available)
     if not files:
         raise ValueError(f"no nuclide could be processed:\n{result}")
-    description = {"format": FORMAT, "name": name, "title": title, "temperature": float(temperature),
+    description = {"format": FORMAT, "name": name, "title": title, "temperature": temperature,
                    "processing": VERSION, "sources": [str(source) for source in sources],
                    "files": {part: Path(path).name for part, path in files.items()}, "nuclides": nuclides,
                    "failed": failed}

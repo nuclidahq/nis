@@ -8,6 +8,7 @@ import lzma
 import os
 import tempfile
 import unittest
+import urllib.error
 import warnings
 import zipfile
 from pathlib import Path
@@ -123,6 +124,10 @@ class DownloadDataTests(unittest.TestCase):
         self.assertEqual(nis.__version__, version)
 
 
+# the cross sections of the NIS data release data-v1, which have errors
+OLD = f"{'JEFF-4.0 Incident Neutron File (1102 groups, nisdata 4)':66s}   1 0  0    0"
+
+
 class ReleaseDownloadTests(unittest.TestCase):
     """
     source="release": the files of the NIS data release (xz files and their SHA-256), here the decay data, and those of
@@ -140,7 +145,9 @@ class ReleaseDownloadTests(unittest.TestCase):
         self.addCleanup(stop)
         lib = libraries.Library("test", "Test-1.0", "none", decay=libraries.Source("", "d.zip", "0"),
                                 neutron=libraries.Source("", "n.zip", "0"))
+        old = (OLD + "\n").encode()
         for patch in (mock.patch.dict(libraries.LIBRARIES, {"test": lib}),
+                      mock.patch.dict(_data.WRONG_FILES, {"test.reac": (len(old), hashlib.sha256(old).hexdigest())}),
                       mock.patch.dict(_data.DATASETS, {"test": {"reactions": release}}),
                       mock.patch("nispy._data.DATASETS_URL", address + "/{tag}/{name}"),
                       mock.patch("nispy._data.RELEASE_URL", address + "/{tag}/{name}")):
@@ -188,31 +195,50 @@ class ReleaseDownloadTests(unittest.TestCase):
     def _download_over(self, first_line: str) -> str:
         """the first line of the cross section file after download(), with a file that was there before"""
         path = self.folder / "test.reac"
-        path.write_text(first_line + "\n")
+        path.write_bytes((first_line + "\n").encode())
         self.assertEqual(nis.data.download("test", parts=["reactions"], folder=self.folder), {"reactions": str(path)})
         return path.read_text().splitlines()[0]
 
     def test_an_old_cross_section_file_is_replaced(self) -> None:
         new = self.reac.decode().strip()
-        for old in ("JEFF-4.0 Incident Neutron File (1102 groups, nisdata 4)",     # the NIS data release data-v1
-                    "Test-1.0, 1102 groups, test10-groupwise-v1"):
+        for old in (OLD, "Test-1.0, 1102 groups, test10-groupwise-v1"):
             with self.subTest(old):
-                self.assertEqual(self._download_over(f"{old:66s}   1 0  0    0"), new)
+                self.assertEqual(self._download_over(old), new)
         # these files stay: this release, this version of the processing, and a file that is not from NIS
         for current in (new, f"Test-1.0 (1102 groups, nisdata {pipeline.VERSION})", "my own cross sections"):
             with self.subTest(current):
                 self.assertEqual(self._download_over(current), current)
 
+    def test_an_old_file_that_the_user_made_stays(self) -> None:
+        mine = "JEFF-4.0 Incident Neutron File (1102 groups, nisdata 4), at 600 K"
+        with self.assertWarnsRegex(UserWarning, "older version of the NIS processing.*not replaced"):
+            self.assertEqual(self._download_over(mine), mine)
+        nis.data.download("test", parts=["reactions"], folder=self.folder, force=True)
+        self.assertEqual((self.folder / "test.reac").read_bytes(), self.reac)
+
     def test_an_old_file_stays_if_there_is_no_connection(self) -> None:
-        old = "JEFF-4.0 Incident Neutron File (1102 groups, nisdata 4)"
-        del self.files["test10-v2.reac.gz"]
-        with self.assertWarnsRegex(UserWarning, "older release, which can have errors"):
-            self.assertEqual(self._download_over(old), old)
+        # it does not wait: there is a file to use
+        for error in (urllib.error.URLError("no network"), TimeoutError("timed out"), ConnectionResetError("reset")):
+            with self.subTest(error), mock.patch("urllib.request.urlopen", side_effect=error) as opened, \
+                    mock.patch("time.sleep") as sleep:
+                with self.assertWarnsRegex(UserWarning, "older release, which can have errors"):
+                    self.assertEqual(self._download_over(OLD), OLD)
+                self.assertEqual(opened.call_count, 1)
+                self.assertLessEqual(opened.call_args.kwargs["timeout"], 15)
+                sleep.assert_not_called()
+
+    def test_an_old_file_stays_if_the_download_is_bad(self) -> None:
+        for content in (b"<html>Log in to the network</html>", None):
+            with self.subTest(content):
+                self.files["test10-v2.reac.gz"] = content       # None: 404
+                with self.assertWarnsRegex(UserWarning, "older release, which can have errors"):
+                    self.assertEqual(self._download_over(OLD), OLD)
+        self.assertEqual([p.name for p in self.folder.iterdir()], ["test.reac"])
 
     def test_the_cache_of_an_old_file(self) -> None:
         (self.folder / "test.nisreac").write_text("cache")
         with self.assertWarnsRegex(UserWarning, "test.nisreac was made from the old test.reac: make it again"):
-            self._download_over("JEFF-4.0 Incident Neutron File (1102 groups, nisdata 4)")
+            self._download_over(OLD)
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             nis.data.download("test", parts=["reactions"], folder=self.folder)

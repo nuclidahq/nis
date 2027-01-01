@@ -256,6 +256,14 @@ def cmd_libraries(args) -> int:
     return 0
 
 
+def _nuclide(text: str) -> str:
+    """a nuclide of --only: fe-56 is Fe56"""
+    try:
+        return endf.nuclide_name(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
+
+
 def cmd_library(args) -> int:
     try:
         from nispy._process import count_nuclides
@@ -336,10 +344,10 @@ def _add_reaction_options(p) -> None:
 def _add_run_options(p) -> None:
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1,
                    help="nuclides at the same time (default: the number of cores)")
-    p.add_argument("--only", nargs="*", default=[], help="only these nuclides, e.g. Fe56 Co59 Ag110m")
+    p.add_argument("--only", nargs="*", default=[], type=_nuclide, help="only these nuclides, e.g. Fe56 Co59 Ag110m")
     p.add_argument("--temperature", type=float, default=293.6, help="K")
     p.add_argument("--work-dir", type=Path, default=None,
-                   help="for the files of an archive (and of --keep), default /dev/shm (memory) if there is one")
+                   help="for the files of an archive (and of --keep), default /dev/shm (memory) if it has sufficient space")
     p.add_argument("--keep", action="store_true",
                    help="write the tape of each step of each nuclide to a folder in --work-dir (to find a problem)")
     p.add_argument("--force", action="store_true", help="process again the nuclides that are done")
@@ -420,7 +428,8 @@ def main() -> int:
                    help="ENDF files, folders and archives: if a nuclide is in more than one, the last one is used")
     p.add_argument("--title", default=None, help="the name in the results, e.g. JENDL-5 (default: the name)")
     p.add_argument("--data", type=Path, default=DEFAULT_DATA, help="the library is in <data>/libraries/<name>/")
-    p.add_argument("--only", nargs="*", default=[], help="cross sections of these nuclides only, e.g. Fe56 Co59")
+    p.add_argument("--only", nargs="*", default=[], type=_nuclide,
+                   help="cross sections of these nuclides only, e.g. Fe56 Co59")
     p.add_argument("--temperature", type=float, default=293.6, help="K")
     p.add_argument("-j", "--jobs", type=int, default=None,
                    help="nuclides at the same time (default: the number of cores)")
@@ -430,7 +439,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         return args.func(args)
-    except (ValueError, FileNotFoundError) as e:
+    except (ValueError, FileNotFoundError, custom.LibraryInUse) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 

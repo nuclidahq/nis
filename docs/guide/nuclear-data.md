@@ -29,6 +29,8 @@ download it again.
 :::{important}
 NIS 1.3 and older used JEFF-4.0 cross sections with two errors: (n,p) of Cl35 was too small below 1 MeV (almost 0
 for thermal neutrons), and (n,α) of O16 was 0 below 6 MeV. NIS replaces this file the first time that you use it.
+If the download fails, NIS uses the old file and gives a warning. NIS does not replace a cross section file that you
+made yourself with an older version, but it gives a warning: make the file again.
 If you made a `.nisreac` cache from it, make the cache again.
 :::
 
@@ -122,7 +124,8 @@ or sort the files:
 | `jobs=4` | the number of nuclides to process at the same time (the default is the number of cores) |
 
 **The time.** The decay data and the yields take seconds. The cross sections take from seconds to minutes for each
-nuclide. You can stop a run: the next run with the same sources continues. A new run processes only the nuclides
+nuclide. You can stop a run: the next run with the same sources continues. Only one run at a time
+can make a library: a second run with the same name stops with an error. A new run processes only the nuclides
 that changed. A nuclide can use 1 GB of memory, so use a smaller `jobs` if the memory is not sufficient.
 
 :::{important}

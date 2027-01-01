@@ -11,8 +11,7 @@ import sys
 
 from ._data import processed_folder
 from ._library import forget_files
-from ._names import _zai_from_name
-from ._nisdata import custom, endf
+from ._nisdata import custom
 from ._nispy import core
 
 DEFAULT_TEMPERATURE = custom.DEFAULT_TEMPERATURE
@@ -27,12 +26,6 @@ def count_nuclides(part: str, path) -> int:
     if part == "decay":
         return len(core.decay_data_from_file(str(path)))
     return len(core.fission_yields_from_file(str(path)))
-
-
-def _endf_name(nuclide) -> str:
-    """the name of a nuclide as the processing writes it: "fe-56" is "Fe56" (also a nuclide that NIS does not follow)"""
-    zai = _zai_from_name(str(nuclide)) if isinstance(nuclide, str) else int(nuclide)
-    return endf.Material(0, zai//10, zai % 10, endf.NEUTRON_SUBLIBRARY).name
 
 
 def process(name: str, sources, *, title: str = None, only=None, temperature: float = DEFAULT_TEMPERATURE,
@@ -55,14 +48,12 @@ def process(name: str, sources, *, title: str = None, only=None, temperature: fl
 
     The cross sections are made in 1102 groups with rustjoy (NJOY and PREPRO), which can take a long time. A stopped
     run continues where it stopped, and a new run processes only the nuclides that changed. The library has the data
-    of the sources of the last run: give all the sources each time.
+    of the sources of the last run: give all the sources each time. Only one run at a time can make a library: a second
+    run with the same name stops with an error.
 
     Returns a report: print(report), report.ok, report.failed ({part: {nuclide: error}}), report.nuclides and
     report.files. A nuclide that failed is not in the library.
     """
-    if only is not None:
-        only = [only] if isinstance(only, (str, int)) else only
-        only = [_endf_name(nuclide) for nuclide in only]
     folder = processed_folder()
     try:
         report = custom.process_library(name, sources, folder, title=title, only=only, temperature=temperature,
