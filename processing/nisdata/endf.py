@@ -17,6 +17,10 @@ ELEMENTS = (
     "Rg Cn Nh Fl Mc Lv Ts Og"
 ).split()
 
+# the letters of the isomeric states 1, 2, ... (the ground state has no letter)
+_STATES = "mnopqrstuvwxyz"
+_NUCLIDE = re.compile(r"\s*([A-Za-z]{1,2})\s*-?\s*(\d{1,3})\s*([m-z]?)\s*")
+
 _FLOAT = re.compile(r"^([+-]?[0-9.]+)([+-]\d+)$")
 
 
@@ -64,8 +68,22 @@ class Material:
     def name(self) -> str:
         """E.g. Fe56, Co58m, Ag110m, Hf178n (the same names as in the NIS inputs)."""
         symbol = ELEMENTS[self.z] if self.z < len(ELEMENTS) else f"Z{self.z}"
-        state = "" if self.liso == 0 else "mnopqrstuvwxyz"[self.liso - 1]
+        if not 0 <= self.liso <= len(_STATES):
+            raise ValueError(f"ZA={self.za} has a wrong isomeric state number: LISO={self.liso}")
+        state = "" if self.liso == 0 else _STATES[self.liso - 1]
         return f"{symbol}{self.a}{state}"
+
+
+def nuclide_name(nuclide) -> str:
+    """The name as Material.name writes it, from a name ("fe-56", "U 238", "Am242m") or a ZAI (260560)."""
+    if not isinstance(nuclide, str):
+        zai = int(nuclide)
+        return Material(0, zai // 10, zai % 10, NEUTRON_SUBLIBRARY).name
+    match = _NUCLIDE.fullmatch(nuclide)
+    symbol = match[1].capitalize() if match else None
+    if symbol not in ELEMENTS:
+        raise ValueError(f"{nuclide!r} is not a nuclide name: give it like 'Co60', 'U238' or 'Am242m'")
+    return f"{symbol}{int(match[2])}{match[3]}"
 
 
 def read_material(path: Path) -> Material:

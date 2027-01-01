@@ -3,6 +3,7 @@
 #include <string>
 #include <stdexcept>
 
+#include "nis/endf/core.hpp"
 #include "nis/endf/fission_yields.hpp"
 
 namespace nis {
@@ -76,7 +77,7 @@ namespace nis {
         }
 
         FissionYieldData read_fission_yields_from_file(const std::string& filename){
-            return read_fission_yields_from_tape(njoy::ENDFtk::tree::fromFile(filename));
+            return read_fission_yields_from_tape(read_tape_from_file(filename));
         }
     }
 }

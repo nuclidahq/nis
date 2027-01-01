@@ -43,8 +43,9 @@ nis -d jeff4.dec -r jeff4.nisreac -y jeff4.nfy --sf-yields jeff4.sfy -i run.json
 `nis` does not download the nuclear data. There are two ways to get the files:
 
 - Use `nispy.data.download` one time. See [Nuclear data](nuclear-data.md).
-- Download the `.xz` files from the
-  [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1), and unpack them with `xz -d`.
+- Download the files, and unpack them: JEFF-4.0 and ENDF/B-VIII.1 (`.dec.gz`, `.nfy.gz`, `.sfy.gz` and `.reac.gz`) from
+  [nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases) (`gzip -d`), and the other libraries from the
+  [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1) (`xz -d`).
 
 ## Make a cache of the cross sections
 

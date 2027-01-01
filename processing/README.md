@@ -4,7 +4,7 @@ Get the nuclear data for NIS. The data is not in git: `process.py` downloads it 
 
 - **Decay data and fission yields:** downloaded from the NEA data bank and the NNDC, and joined into one ENDF tape
   for each library (`data/<library>.dec`, `.nfy`, `.sfy`).
-- **Reaction data:** made from the raw ENDF neutron files of a library (JEFF-4.0, TENDL), with
+- **Reaction data:** made from the raw ENDF neutron files of a library (JEFF-4.0, ENDF/B-VIII.1, TENDL), with
   [rustjoy](https://github.com/nuclidahq/rustjoy) (a Rust port of [NJOY2016](https://github.com/njoy/NJOY2016),
   used as a Python package; it also has prustpro, a Rust port of [PREPRO](https://github.com/IAEA-NDS/PREPRO)).
   All the steps are one rustjoy recipe in the Python process: no programs to build, and no files between the steps.
@@ -18,6 +18,14 @@ python3 processing/process.py yields jeff4   # data/jeff4.nfy and data/jeff4.sfy
 python3 processing/process.py reactions jeff4   # data/jeff4.reac (download, run, combine)
 ```
 
+**A library that is not in the list, or your own files:** use `nispy.data.process` in Python (see the
+[guide](../docs/guide/nuclear-data.md#process-your-own-library)), or the same as a command. It reads files, folders and
+archives of neutron data, decay data and fission yields, and makes `data/libraries/<name>/`:
+
+```bash
+uv run python processing/process.py library jendl5 jendl5-n.tar.gz jendl5-n_upd1.tar.gz jendl5-dec/ --title JENDL-5
+```
+
 The list of libraries, with the address and the MD5 of each file, is in [nisdata/libraries.py](nisdata/libraries.py).
 To add a library, add its files there. A download is in `processing/raw/<library>/`, and a file that is there is
 not downloaded again. If the MD5 is not correct, the file is renamed to `<name>.bad` and the command stops.
@@ -29,10 +37,13 @@ processing/
         pipeline.py     one nuclide: runs the recipe (the log, the progress, --keep)
         decks.py        the recipe: the NJOY and PREPRO operations (rustjoy.operations) with their settings
         runner.py       many nuclides at the same time
+        levels.py       corrects the reactions that are less than the sum of their levels
+        locks.py        lets only one process at a time write the files of a folder
         endf.py         read ENDF headers, join the processed files into one
         testfiles.py    get the NJOY2016 test files (for the tests)
         fetch.py        download (with a progress bar, a stopped download continues), unpack
         libraries.py    the libraries that can be downloaded, and how to make the NIS data files from them
+        custom.py       a library from any ENDF files (nispy.data.process)
         ukaea1102.txt   the 1102 group bounds (eV)
     tools/              the NJOY2016 test files, from 'testfiles' (not in git)
     raw/                the raw ENDF files, from 'fetch' (not in git)
@@ -45,7 +56,7 @@ You need Python 3.10 or newer with the package rustjoy (the decay data and the f
 or newer, no other packages).
 
 ```bash
-pip install 'rustjoy>=0.7,<0.8'                           # NJOY and PREPRO (or: pip install 'nispy[processing]')
+pip install 'rustjoy>=0.7,<0.8'                           # NJOY and PREPRO (or: pip install nispy)
 python3 processing/process.py tendl --year 2025           # download, process all, join: data/tendl2025.reac
 ./build/bin/nis -d data/jeff311.dec -r data/tendl2025.nisreac -i examples/activate.inp
 ```
@@ -95,6 +106,7 @@ groups = recipe.run(Evaluation.from_file(path), hooks=[...])
 | Then | MERGER (3 times) | add the NJOY heating, damage and gas data, keep MF1-3, 8, 10, 33 and 40 |
 | | FIXUP, DICTIN | make the data consistent (sums), make the index (MF1/MT451) again |
 | | GROUPIE | average in the UKAEA 1102 groups |
+| | levels.py (Python) | (n,p) to (n,α) are not less than the sum of their levels (MT 600-849). In some files the resonances are only in the levels, and PREPRO does not add them to the reaction: Cl35(n,p) and O16(n,α) in JEFF-4.0 |
 
 The program checks that the output has the material and the 1102 group total cross section.
 
@@ -107,8 +119,8 @@ The program checks that the output has the material and the 1102 group total cro
 - **All in memory, one recipe.** The recipe runs in rustjoy, in the Python process: no decks, no subprocesses, no
   work folders, and no tapes through Python between the steps (only the MT5 step reads its tape in Python).
   rustjoy runs without the Python GIL, so the nuclides run at the same time. Only the files that `run` takes out of
-  an archive are written, in `/dev/shm` (a memory file system) if there is one; give another place with
-  `--work-dir`.
+  an archive are written, in `/dev/shm` (a memory file system) if it has sufficient space; give
+  another place with `--work-dir`.
 - **Low memory.** rustjoy frees each tape when no step needs it, and the hook keeps no tape (also with `--keep`,
   which writes each tape at once). For 5 nuclides (Ar37 to U235), the peak memory of one nuclide is about half of
   the peak memory of the rustjoy 0.5 steps (U235: 1.0 GB in place of 1.8 GB), with the same time.

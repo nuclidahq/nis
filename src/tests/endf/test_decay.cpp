@@ -1,5 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+
 #include "nis/endf/decay.hpp"
 #include "nis/zai.hpp"
 
@@ -94,4 +100,22 @@ TEST_CASE( "compute_products neutron emission" ) {
     DecayProductT p = compute_products(30090, 1.5, 0);
     REQUIRE ( std::get<0>(p) == 40080 );
     REQUIRE ( std::get<1>(p).empty() );
+}
+
+
+TEST_CASE( "A file with nuclides after the end of the tape is an error" ) {
+    const std::string mini = std::string(NIS_TEST_RESOURCES_DIR) + "/mini/decay.dec";
+    std::ifstream in(mini, std::ios::binary);
+    REQUIRE( in );
+    const std::string tape{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const std::string path = (std::filesystem::temp_directory_path() / "nis_test_two_tapes.dec").string();
+    const auto write = [&](const std::string& text){ std::ofstream(path, std::ios::binary) << text; };
+
+    // empty lines after the end line are correct
+    write(tape + "\n\n");
+    REQUIRE( read_decay_data_from_file(path).size() == read_decay_data_from_file(mini).size() );
+    // two tapes joined with cat: ENDFtk reads only the first one
+    write(tape + tape);
+    REQUIRE_THROWS_AS( read_decay_data_from_file(path), std::runtime_error );
+    std::filesystem::remove(path);
 }

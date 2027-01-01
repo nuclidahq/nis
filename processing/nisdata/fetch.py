@@ -86,8 +86,11 @@ def _copy(response, out, progress: Progress, chunk: int = 1 << 20) -> None:
         progress.add(len(data))
 
 
-def download(url: str, target: Path, tries: int = 50) -> Path:
-    """Download to <target>.part, then rename. A stopped download continues from where it stopped."""
+def download(url: str, target: Path, tries: int = 50, timeout: float = 120) -> Path:
+    """
+    Download to <target>.part, then rename. A stopped download continues from where it stopped, also in a later call.
+    tries: after an error of the connection. timeout: the longest time with no data (s).
+    """
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_file():
@@ -102,7 +105,7 @@ def download(url: str, target: Path, tries: int = 50) -> Path:
             headers["Range"] = f"bytes={done}-"
         request = urllib.request.Request(url, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=120) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 # 206: the server sends the rest. 200: it sends all of it again
                 mode = "ab" if done and response.status == 206 else "wb"
                 total = response.headers.get("Content-Range", "").rpartition("/")[2] or \

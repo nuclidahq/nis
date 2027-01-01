@@ -14,6 +14,8 @@ Commands:
     run        process ENDF files to 1102 group cross sections, one file for each nuclide (in parallel)
     combine    join the processed files into one reaction data file (and make the NIS cache)
     tendl      all of it for a TENDL release: fetch, run, combine
+    library    make a library from your own ENDF files (decay data, yields and neutron data), the same as
+               nispy.data.process in Python: data/libraries/<name>/
 
 Examples:
     python3 processing/process.py bootstrap
@@ -23,6 +25,7 @@ Examples:
     uv run python processing/process.py tendl --year 2025 --output data/tendl2025.reac
     uv run python processing/process.py run path/to/endf --output processing/out/mylib -j 16
     uv run python processing/process.py combine processing/out/mylib --output data/mylib.reac --title "My library"
+    uv run python processing/process.py library jendl5 jendl5-n.tar.gz jendl5-n_upd1.tar.gz jendl5-dec/ --title JENDL-5
 """
 
 import argparse
@@ -31,7 +34,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from nisdata import endf, fetch, libraries, testfiles, ui
+from nisdata import custom, endf, fetch, libraries, testfiles, ui
 from nisdata.pipeline import BAD_VERSIONS, VERSION
 from nisdata.runner import is_archive, process_all, process_archive, summary_line
 
@@ -160,15 +163,17 @@ def _use_existing(output: Path, args, out: Path = None) -> bool:
         print(f"{output} is from version {bad[0]} of the processing, which has {why}: "
               f"it is made again (also with --allow-old)", file=sys.stderr)
         return False
+    problems = "The resonances of (n,p) to (n,alpha) can be missing for some nuclides (Cl35 and O16 in JEFF-4.0)."
+    if "nisdata 4)" not in first:
+        problems += (" It has no products of MT=5 (n,anything): for TENDL they start at 30 MeV, so this changes nothing "
+                     "for a spectrum below 30 MeV (FNS). It also has no isomer production (MF9) from the MF6 data, "
+                     "which changes the isomer results of all nuclides that have MF6 data.")
     if args.allow_old:
         print(f"{output} is from an older version of the processing (not {VERSION}), it is used as it is "
-              f"(--allow-old). It has no products of MT=5 (n,anything): for TENDL they start at 30 MeV, so this "
-              f"changes nothing for a spectrum below 30 MeV (FNS). It also has no isomer production (MF9) from the "
-              f"MF6 data, which changes the isomer results of all nuclides that have MF6 data", file=sys.stderr)
+              f"(--allow-old). {problems}", file=sys.stderr)
         return True
-    print(f"{output} is from an older version of the processing (not {VERSION}), so it is made again. It has no "
-          f"products of MT=5 (n,anything) and no isomer production (MF9) from the MF6 data. To use it as it is, "
-          f"stop now (Ctrl-C) and give --allow-old (also with workflow.py)", file=sys.stderr)
+    print(f"{output} is from an older version of the processing (not {VERSION}), so it is made again. {problems} To "
+          f"use it as it is, stop now (Ctrl-C) and give --allow-old (also with workflow.py)", file=sys.stderr)
     return False
 
 
@@ -251,6 +256,28 @@ def cmd_libraries(args) -> int:
     return 0
 
 
+def _nuclide(text: str) -> str:
+    """a nuclide of --only: fe-56 is Fe56"""
+    try:
+        return endf.nuclide_name(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
+
+
+def cmd_library(args) -> int:
+    try:
+        from nispy._process import count_nuclides
+    except ImportError:
+        count_nuclides = None
+        print("nispy is not installed, so the files are not checked with NIS", file=sys.stderr)
+    report = custom.process_library(args.name, args.sources, Path(args.data) / "libraries", title=args.title,
+                                    only=args.only or None, temperature=args.temperature, jobs=args.jobs,
+                                    progress=args.progress, count=count_nuclides)
+    print(report, file=sys.stderr)
+    print(f"to use it: NIS_DATA={args.data}, then nispy.Library({args.name!r})", file=sys.stderr)
+    return 0 if report.ok else 1
+
+
 def _make(args, part: str) -> int:
     for key in args.libraries:
         libraries.make(libraries.get(key), part, args.raw, args.data, args.force)
@@ -304,7 +331,7 @@ def _add_data_options(p, force: bool = True) -> None:
 
 def _add_allow_old(p) -> None:
     p.add_argument("--allow-old", action="store_true",
-                   help="use a reaction data file of an older version of the processing as it is (no MT=5 products)")
+                   help="use a reaction data file of an older version of the processing as it is, with its errors")
 
 
 def _add_reaction_options(p) -> None:
@@ -317,10 +344,10 @@ def _add_reaction_options(p) -> None:
 def _add_run_options(p) -> None:
     p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1,
                    help="nuclides at the same time (default: the number of cores)")
-    p.add_argument("--only", nargs="*", default=[], help="only these nuclides, e.g. Fe56 Co59 Ag110m")
+    p.add_argument("--only", nargs="*", default=[], type=_nuclide, help="only these nuclides, e.g. Fe56 Co59 Ag110m")
     p.add_argument("--temperature", type=float, default=293.6, help="K")
     p.add_argument("--work-dir", type=Path, default=None,
-                   help="for the files of an archive (and of --keep), default /dev/shm (memory) if there is one")
+                   help="for the files of an archive (and of --keep), default /dev/shm (memory) if it has sufficient space")
     p.add_argument("--keep", action="store_true",
                    help="write the tape of each step of each nuclide to a folder in --work-dir (to find a problem)")
     p.add_argument("--force", action="store_true", help="process again the nuclides that are done")
@@ -395,10 +422,24 @@ def main() -> int:
     _add_run_options(p)
     p.set_defaults(func=cmd_tendl)
 
+    p = commands.add_parser("library", help="make a library from your own ENDF files (as nispy.data.process)")
+    p.add_argument("name", help="the name of the library, e.g. jendl5")
+    p.add_argument("sources", nargs="+", type=Path,
+                   help="ENDF files, folders and archives: if a nuclide is in more than one, the last one is used")
+    p.add_argument("--title", default=None, help="the name in the results, e.g. JENDL-5 (default: the name)")
+    p.add_argument("--data", type=Path, default=DEFAULT_DATA, help="the library is in <data>/libraries/<name>/")
+    p.add_argument("--only", nargs="*", default=[], type=_nuclide,
+                   help="cross sections of these nuclides only, e.g. Fe56 Co59")
+    p.add_argument("--temperature", type=float, default=293.6, help="K")
+    p.add_argument("-j", "--jobs", type=int, default=None,
+                   help="nuclides at the same time (default: the number of cores)")
+    p.add_argument("--progress", choices=ui.PROGRESS_MODES, default="auto")
+    p.set_defaults(func=cmd_library)
+
     args = parser.parse_args()
     try:
         return args.func(args)
-    except (ValueError, FileNotFoundError) as e:
+    except (ValueError, FileNotFoundError, custom.LibraryInUse) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 

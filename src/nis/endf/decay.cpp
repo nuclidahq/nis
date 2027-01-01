@@ -1,6 +1,7 @@
 #include <cmath>
 #include <limits>
 
+#include "nis/endf/core.hpp"
 #include "nis/endf/decay.hpp"
 
 
@@ -70,7 +71,7 @@ namespace nis {
         }
 
         data::DecayData read_decay_data_from_file(const std::string& filename){
-            return read_decay_data_from_tape(njoy::ENDFtk::tree::fromFile(filename));
+            return read_decay_data_from_tape(read_tape_from_file(filename));
         }
 
         Eigen::SparseMatrix<double> construct_decay_matrix_from_tape(const njoy::ENDFtk::tree::Tape& tape,

@@ -306,6 +306,7 @@ namespace nis {
                 }
                 const int mat_number = _mat_number(line);
                 if(mat_number == -1){
+                    check_end_of_tape(in, filename);
                     break;
                 }
                 // keep the SEND and FEND records of the sections and files we keep

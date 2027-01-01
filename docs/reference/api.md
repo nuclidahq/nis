@@ -365,7 +365,7 @@ A list of rows `SensitivityRow(name, sensitivity)`, largest first (by size). `di
 The nuclear data for a calculation. Each part is a library name or a file. With a `name`, each part that the library
 has comes from it. Give `False` to leave a part out.
 
-:param name: a library name: `"jeff4"`, `"jeff311"`, `"endfbvii1"` or `"endfbviii0"`.
+:param name: a library name: `"jeff4"`, `"jeff311"`, `"endfbvii1"`, `"endfbviii0"` or `"endfbviii1"`.
 :param decay: the decay data.
 :param reactions: the cross sections.
 :param yields: the neutron fission yields.

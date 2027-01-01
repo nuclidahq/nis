@@ -3,12 +3,14 @@ Process one ENDF neutron file to 1102 group cross sections (INT=1), the form tha
 
 All the processing is one rustjoy recipe (decks.recipe): a PREPRO branch (LINEAR, RECENT, SIGMA1, SIXPAK, MERGER,
 ACTIVATE, MT5) and an NJOY branch (RECONR, BROADR, UNRESR, HEATR, GASPR) that run at the same time, then MERGER,
-FIXUP, DICTIN and GROUPIE. rustjoy is the Rust port of NJOY2016 and of PREPRO (the same tapes, faster): the recipe
-runs in this process without the GIL, the tapes stay in memory, each tape is freed when no operation needs it, and
-only the output is written. A nuclide uses up to 2 cores for part of its time.
+FIXUP, DICTIN and GROUPIE. After the recipe, levels.py corrects the reactions that are less than their levels.
+rustjoy is the Rust port of NJOY2016 and of PREPRO (the same tapes, faster): the recipe runs in this process without
+the GIL, the tapes stay in memory, each tape is freed when no operation needs it, and only the output is written. A
+nuclide uses up to 2 cores for part of its time.
 """
 
 import os
+import shutil
 import tempfile
 import threading
 import time
@@ -16,15 +18,16 @@ import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import decks
+from . import decks, levels
 from .endf import Material, mat_mf_mt, read_material
 
 # The version of the processing. Change it when a change to the steps changes the output, so that the files of
 # an older version are made again (process.py checks it). 1: the first version. 2: the products of MT=5 in MF10
 # (wrong: a step in the MT=5 cross section was made a slope, so the products were not 0 below the threshold).
 # 3: the products of MT=5, with the steps kept. 4: the SIXPAK range line with its leading spaces (before, SIXPAK
-# read MAT 11-9999 and MT 999-999, so there was no isomer production (MF9) from the MF6 data).
-VERSION = 4
+# read MAT 11-9999 and MT 999-999, so there was no isomer production (MF9) from the MF6 data). 5: (n,p) to (n,alpha)
+# are not less than the sum of their levels (levels.py).
+VERSION = 5
 # the versions that must not be used, also with --allow-old (3: no MF9 from MF6, 2: also the MT=5 error). The
 # files of version 1 have no version in their first line, and --allow-old can use them.
 BAD_VERSIONS = (2, 3)
@@ -81,10 +84,13 @@ class Result:
     steps: dict = field(default_factory=dict)
 
 
-def default_work_root() -> Path:
-    """A memory file system if there is one (for the files of an archive, and the tapes of --keep)."""
+def default_work_root(needed: int = 1 << 30) -> Path:
+    """
+    A folder for the files of an archive, and for the tapes of --keep: a memory file system if there is one with more
+    than two times the needed space (bytes), else the temporary folder. In Docker, /dev/shm has only 64 MB.
+    """
     shm = Path("/dev/shm")
-    if shm.is_dir() and os.access(shm, os.W_OK):
+    if shm.is_dir() and os.access(shm, os.W_OK) and shutil.disk_usage(shm).free > 2 * needed:
         return shm
     return Path(tempfile.gettempdir())
 
@@ -178,10 +184,10 @@ def process_file(source: Path, output_dir: Path, temperature: float = decks.DEFA
     start = time.perf_counter()
     try:
         material = read_material(source)
+        result.name = material.name
     except (ValueError, OSError) as e:
         result.error = str(e)
         return result
-    result.name = material.name
     result.output = Path(output_dir) / f"{material.name}.asc"
     if result.output.is_file() and not force:
         result.ok = result.skipped = True
@@ -203,9 +209,16 @@ def process_file(source: Path, output_dir: Path, temperature: float = decks.DEFA
             # a Python error, in an operation (MT5) or in the hook
             hook.log.append(f"==== Python error\n{traceback.format_exc()}\n")
             raise StepError(str(e) if isinstance(e, decks.OperationError) else f"{type(e).__name__}: {e}") from None
-        data = groups.to_bytes()
+        text = groups.to_bytes().decode()
         del groups
-        check_text(data.decode(), material)
+        check_text(text, material)
+        try:
+            text, changed = levels.complete_reactions(text)
+        except ValueError as e:
+            raise StepError(f"levels failed: {e}") from None
+        data = text.encode()
+        if changed:
+            hook.log.append(f"==== levels\nless than the sum of their levels, corrected: MT={changed}\n")
 
         result.output.parent.mkdir(parents=True, exist_ok=True)
         # write to a temporary name first, so a stopped run never leaves a part file

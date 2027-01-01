@@ -20,6 +20,7 @@ from .gradienttests import *
 from .nisprogramtests import *
 from .minidatatests import *
 from .downloadtests import *
+from .customtests import *
 from .paritytests import *
 from .apitests import *
 
