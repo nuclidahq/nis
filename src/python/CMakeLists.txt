@@ -43,8 +43,8 @@ set(NISPY_FILES ${CMAKE_CURRENT_SOURCE_DIR}/nispy/__init__.py ${CMAKE_CURRENT_SO
 set(NISDATA_DIR ${CMAKE_SOURCE_DIR}/processing/nisdata)
 set(NISPY_NISDATA_FILES ${CMAKE_CURRENT_SOURCE_DIR}/nispy/_nisdata/__init__.py
     ${NISDATA_DIR}/custom.py ${NISDATA_DIR}/decks.py ${NISDATA_DIR}/endf.py ${NISDATA_DIR}/fetch.py
-    ${NISDATA_DIR}/levels.py ${NISDATA_DIR}/libraries.py ${NISDATA_DIR}/mt5.py ${NISDATA_DIR}/pipeline.py
-    ${NISDATA_DIR}/runner.py ${NISDATA_DIR}/ui.py ${NISDATA_DIR}/ukaea1102.txt)
+    ${NISDATA_DIR}/levels.py ${NISDATA_DIR}/libraries.py ${NISDATA_DIR}/locks.py ${NISDATA_DIR}/mt5.py
+    ${NISDATA_DIR}/pipeline.py ${NISDATA_DIR}/runner.py ${NISDATA_DIR}/ui.py ${NISDATA_DIR}/ukaea1102.txt)
 
 # the CMake build: the package in the build folder (PYTHONPATH=build/bin/python3)
 add_custom_command(TARGET ${NIS_PY_NAME} POST_BUILD

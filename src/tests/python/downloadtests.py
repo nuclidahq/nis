@@ -2,15 +2,18 @@
 Tests of nispy.data.download, without the network: a local web server gives the files.
 """
 
+import functools
 import gzip
 import hashlib
 import lzma
 import os
 import tempfile
+import time
 import unittest
 import urllib.error
 import warnings
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -72,7 +75,7 @@ class DownloadDataTests(unittest.TestCase):
         self.assertTrue(text.startswith("Test-1.0 Radioactive Decay Data"))
         self.assertIn("2725 1451", text)
         # the raw download is removed, only the NIS file stays
-        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["test.dec"])
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["download.lock", "test.dec"])
 
     def test_a_file_that_is_there_is_not_made_again(self) -> None:
         path = Path(nis.data.download("test", parts=["decay"], folder=self.folder, source="original")["decay"])
@@ -161,7 +164,7 @@ class ReleaseDownloadTests(unittest.TestCase):
         self.assertEqual(Path(files["decay"]).read_bytes(), self.dec)
         self.assertEqual(Path(files["reactions"]).read_bytes(), self.reac)
         # the packed downloads are removed, only the NIS files stay
-        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["test.dec", "test.reac"])
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["download.lock", "test.dec", "test.reac"])
 
     def test_the_default_parts(self) -> None:
         # all the files of the library, the cross sections too
@@ -233,7 +236,41 @@ class ReleaseDownloadTests(unittest.TestCase):
                 self.files["test10-v2.reac.gz"] = content       # None: 404
                 with self.assertWarnsRegex(UserWarning, "older release, which can have errors"):
                     self.assertEqual(self._download_over(OLD), OLD)
-        self.assertEqual([p.name for p in self.folder.iterdir()], ["test.reac"])
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["download.lock", "test.reac"])
+
+    def _download_in_threads(self, slow) -> tuple:
+        """download the cross sections 3 times at the same time: (the number of downloads, the warnings)"""
+        calls = []
+
+        def packed(*args, **options):
+            calls.append(args)
+            time.sleep(1)           # the others start in this time
+            return slow(*args, **options)
+
+        download = functools.partial(nis.data.download, "test", parts=["reactions"], folder=self.folder)
+        with mock.patch("nispy._data._download_packed", packed), warnings.catch_warnings(record=True) as caught, \
+                ThreadPoolExecutor(3) as pool:
+            warnings.simplefilter("always")
+            for future in [pool.submit(download) for _ in range(3)]:
+                self.assertEqual(future.result(), {"reactions": str(self.folder / "test.reac")})
+        return len(calls), [str(w.message) for w in caught if w.category is UserWarning]
+
+    def test_downloads_at_the_same_time(self) -> None:
+        # one downloads, and the others wait for its file: a new file, and the replacement of an old file
+        path, original = self.folder / "test.reac", _data._download_packed
+        self.assertEqual(self._download_in_threads(original), (1, []))
+        self.assertEqual(path.read_bytes(), self.reac)
+        path.write_bytes((OLD + "\n").encode())
+        self.assertEqual(self._download_in_threads(original), (1, []))
+        self.assertEqual(path.read_bytes(), self.reac)
+
+    def test_downloads_at_the_same_time_with_no_connection(self) -> None:
+        path = self.folder / "test.reac"
+        path.write_bytes((OLD + "\n").encode())
+        calls, messages = self._download_in_threads(mock.Mock(side_effect=urllib.error.URLError("no network")))
+        self.assertEqual(calls, 1)          # not one after the other
+        self.assertEqual(len(messages), 3)
+        self.assertEqual(path.read_text(), OLD + "\n")
 
     def test_the_cache_of_an_old_file(self) -> None:
         (self.folder / "test.nisreac").write_text("cache")

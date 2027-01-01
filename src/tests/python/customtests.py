@@ -219,7 +219,8 @@ class ProcessTests(ProcessTestCase):
         report = nis.data.process("a", sources, only=["co-59", "Al27"])
         self.assertEqual(report.nuclides, {"decay": len(self.decay), "reactions": 2})
         self.assertIn("only some of the 3 nuclides", str(report))
-        self.assertEqual(nis.data.process("b", sources, only="Nb93").nuclides["reactions"], 1)
+        for one in ("Nb93", 410930, np.int64(410930), [np.int64(410930)]):
+            self.assertEqual(nis.data.process("b", sources, only=one).nuclides["reactions"], 1)
         with self.assertRaisesRegex(ValueError, "no cross sections of Fe56"):
             nis.data.process("a", sources, only=["Fe56"])
         with self.assertRaisesRegex(ValueError, "only is empty"):
@@ -318,7 +319,13 @@ class ProcessTests(ProcessTestCase):
         damaged[31:37] = b"\xff" * 6                            # the start of the compressed data
         packed = bytearray(gzip.compress(self.decay["Co60"].encode()))
         packed[10:16] = b"\xff" * 6
-        for name, content in (("encrypted.zip", encrypted), ("damaged.zip", damaged), ("damaged.gz", packed)):
+        with tarfile.open(folder / "good.tar.gz", "w:gz") as tar:
+            tar.add(folder / "good.zip", "good.zip")
+        checksum = bytearray((folder / "good.tar.gz").read_bytes())
+        (folder / "good.tar.gz").unlink()
+        checksum[-8] ^= 255                                     # all the data is there, but not its checksum
+        for name, content in (("encrypted.zip", encrypted), ("damaged.zip", damaged), ("damaged.gz", packed),
+                              ("checksum.tar.gz", checksum), ("short.tar.gz", checksum[:-20])):
             path = folder / name
             path.write_bytes(content)
             # its name is in the error, also if the source is its folder
@@ -326,6 +333,27 @@ class ProcessTests(ProcessTestCase):
                 with self.subTest(name, source=source), self.assertRaisesRegex(ValueError, f"cannot read .*{name}: ."):
                     nis.data.process("a", source)
             path.unlink()
+
+    def test_a_source_with_no_endf_files(self) -> None:
+        # a login page that was saved as the corrections of the library: the library is not made without them
+        page, empty = self.write("upd", {"upd.tar.gz": "<html>"}) / "upd.tar.gz", self.dir / "empty"
+        empty.mkdir()
+        for source in (page, empty):
+            with self.subTest(source), self.assertRaisesRegex(ValueError, f"{source.name} has no ENDF-6 files"):
+                nis.data.process("a", [self.decays(), source])
+        self.assertEqual(nis._data.processed_libraries(), {})
+
+    def test_linked_folders(self) -> None:
+        library = self.write("lib", {"README": "text\n"})
+        try:
+            (library / "neutrons").symlink_to(self.neutrons(), target_is_directory=True)
+            (library / "again").symlink_to(library, target_is_directory=True)       # a loop
+            (library / "missing").symlink_to(self.dir / "nothing")
+        except OSError as e:
+            self.skipTest(f"no links on this system: {e}")
+        report = nis.data.process("a", library)
+        self.assertEqual(report.nuclides, {"reactions": 3})
+        self.assertEqual(sorted(Path(name).name for name in report.ignored), ["README", "missing"])
 
     def test_a_wrong_isomeric_state(self) -> None:
         folder = self.decays()

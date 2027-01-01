@@ -23,13 +23,13 @@ that time are written to a staging folder.
 """
 
 import bz2
-import errno
 import gzip
 import hashlib
 import io
 import json
 import lzma
 import math
+import numbers
 import os
 import re
 import shutil
@@ -41,11 +41,11 @@ import time
 import zipfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import endf, libraries
+from . import endf, libraries, locks
 from .decks import DEFAULT_TEMPERATURE
 from .pipeline import VERSION, check_rustjoy, default_work_root, process_file, recipe_threads
 from .runner import RunView, write_summary
@@ -136,6 +136,20 @@ _READ_ERRORS = (tarfile.TarError, zipfile.BadZipFile, lzma.LZMAError, zlib.error
 _COMPRESSED = ((b"\x1f\x8b", gzip.open), (b"BZh", bz2.open), (b"\xfd7zXZ\x00", lzma.open))
 
 
+def _files_of(folder: Path) -> list:
+    """The files of a folder and its subfolders, also those of linked folders (each folder only one time)."""
+    files, seen = [], set()
+    for root, folders, names in os.walk(folder, followlinks=True):
+        real = os.path.realpath(root)
+        if real in seen:            # a link to a folder that was read, or to a folder above it
+            folders.clear()
+            continue
+        seen.add(real)
+        folders.sort()              # the same order each time
+        files += [Path(root) / name for name in names]
+    return sorted(files)
+
+
 def read_source(path: Path, ignored: list = None):
     """
     The ENDF files of a source (a file, a folder or an archive, also archives in a folder or in an archive): (its name,
@@ -144,8 +158,10 @@ def read_source(path: Path, ignored: list = None):
     """
     path = Path(path)
     ignored = ignored if ignored is not None else []
-    files = sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else [path]
-    for file in files:
+    for file in _files_of(path) if path.is_dir() else [path]:
+        if not file.is_file():      # e.g. a link to a file that does not exist
+            ignored.append(str(file.relative_to(path)))
+            continue
         try:
             with open(file, "rb") as f:
                 yield from _read_stream(str(file.relative_to(path)) if path.is_dir() else path.name, f, ignored)
@@ -166,11 +182,16 @@ def _read_stream(name: str, stream, ignored: list):
                     with z.open(member) as f:
                         yield from _read_member(f"{name}:{member.filename}", f, ignored)
     elif _is_tar(stream):
-        # "r|*" reads the archive one time from start to end (fast, also for a large tar.gz)
-        with tarfile.open(fileobj=stream, mode="r|*") as tar:
-            for member in tar:
-                if member.isfile():
-                    yield from _read_member(f"{name}:{member.name}", tar.extractfile(member), ignored)
+        # "r|" reads the archive one time from start to end (fast, also for a large tar.gz)
+        opener = next((opener for magic, opener in _COMPRESSED if head.startswith(magic)), None)
+        with opener(stream) if opener else nullcontext(stream) as f:
+            with tarfile.open(fileobj=f, mode="r|" if opener else "r|*") as tar:
+                for member in tar:
+                    if member.isfile():
+                        yield from _read_member(f"{name}:{member.name}", tar.extractfile(member), ignored)
+            # the checksum of a compressed file is after its data, and tarfile does not read it
+            while f.read(1 << 20):
+                pass
     else:
         for magic, opener in _COMPRESSED:
             if head.startswith(magic):
@@ -240,8 +261,9 @@ def index_sources(sources: list, log=None) -> Index:
         if log:
             log(f"reading {source}")
         here = {part: {} for part in PARTS}
-        ignored = []
+        ignored, empty = [], True
         for file, data in read_source(source, ignored):
+            empty = False
             try:
                 materials = split_materials(data)
             except ValueError as e:
@@ -262,6 +284,10 @@ def index_sources(sources: list, log=None) -> Index:
                 first = here[part].setdefault(material.zai, found)
                 if first.digest != found.digest:
                     clashes.append(f"{name} ({PARTS[part][2]}): {first.file}, {file}")
+        if empty:
+            # e.g. a web page that was saved as an archive: the library would be made without this source
+            raise ValueError(f"{source} has no ENDF-6 files"
+                             + (f", only: {_first(ignored, 5)}" if ignored else ": it is empty"))
         index.ignored += [_full_name(source, name) for name in ignored]
         for part, found in here.items():
             index.parts[part].update(found)
@@ -495,23 +521,6 @@ def check_name(name: str) -> str:
     return name
 
 
-def _lock(file) -> bool:
-    """Lock an open file, until it is closed or the process ends. False if another run has the lock."""
-    try:
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError as e:
-        if e.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
-            return False
-        # some network file systems have no locks: continue without it
-        print(f"cannot lock {file.name} ({e}): do not make this library two times at the same time", file=sys.stderr)
-    return True
-
-
 class LibraryInUse(RuntimeError):
     """Another run makes the same library at this time."""
 
@@ -520,7 +529,7 @@ class LibraryInUse(RuntimeError):
 def _only_one_run(folder: Path):
     """Two runs that make the same library at the same time would write the same files: the second one is an error."""
     with open(folder / LOCK_FILE, "ab") as file:
-        if not _lock(file):
+        if not locks.try_lock(file):
             raise LibraryInUse(f"another run makes the library {folder.name!r} now ({folder}): wait until it ends, or "
                                f"use another name")
         yield
@@ -554,7 +563,8 @@ def process_library(name: str, sources, folder: Path, title: str = None, only=No
         raise ValueError(f"jobs must be a whole number, 1 or more, not {jobs!r}")
     jobs = int(jobs) if jobs is not None else os.cpu_count() or 1
     if only is not None:
-        only = {endf.nuclide_name(nuclide) for nuclide in ([only] if isinstance(only, (str, int)) else only)}
+        only = [only] if isinstance(only, (str, numbers.Integral)) else only
+        only = {endf.nuclide_name(nuclide) for nuclide in only}
         if not only:
             raise ValueError("only is empty: give the nuclides, or None for all")
 
@@ -567,8 +577,7 @@ def process_library(name: str, sources, folder: Path, title: str = None, only=No
             raise ValueError(f"the sources have no cross sections of {', '.join(sorted(missing))}")
         neutrons = {zai: found for zai, found in neutrons.items() if found.material.name in only}
     if not any(index.parts.values()):
-        raise ValueError("the sources have no ENDF-6 decay data, fission yields or neutron data"
-                         + (f". These files are not ENDF files: {_first(index.ignored, 5)}" if index.ignored else ""))
+        raise ValueError("the sources have no ENDF-6 decay data, fission yields or neutron data")
 
     folder = Path(folder) / name
     folder.mkdir(parents=True, exist_ok=True)

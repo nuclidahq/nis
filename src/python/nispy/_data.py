@@ -10,10 +10,11 @@ import shutil
 import sys
 import urllib.request
 import warnings
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
-from ._nisdata import custom, fetch, libraries, pipeline
+from ._nisdata import custom, fetch, libraries, locks, pipeline
 
 
 class Dataset(NamedTuple):
@@ -48,6 +49,7 @@ DATASETS = {
 DATA_RELEASE = "data-v1"
 RELEASE_URL = "https://github.com/nuclidahq/nis/releases/download/{tag}/{name}"
 SUMS = "SHA256SUMS"
+LOCK_FILE = "download.lock"     # in the data folder: only one process at a time downloads to it
 
 # Files of the NIS data release with errors, which are replaced: {name: (size, SHA-256)}. In jeff4.reac of data-v1,
 # (n,p) of Cl35 and (n,alpha) of O16 are wrong.
@@ -167,14 +169,31 @@ def _from_datasets(dataset: Dataset, target: Path, **options) -> Path:
                             target, **options)
 
 
-def _replace_old(dataset: Dataset, target: Path) -> None:
+@contextmanager
+def _downloading(folder: Path, lib):
+    """Only one process at a time downloads to a folder, the others wait. Gives True if this one waited."""
+    with locks.wait_for(folder / LOCK_FILE, f"another process downloads to {folder}: wait until it ends") as waited:
+        try:
+            yield waited
+        finally:
+            for empty in (folder / "raw" / lib.key, folder / "raw"):
+                if empty.is_dir() and not any(empty.iterdir()):
+                    empty.rmdir()
+
+
+def _replace_old(lib, dataset: Dataset, target: Path) -> None:
     """
     Replace a file of an older version. If the download fails, the old file stays, with a warning. There is a file to
     use, so this does not wait for the connection: a download that stopped continues the next time.
     """
     print(f"{target} is from an older release, so it is replaced with {dataset.tag}", file=sys.stderr)
     try:
-        _from_datasets(dataset, target, tries=1, timeout=15)
+        with _downloading(target.parent, lib) as waited:
+            if not waited:
+                _from_datasets(dataset, target, tries=1, timeout=15)
+            elif _is_old(target, dataset):
+                # many processes do not try one after the other
+                raise OSError("another process tried it")
     except (OSError, ValueError, http.client.HTTPException) as e:       # ValueError: not the correct SHA-256
         warnings.warn(f"{target} is from an older release, which can have errors, and the download of the new file "
                       f"failed ({e}). The old file is used", stacklevel=3)
@@ -238,20 +257,21 @@ def download(library: str = "jeff4", parts=None, folder=None, force: bool = Fals
         dataset = DATASETS.get(lib.key, {}).get(part) if source == "release" else None
         if not force and libraries.is_there(target):
             if dataset is not None and _is_old(target, dataset):
-                _replace_old(dataset, target)
+                _replace_old(lib, dataset, target)
             files[part] = str(target)
             continue
-        if dataset is not None:
-            print(f"{lib.title} {part}: {dataset.tag} of github.com/nuclidahq/datasets", file=sys.stderr)
-            files[part] = str(_from_datasets(dataset, target))
-        elif source == "release":
-            if sums is None:
-                sums = _sums(DATA_RELEASE)
-            print(f"{lib.title} {part}: from the NIS data release {DATA_RELEASE}", file=sys.stderr)
-            files[part] = str(_from_release(target.name, target, sums, DATA_RELEASE))
-        else:
-            files[part] = str(_from_original(lib, part, folder))
-    for empty in (folder / "raw" / lib.key, folder / "raw"):
-        if empty.is_dir() and not any(empty.iterdir()):
-            empty.rmdir()
+        with _downloading(folder, lib) as waited:
+            if waited and not force and libraries.is_there(target):
+                pass        # the other process downloaded it
+            elif dataset is not None:
+                print(f"{lib.title} {part}: {dataset.tag} of github.com/nuclidahq/datasets", file=sys.stderr)
+                _from_datasets(dataset, target)
+            elif source == "release":
+                if sums is None:
+                    sums = _sums(DATA_RELEASE)
+                print(f"{lib.title} {part}: from the NIS data release {DATA_RELEASE}", file=sys.stderr)
+                _from_release(target.name, target, sums, DATA_RELEASE)
+            else:
+                _from_original(lib, part, folder)
+        files[part] = str(target)
     return files

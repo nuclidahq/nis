@@ -24,7 +24,7 @@ JEFF-4.0 and ENDF/B-VIII.1 come from the releases of
 [nuclidahq/datasets](https://github.com/nuclidahq/datasets/releases).
 The other libraries come from the [nuclear data release](https://github.com/nuclidahq/nis/releases/tag/data-v1) of NIS.
 NIS checks the SHA-256 of each download. A file that you have is not downloaded again; use `force=True` to
-download it again.
+download it again. If two processes need the same file, one downloads it and the other waits.
 
 :::{important}
 NIS 1.3 and older used JEFF-4.0 cross sections with two errors: (n,p) of Cl35 was too small below 1 MeV (almost 0
@@ -113,6 +113,7 @@ or sort the files:
 - If a nuclide is in more than one source, NIS uses the last one. Thus give the corrections of a library after the
   library, in the correct order.
 - If a nuclide is two times in one source, with different data, NIS stops with an error.
+- If a source has no ENDF-6 files, or if an archive is damaged, NIS stops with an error.
 
 **The options:**
 
